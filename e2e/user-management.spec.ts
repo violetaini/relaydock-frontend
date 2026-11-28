@@ -13,11 +13,16 @@ for (const viewport of [{ name: "desktop", width: 1440, height: 1050 }, { name: 
   { username: "yuki", nickname: "Yuki", email: "yuki@example.com", role: "user", is_active: false, created_at: "2026-10-12T10:00:00Z", traffic_used: 4 * 1024 ** 3, resources: [], nearest_expiry: "2026-11-20T12:00:00Z" },
  ];
  await page.route("**/api/**", async route => {
-  const path = new URL(route.request().url()).pathname;
+  const url = new URL(route.request().url());
+  const path = url.pathname;
+  const listUsers = url.searchParams.get("segment") === "due" ? users.slice(0, 1) : users;
   const data: Record<string, unknown> = { ...settingsGetResponses,
    "/api/setup/status": { needs_setup: false }, "/api/public/branding": { name: "RelayDock", default_theme: "flat" },
    "/api/user/profile": { username: "admin", nickname: "管理员", role: "admin", is_admin: true }, "/api/user/permissions": { pages: ["users"] },
-   "/api/admin/users/management": { users, total: users.length, counts: { total: 3, active: 2 }, page: 1, pages: 1, matching_usernames: users.map(v => v.username), filter_options: { server: [{ id: 1, name: "香港 HKT" }], node: [{ id: 2, name: "日本专线" }], subscription: [{ id: 3, name: "全球优选" }], package: [{ id: 1, name: "全球优质加速套餐" }] } },
+   "/api/admin/users/management": { users: listUsers, total: listUsers.length, counts: { total: 3, active: 2 }, page: 1, pages: 1,
+    matching_usernames: listUsers.map(v => v.username), filter_options: { server: [{ id: 1, name: "香港 HKT" }], node: [{ id: 2, name: "日本专线" }], subscription: [{ id: 3, name: "全球优选" }], package: [{ id: 1, name: "全球优质加速套餐" }] },
+    dashboard: { today: "2026-11-28", due: 1, expired: 1, quota: 0, exhausted: 0, unassigned: 1, new: 0,
+     traffic: [208, 272, 238, 315, 303, 413, 381].map((gb, index) => ({ date: `2026-11-${22 + index}`, bytes: gb * 1024 ** 3 })) } },
    "/api/admin/users/xiaofan/management": { overview: {
     quota_layers:[
      {key:"package",title:"套餐总量",total:1,items:[{kind:"package",id:1,name:"全球优质加速套餐",used:86.4*1024**3,limit:200*1024**3}]},
@@ -46,9 +51,15 @@ for (const viewport of [{ name: "desktop", width: 1440, height: 1050 }, { name: 
  });
  await page.goto("/#/users");
  await expect(page.getByRole("heading", { name: "用户管理" })).toBeVisible();
- await expect(page.getByText("全球优质加速套餐", { exact: true })).toBeVisible();
+ await expect(page.getByRole("img", { name: /近 7 天节点计费流量/ })).toBeVisible();
+ await expect(page.getByRole("button", { name: /^全球优质加速套餐/ })).toBeVisible();
  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
  await page.screenshot({ path: info.outputPath("users-list.png"), fullPage: true });
+ await page.getByRole("button", { name: /7 天内到期，1 位/ }).click();
+ await expect(page.getByText("1 位匹配用户")).toBeVisible();
+ await expect(page.getByRole("button", { name: /Haru.*haru@example/ })).toHaveCount(0);
+ await page.getByRole("button", { name: "移除筛选 7 天内到期" }).click();
+ await expect(page.getByRole("button", { name: /Haru.*haru@example/ })).toBeVisible();
  await page.getByRole("button", { name: "筛选", exact: true }).click();
  await expect(page.getByLabel("注册开始日期")).toBeVisible();
  await page.screenshot({ path: info.outputPath("users-filters.png"), fullPage: true });

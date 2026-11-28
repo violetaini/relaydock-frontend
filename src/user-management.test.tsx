@@ -16,6 +16,24 @@ function batchOptions() {
  });
 }
 describe("ordinary user management", () => {
+ it("filters the directory from dashboard cards while keeping global counts and the traffic range", async () => {
+  const dashboard = { today: "2026-11-28", due: 1, expired: 0, quota: 0, exhausted: 0, unassigned: 2, new: 2,
+   traffic: [{ date: "2026-11-01", bytes: 2048 }, { date: "2026-11-28", bytes: 1024 }] };
+  const get = vi.spyOn(api, "get").mockImplementation(async path => ({
+   ...listing, dashboard, counts: { total: 3, active: 2 }, total: path.includes("segment=due") ? 1 : 3,
+  }));
+  render(<UserManagementPage notify={vi.fn()}/>);
+  await screen.findByText("Alice");
+  expect(screen.getByRole("img", { name: /近 7 天节点计费流量/ })).toHaveAccessibleName(/2026-11-28/);
+  fireEvent.click(screen.getByRole("button", { name: "30 天" }));
+  expect(screen.getByRole("img", { name: /近 30 天节点计费流量/ })).toHaveAccessibleName(/2026-11-01/);
+  const due = screen.getByRole("button", { name: /7 天内到期/ });
+  fireEvent.click(due);
+  await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringContaining("segment=due")));
+  expect(await screen.findByText("1 位匹配用户")).toBeInTheDocument();
+  expect(due).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "普通用户，3 位，2 位启用" })).toBeInTheDocument();
+ });
  it("sends multi-resource, registration, status and sorting filters to the server", async () => {
   const get = vi.spyOn(api, "get").mockResolvedValue(listing);
   render(<UserManagementPage notify={vi.fn()}/>);

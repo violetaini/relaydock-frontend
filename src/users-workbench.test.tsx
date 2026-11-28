@@ -14,6 +14,9 @@ const alice = {
   user_short_code: "a1b2c3", custom_user_short_code: "",
 };
 
+async function openRowMenu(displayName = "Alice") { fireEvent.click(await screen.findByLabelText(`${displayName} 的更多操作`)); }
+async function openUserSettings(displayName = "Alice") { await openRowMenu(displayName); fireEvent.click(screen.getByRole("button", { name: "账号设置" })); }
+
 const customAlice = {
   ...alice,
   package_id: undefined,
@@ -44,7 +47,7 @@ describe("users workbench", () => {
     const put = vi.spyOn(api, "put").mockResolvedValue({});
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(screen.getByRole("tab", { name: "订阅分配" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("订阅列表暂不可用");
@@ -85,7 +88,7 @@ describe("users workbench", () => {
     render(<UsersWorkbenchPage notify={vi.fn()} initialScope="invites" />);
 
     expect(await screen.findByText("INVITE123456", { exact: true })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "TG 邀请码" })).toHaveClass("is-active");
+    expect(screen.getByRole("button", { name: "返回用户列表" })).toBeInTheDocument(); expect(screen.getByText("管理注册与账号绑定邀请码")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "新建用户" })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "搜索用户" })).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: /用户/ })).not.toBeInTheDocument();
@@ -100,13 +103,13 @@ describe("users workbench", () => {
 
     expect(await screen.findByText("60.0 GB", { exact: true })).toBeInTheDocument();
     expect(screen.queryByRole("progressbar", { name: "alice 流量使用率" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "复制订阅短码 alice" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "用户设置 alice" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "删除用户 alice" })).toHaveClass("is-danger");
-    expect(screen.getByRole("columnheader", { name: "服务授权" })).toBeInTheDocument();
-    expect(screen.getByText("标准", { selector: ".um-package-label strong" })).toBeInTheDocument();
+    await openRowMenu(); expect(screen.getByRole("button", { name: "复制订阅短码" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "账号设置" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "删除用户" })).toHaveClass("is-danger");
+    expect(screen.getByRole("columnheader", { name: "套餐与授权" })).toBeInTheDocument();
+    expect(screen.getByText("标准", { selector: ".um-grant-name" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("switch", { name: "停用用户 alice" }));
+    fireEvent.click(screen.getByRole("button", { name: "停用账号" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/users/status", { username: "alice", is_active: false }));
   });
 
@@ -123,7 +126,7 @@ describe("users workbench", () => {
     const notify = vi.fn();
     render(<UsersWorkbenchPage notify={notify} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(await screen.findByRole("button", { name: "停用用户" }));
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/users/status", { username: "alice", is_active: false }));
@@ -160,8 +163,8 @@ describe("users workbench", () => {
     });
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    expect(await screen.findByText("独立授权", { selector: ".um-grant-summary .um-muted" })).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    expect(await screen.findByText("尚未授权", { selector: ".um-grant-summary .um-grant-name" })).toBeInTheDocument();
+    await openUserSettings();
     fireEvent.click(screen.getByRole("tab", { name: "服务授权" }));
 
     expect(await screen.findByRole("dialog", { name: "用户设置 · alice" })).toBeInTheDocument();
@@ -194,7 +197,7 @@ describe("users workbench", () => {
     const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(screen.getByRole("tab", { name: "服务授权" }));
 
     expect(await screen.findByRole("radio", { name: /自定义授权/ })).toHaveAttribute("aria-checked", "true");
@@ -226,7 +229,7 @@ describe("users workbench", () => {
     });
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(screen.getByRole("tab", { name: "服务授权" }));
 
     expect(await screen.findByRole("combobox", { name: "候选固定节点" })).toHaveValue("");
@@ -238,7 +241,7 @@ describe("users workbench", () => {
     vi.spyOn(api, "get").mockResolvedValue({ users: [alice] });
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     const dialog = screen.getByRole("dialog", { name: "用户设置 · alice" });
     fireEvent.click(screen.getByRole("button", { name: /资料、备注与订阅短码/ }));
 
@@ -269,7 +272,7 @@ describe("users workbench", () => {
     const notify = vi.fn();
     render(<UsersWorkbenchPage notify={notify} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(await screen.findByRole("button", { name: /固定节点流量、限速与设备数/ }));
     expect(screen.queryByRole("spinbutton", { name: /^总流量覆盖（GB）/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("spinbutton", { name: /^用户限速覆盖/ })).not.toBeInTheDocument();
@@ -299,7 +302,7 @@ describe("users workbench", () => {
     const put = vi.spyOn(api, "put").mockResolvedValue({ success: true });
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(await screen.findByRole("button", { name: /固定节点流量、限速与设备数/ }));
     expect(await screen.findByRole("spinbutton", { name: "香港固定节点 流量额度" })).toHaveValue(15);
     fireEvent.change(screen.getByRole("spinbutton", { name: "香港固定节点 流量额度" }), { target: { value: "25" } });
@@ -326,7 +329,7 @@ describe("users workbench", () => {
     });
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(await screen.findByRole("button", { name: /固定节点流量、限速与设备数/ }));
     fireEvent.click(screen.getByRole("button", { name: "保存并下发" }));
 
@@ -346,7 +349,7 @@ describe("users workbench", () => {
     const put = vi.spyOn(api, "put").mockResolvedValue({ success: true });
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(screen.getByRole("tab", { name: "服务授权" }));
     fireEvent.click(screen.getByRole("radio", { name: /套餐授权/ }));
     fireEvent.change(await screen.findByRole("combobox", { name: "用户套餐" }), { target: { value: "9" } });
@@ -369,7 +372,7 @@ describe("users workbench", () => {
     const put = vi.spyOn(api, "put").mockResolvedValue({ success: true });
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(screen.getByRole("tab", { name: "服务授权" }));
     fireEvent.click(screen.getByRole("radio", { name: /套餐授权/ }));
     fireEvent.change(await screen.findByRole("combobox", { name: "用户套餐" }), { target: { value: "9" } });
@@ -394,9 +397,9 @@ describe("users workbench", () => {
     render(<UsersWorkbenchPage notify={notify} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "到期管理" }));
-    expect(await screen.findByText(/已过期/)).toBeInTheDocument();
+    expect(await screen.findByText("已到期")).toBeInTheDocument();
     expect(screen.getByText("Later", { exact: true })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "为 alice 续期 30 天" }));
+    await openRowMenu(); fireEvent.click(screen.getByRole("button", { name: "为 alice 续期 30 天" }));
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/users/extend", { username: "alice", days: 30 }));
     expect(notify).toHaveBeenCalledWith("alice 已续期至 2026-09-29");
@@ -412,7 +415,7 @@ describe("users workbench", () => {
     const notify = vi.fn();
     render(<UsersWorkbenchPage notify={notify} initialScope="renewal" />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "为 alice 续期 30 天" }));
+    await openRowMenu(); fireEvent.click(screen.getByRole("button", { name: "为 alice 续期 30 天" }));
 
     await waitFor(() => expect(notify).toHaveBeenCalledWith(
       "alice 已续期至 2026-09-29；1 项节点截止日下发失败，请到服务管理检查",
@@ -434,7 +437,7 @@ describe("users workbench", () => {
     const notify = vi.fn();
     render(<UsersWorkbenchPage notify={notify} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(screen.getByRole("tab", { name: "服务授权" }));
     fireEvent.click(await screen.findByRole("button", { name: "续期" }));
     fireEvent.click(screen.getByRole("button", { name: "确认续期" }));
@@ -454,7 +457,7 @@ describe("users workbench", () => {
     const put = vi.spyOn(api, "put").mockResolvedValue({ success: true });
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(screen.getByRole("tab", { name: "服务授权" }));
     expect(await screen.findByLabelText("当前授权方式")).toHaveTextContent("当前使用套餐授权");
     expect(screen.queryByRole("radiogroup", { name: "服务授权方式" })).not.toBeInTheDocument();
@@ -489,7 +492,7 @@ describe("users workbench", () => {
     const notify = vi.fn();
     render(<UsersWorkbenchPage notify={notify} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(screen.getByRole("tab", { name: "服务授权" }));
     fireEvent.click(await screen.findByRole("button", { name: "解除套餐并切换为自定义授权" }));
     fireEvent.click(screen.getByRole("button", { name: "解除套餐并切换" }));
@@ -509,7 +512,7 @@ describe("users workbench", () => {
     });
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(screen.getByRole("tab", { name: "服务授权" }));
 
     expect(await screen.findByLabelText("当前授权方式")).toHaveTextContent("当前使用套餐授权");
@@ -532,7 +535,7 @@ describe("users workbench", () => {
     });
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(screen.getByRole("tab", { name: "服务授权" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("套餐列表暂不可用");
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
@@ -557,7 +560,7 @@ describe("users workbench", () => {
     });
     render(<UsersWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "用户设置 alice" }));
+    await openUserSettings();
     fireEvent.click(screen.getByRole("tab", { name: "节点与设备" }));
 
     expect(await screen.findByText("HK 路由转发 01")).toBeInTheDocument();

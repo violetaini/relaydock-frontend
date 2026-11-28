@@ -917,7 +917,8 @@ h2 { font-size: 16px; }
 .account-avatar, .topbar-avatar, .user-avatar { border-radius: 0; }
 .console-main { min-height: calc(100vh - 64px); }
 .page-content {
-  width: min(100%, 1152px);
+  --page-content-base-width: 1152px;
+  width: min(100%, 1880px, calc(var(--page-content-base-width) + max(0px, 100% - 1440px)));
   min-height: calc(100vh - 64px);
   padding: 32px 24px 48px;
 }
@@ -2319,7 +2320,6 @@ td { min-height: 62px; }
 :root[data-style-theme="flat"] .console-layout { min-height: 100vh; background: var(--bg); }
 :root[data-style-theme="flat"] .console-main { width: 100%; min-height: calc(100vh - var(--app-header-height)); margin-left: 0; }
 :root[data-style-theme="flat"] .page-content {
-  width: min(100%, 1440px);
   min-height: calc(100vh - var(--app-header-height));
   padding: 32px 30px 52px;
 }

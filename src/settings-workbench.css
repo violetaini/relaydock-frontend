@@ -1,4 +1,4 @@
-.settings-workbench { width: min(100%, 860px); display: flex; flex-direction: column; gap: 22px; }
+.settings-workbench { display: flex; flex-direction: column; gap: 22px; }
 .settings-settings-group { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; border: 0; }
 .settings-settings-group[hidden] { display: none; }
 .settings-group-nav { position: sticky; top: 8px; z-index: 4; min-width: 0; padding: 7px; border: 1px solid var(--border); border-radius: 6px; background: color-mix(in srgb, var(--surface) 94%, transparent); box-shadow: var(--shadow-sm); }

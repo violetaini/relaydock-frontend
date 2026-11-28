@@ -80,7 +80,6 @@
 }
 
 :root[data-style-theme="flat"] .page-content {
-  width: min(100%, 1480px);
   padding-top: 30px;
 }
 
@@ -623,7 +622,6 @@
 }
 
 :root[data-style-theme="flat"] .settings-workbench {
-  width: min(100%, 1240px);
   gap: 18px;
 }
 
@@ -1249,11 +1247,8 @@
   }
 
   :root[data-style-theme="flat"] .page-content {
-    width: min(100%, 1280px);
     padding: 32px 24px 52px;
   }
-  :root[data-style-theme="flat"] .page-dashboard { width: min(100%, 1152px); }
-  :root[data-style-theme="flat"] .page-settings { width: min(100%, 896px); }
   :root[data-style-theme="flat"] .page-header h1 { font-size: 30px; line-height: 1.2; }
 
   :root[data-style-theme="flat"] .metric {
@@ -1382,8 +1377,8 @@
 :root[data-style-theme="flat"] .surface-heading { background: transparent; }
 
 @media (min-width: 1041px) {
-  :root[data-style-theme="flat"] .page-content { width: min(100%, 1280px); padding-top: 32px; }
-  :root[data-style-theme="flat"] .page-dashboard { width: min(100%, 1152px); }
+  :root[data-style-theme="flat"] .page-content { --page-content-base-width: 1360px; }
+  :root[data-style-theme="flat"] .page-dashboard { --page-content-base-width: 1152px; }
   :root[data-style-theme="flat"] .page-header h1 { font-size: 30px; }
   :root[data-style-theme="flat"] .console-layout.layout-top .sidebar {
     color: var(--text);

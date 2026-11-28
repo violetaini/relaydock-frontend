@@ -613,6 +613,66 @@ test("secondary workflows remain available from their owning pages", async ({ pa
   await expect(page.getByRole("heading", { name: "规则配置" })).toBeVisible();
 });
 
+test("management pages use the available desktop width", async ({ page }) => {
+  await mockAPI(page);
+  await page.goto("/#/forwarding");
+  await expect(page.getByRole("heading", { name: "转发管理", level: 1 })).toBeVisible();
+
+  const content = page.locator(".page-content");
+  const main = page.locator(".console-main");
+  for (const [width, expected] of [[390, 390], [1440, 1360], [1920, 1840], [2560, 1880]]) {
+    await page.setViewportSize({ width, height: 900 });
+    const box = (await content.boundingBox())!;
+    expect(box.width, `${width}px forwarding content width`).toBeCloseTo(expected, 0);
+    expect(box.x, `${width}px forwarding left margin`).toBeCloseTo((width - expected) / 2, 0);
+    await expectViewportIntegrity(page, `${width}px forwarding management`);
+  }
+
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await page.goto("/#/nodes");
+  await expect(page.getByRole("heading", { name: "节点管理", level: 1 })).toBeVisible();
+  expect((await content.boundingBox())!.width).toBeCloseTo(1840, 0);
+  await expectViewportIntegrity(page, "1920px node management");
+
+  await page.evaluate(() => localStorage.setItem("arcway-layout", "side"));
+  await page.reload();
+  await expect(page.locator(".console-layout")).toHaveClass(/layout-side/);
+  await expect(page.getByRole("heading", { name: "节点管理", level: 1 })).toBeVisible();
+  const sideBox = (await content.boundingBox())!;
+  const workArea = (await main.boundingBox())!;
+  expect(sideBox.width).toBeCloseTo(workArea.width - 80, 0);
+  expect(sideBox.x - workArea.x).toBeCloseTo(40, 0);
+  await expectViewportIntegrity(page, "1920px node management with side navigation");
+});
+
+test("system settings fill the shared management canvas", async ({ page }) => {
+  await mockAPI(page);
+  await page.goto("/#/settings");
+  const settings = page.locator(".page-settings");
+  const navigation = page.getByRole("navigation", { name: "设置分组" });
+  const panel = page.getByRole("tabpanel").locator(".settings-workbench-section").filter({
+    has: page.getByRole("heading", { name: "界面外观" }),
+  });
+  await expect(panel).toBeVisible();
+
+  for (const { width, expected, theme } of [
+    { width: 1920, expected: 1840, theme: "flat" },
+    { width: 390, expected: 390, theme: "flat" },
+    { width: 1920, expected: 1632, theme: "pixel" },
+  ]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate((value) => { document.documentElement.dataset.styleTheme = value; }, theme);
+    const pageWidth = await settings.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    });
+    expect((await settings.boundingBox())!.width).toBeCloseTo(expected, 0);
+    expect((await navigation.boundingBox())!.width).toBeCloseTo(pageWidth, 0);
+    expect((await panel.boundingBox())!.width).toBeCloseTo(pageWidth, 0);
+    await expectViewportIntegrity(page, `${width}px ${theme} system settings`);
+  }
+});
+
 test("dashboard uses the upstream desktop canvas and card scale", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockAPI(page);

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { settingsGetResponses } from "./mock-fixtures";
 
-for (const viewport of [{ name: "desktop", width: 1440, height: 1050 }, { name: "mobile", width: 390, height: 844 }]) test(`user management on ${viewport.name}`, async ({ page }, info) => {
+for (const viewport of [{ name: "desktop", width: 2200, height: 1050 }, { name: "mobile", width: 390, height: 844 }]) test(`user management on ${viewport.name}`, async ({ page }, info) => {
  await page.setViewportSize(viewport);
  await page.addInitScript(() => { localStorage.setItem("arcway-session-token", "user-design-test"); localStorage.setItem("arcway-theme", "dark"); });
  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
@@ -69,16 +69,58 @@ for (const viewport of [{ name: "desktop", width: 1440, height: 1050 }, { name: 
  });
  await page.goto("/#/users");
  await expect(page.getByRole("heading", { name: "用户管理" })).toBeVisible();
- const chart = page.getByRole("img", { name: /近 7 天节点计费流量/ });
- await expect(chart).not.toBeVisible();
- await page.locator("summary", { hasText: "计费流量趋势" }).click();
- await expect(chart).toBeVisible();
- await page.locator("summary", { hasText: "计费流量趋势" }).click();
+ const directory = page.locator(".um-directory");
+ const views = directory.getByRole("group", { name: "用户列表视图" });
+ await expect(views.getByRole("button", { name: /^全部用户，3 位/ })).toHaveAttribute("aria-pressed", "true");
+ await expect(directory.getByRole("table", { name: "普通用户" })).toBeVisible();
+ if (viewport.name === "desktop") {
+  const actions = directory.locator("tbody .um-actions-column").first();
+  const firstAction = actions.getByRole("button", { name: "为 小凡 续期" });
+  const lastAction = actions.getByLabel("小凡 的更多操作");
+  await expect(firstAction).toBeVisible();
+  await expect(lastAction).toBeVisible();
+  const cell = (await actions.boundingBox())!;
+  const first = (await firstAction.boundingBox())!;
+  const last = (await lastAction.boundingBox())!;
+  expect(cell.width - (last.x + last.width - first.x)).toBeLessThanOrEqual(40);
+  expect(cell.x + cell.width - last.x - last.width).toBeLessThanOrEqual(20);
+ }
+ const search = await directory.getByRole("textbox", { name: "搜索用户" }).boundingBox();
+ const directoryBox = await directory.boundingBox();
+ const count = await directory.locator(".um-directory-count").boundingBox();
+ const sort = await directory.getByRole("combobox", { name: "用户排序" }).boundingBox();
+ const direction = await directory.getByRole("button", { name: /当前.*序，点击切换/ }).boundingBox();
+ expect(count!.y + count!.height).toBeLessThan(search!.y);
+ expect(Math.abs(sort!.y - direction!.y)).toBeLessThanOrEqual(1);
+ expect(Math.abs(sort!.height - direction!.height)).toBeLessThanOrEqual(1);
+ if (viewport.name === "desktop") {
+  const filter = await directory.getByRole("button", { name: "筛选", exact: true }).boundingBox();
+  expect(count!.x).toBeGreaterThan(directoryBox!.x + directoryBox!.width / 2);
+  expect(Math.abs(sort!.y - filter!.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(sort!.height - filter!.height)).toBeLessThanOrEqual(1);
+  expect(sort!.x).toBeGreaterThan(filter!.x + filter!.width);
+ }
+ expect(search!.x - directoryBox!.x).toBeLessThan(60);
+ expect((await directory.getByRole("table").boundingBox())!.y).toBeLessThan(search!.y + 210);
+ const dashboard = page.getByRole("region", { name: "运营总览" });
+ await expect(dashboard.getByRole("heading", { name: "计费流量趋势" })).toBeVisible();
+ await expect(dashboard.getByRole("heading", { name: "需要处理" })).toBeVisible();
+ await expect(dashboard.getByRole("img", { name: /近 7 天节点计费流量/ })).toBeVisible();
+ expect((await dashboard.boundingBox())!.y + (await dashboard.boundingBox())!.height).toBeLessThan(directoryBox!.y + 1);
+ await dashboard.getByRole("button", { name: "30 天" }).click();
+ await expect(dashboard.getByRole("img", { name: /近 30 天节点计费流量/ })).toBeVisible();
+ await dashboard.getByRole("button", { name: /^7 天内到期/ }).click();
+ await expect(directory.getByText("1 位匹配用户")).toBeVisible();
+ await expect(views.getByRole("button", { name: /^待续期，2 位/ })).toHaveAttribute("aria-pressed", "true");
+ await views.getByRole("button", { name: /^全部用户，3 位/ }).click();
  await expect(page.getByText("服务暂停", { exact: true })).toBeVisible();
  await expect(page.getByRole("button", { name: /^全球优质加速套餐/ })).toBeVisible();
  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
  await page.screenshot({ path: info.outputPath("users-list.png"), fullPage: true });
- await page.getByRole("button", { name: /待续期，2 位/ }).click();
+ await directory.getByRole("textbox", { name: "搜索用户" }).fill("xiaofan");
+ await views.getByRole("button", { name: /待续期，2 位/ }).click();
+ await expect(directory.getByRole("textbox", { name: "搜索用户" })).toHaveValue("xiaofan");
+ await directory.getByRole("button", { name: "清空搜索" }).click();
  await page.getByRole("group", { name: "快捷筛选" }).getByRole("button", { name: "7 天内到期" }).click();
  await expect(page.getByText("1 位匹配用户")).toBeVisible();
  await expect(page.getByRole("button", { name: /Haru.*haru@example/ })).toHaveCount(0);

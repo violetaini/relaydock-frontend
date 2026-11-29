@@ -24,7 +24,7 @@ describe("ordinary user management", () => {
   }));
   render(<UserManagementPage notify={vi.fn()}/>);
   await screen.findByText("Alice");
-  fireEvent.click(screen.getByText("计费流量趋势", { selector: "summary" }));
+  expect(within(screen.getByRole("region", { name: "运营总览" })).getByRole("heading", { name: "需要处理" })).toBeVisible();
   expect(screen.getByRole("img", { name: /近 7 天节点计费流量/ })).toHaveAccessibleName(/2026-11-28/);
   fireEvent.click(screen.getByRole("button", { name: "30 天" }));
   expect(screen.getByRole("img", { name: /近 30 天节点计费流量/ })).toHaveAccessibleName(/2026-11-01/);
@@ -34,7 +34,7 @@ describe("ordinary user management", () => {
   await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringContaining("segment=due")));
   expect(await screen.findByText("1 位匹配用户")).toBeInTheDocument();
   expect(due).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByRole("button", { name: "普通用户，3 位，2 位启用" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "全部用户，3 位，2 位启用" })).toBeInTheDocument();
  });
  it("sends multi-resource, registration, status and sorting filters to the server", async () => {
   const get = vi.spyOn(api, "get").mockResolvedValue(listing);

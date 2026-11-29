@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarClock, ChartNoAxesCombined, ChevronDown, Gauge, UserPlus, Users } from "lucide-react";
+import { CalendarClock, ChartNoAxesCombined, ChevronRight, CircleAlert, Gauge, UserPlus, Users } from "lucide-react";
 import { Surface, formatBytes } from "./ui";
 
 export type UserSegment = "all" | "due" | "quota" | "new" | "expired" | "exhausted" | "unassigned" | "renewal" | "restricted" | "sync_issues";
@@ -24,7 +24,7 @@ export type UserDashboardData = {
   traffic: { date: string; bytes: number }[];
 };
 
-const cards = [
+const filters = [
   { key: "all", icon: Users },
   { key: "renewal", icon: CalendarClock, note: "即将到期或已到期" },
   { key: "restricted", icon: Gauge, note: "额度用尽或下发异常" },
@@ -32,36 +32,71 @@ const cards = [
 ] as const;
 const countLabel = (n?: number) => typeof n === "number" ? n.toLocaleString("zh-CN") : "—";
 
-export function UserManagementDashboard({ data, counts, segment, onSegment, loading }: {
+export function UserManagementFilters({ data, counts, segment, onSegment }: {
   data?: UserDashboardData;
   counts?: { total: number; active: number };
   segment?: UserSegment;
   onSegment: (segment: UserSegment) => void;
+}) {
+  return <div className="um-directory-views" role="group" aria-label="用户列表视图">
+    {filters.map(filter => {
+      const Icon = filter.icon;
+      const value = filter.key === "all" ? counts?.total : data?.[filter.key];
+      const active = filter.key === segment
+        || (filter.key === "renewal" && (segment === "due" || segment === "expired"))
+        || (filter.key === "restricted" && (segment === "exhausted" || segment === "sync_issues"));
+      const label = userSegmentLabels[filter.key];
+      const note = filter.key === "all" ? counts ? `${countLabel(counts.active)} 位启用` : "账号启用情况" : filter.note;
+      return <button type="button" className={`um-directory-view um-directory-view-${filter.key}`} key={filter.key}
+        aria-label={`${label}，${value === undefined ? "暂无数据" : `${countLabel(value)} 位`}，${note}`}
+        aria-pressed={active} onClick={() => onSegment(filter.key)}>
+        <Icon size={17} aria-hidden="true"/>
+        <span>{label}</span>
+        <strong>{countLabel(value)}</strong>
+      </button>;
+    })}
+  </div>;
+}
+
+const dashboardMetrics = [
+  { key: "all", label: "普通用户", icon: Users },
+  { key: "due", icon: CalendarClock, note: "套餐和独立授权" },
+  { key: "quota", icon: Gauge, note: "接近上限或已用尽" },
+  { key: "new", icon: UserPlus, note: "按注册日期统计" },
+] as const;
+const attentionMetrics = ["expired", "exhausted", "unassigned"] as const;
+
+export function UserManagementDashboard({ data, counts, loading, onSegment }: {
+  data?: UserDashboardData;
+  counts?: { total: number; active: number };
   loading: boolean;
+  onSegment: (segment: UserSegment) => void;
 }) {
   return <section className="um-dashboard" aria-label="运营总览">
-    <div className="um-dashboard-kpis">
-      {cards.map(card => {
-        const Icon = card.icon;
-        const value = card.key === "all" ? counts?.total : data?.[card.key];
-        const active = card.key === segment
-          || (card.key === "renewal" && (segment === "due" || segment === "expired"))
-          || (card.key === "restricted" && (segment === "exhausted" || segment === "sync_issues"));
-        const label = card.key === "all" ? "普通用户" : userSegmentLabels[card.key];
-        const note = card.key === "all" ? counts ? `${countLabel(counts.active)} 位启用` : "账号启用情况" : card.note;
-        return <button type="button" className={`um-kpi um-kpi-${card.key}`} key={card.key}
-          aria-label={`${label}，${value === undefined ? "暂无数据" : `${countLabel(value)} 位`}，${note}`}
-          aria-pressed={active} onClick={() => onSegment(card.key)}>
-          <span className="um-kpi-heading">{label}<span className="um-kpi-icon"><Icon size={19} aria-hidden="true"/></span></span>
+    <div className="um-dashboard-metrics">
+      {dashboardMetrics.map(metric => {
+        const Icon = metric.icon;
+        const value = metric.key === "all" ? counts?.total : data?.[metric.key];
+        const label = metric.key === "all" ? metric.label : userSegmentLabels[metric.key];
+        const note = metric.key === "all" ? counts ? `${countLabel(counts.active)} 位启用` : "账号启用情况" : metric.note;
+        return <button key={metric.key} type="button" className={`um-dashboard-metric um-dashboard-metric-${metric.key}`}
+          onClick={() => onSegment(metric.key)}>
+          <span className="um-dashboard-metric-label">{label}</span>
+          <Icon size={19} aria-hidden="true"/>
           <strong>{countLabel(value)}</strong>
           <small>{note}</small>
         </button>;
       })}
     </div>
-    <details className="um-trend-fold">
-      <summary><ChartNoAxesCombined size={17} aria-hidden="true"/>计费流量趋势<ChevronDown size={15} aria-hidden="true"/></summary>
+    <div className="um-dashboard-body">
       <TrafficTrend data={data} loading={loading}/>
-    </details>
+      <Surface className="um-dashboard-panel um-attention">
+        <h2><CircleAlert size={18} aria-hidden="true"/>需要处理</h2>
+        {attentionMetrics.map(key => <button type="button" key={key} onClick={() => onSegment(key)}>
+          <span>{userSegmentLabels[key]}</span><strong>{countLabel(data?.[key])}</strong><ChevronRight size={16} aria-hidden="true"/>
+        </button>)}
+      </Surface>
+    </div>
   </section>;
 }
 
@@ -82,6 +117,7 @@ function TrafficTrend({ data, loading }: { data?: UserDashboardData; loading: bo
   return <Surface className="um-dashboard-panel um-trend">
     <div className="um-trend-heading">
       <div>
+        <h2><ChartNoAxesCombined size={18} aria-hidden="true"/>计费流量趋势</h2>
         {recorded.length > 0 ? <p><strong>{formatBytes(total)}</strong> <small>近 {range} 天已记录</small></p> : null}
       </div>
       <div className="um-trend-range" role="group" aria-label="计费流量统计范围">

@@ -7,7 +7,7 @@ import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, Field, Ic
 import "./user-management.css";
 import { UserOverview, type OverviewData } from "./user-overview";
 import { presentUserActivity, type UserActivityRecord } from "./user-activity";
-import { UserManagementDashboard, userSegmentLabels, type UserDashboardData, type UserSegment } from "./user-management-dashboard";
+import { UserManagementDashboard, UserManagementFilters, userSegmentLabels, type UserDashboardData, type UserSegment } from "./user-management-dashboard";
 import { UserManagementOperations, UserSubscriptionDelivery } from "./user-management-tools";
 import { UserQuickActionDialog, setUserStatus, type UserQuickAction } from "./user-quick-actions";
 
@@ -63,7 +63,7 @@ export function UserManagementPage({ notify, initialScope = "all" }: { notify: N
  const [delivery, setDelivery] = useState<User | null>(null);
  const requestSerial = useRef(0);
  const requestedScope = useRef(initialScope);
- const listRef = useRef<HTMLDivElement>(null);
+ const directoryRef = useRef<HTMLDivElement>(null);
  useEffect(() => {
   if (search === query) return;
   const timer = setTimeout(() => { setSearch(query); setPage(1); setSelected([]); }, 250);
@@ -120,10 +120,16 @@ export function UserManagementPage({ notify, initialScope = "all" }: { notify: N
   setSelected([]);
  };
  const openSegment = (value: UserSegment) => {
-  clearCriteria();
+  if (scope === "renewal") setScopeAndHash("all");
   setSegment(value);
+  setPage(1);
+  setSelected([]);
   if (value === "renewal" || value === "due" || value === "expired") setFilters(current => ({ ...current, ...expirySort }));
-  listRef.current?.scrollIntoView?.({ block: "start" });
+ };
+ const filterFromDashboard = (value: UserSegment) => {
+  openSegment(value);
+  directoryRef.current?.focus({ preventScroll: true });
+  directoryRef.current?.scrollIntoView?.({ block: "start" });
  };
  const filterTags = kinds.flatMap(kind => filters[kind].map(id => ({
   key: `${kind}-${id}`,
@@ -149,7 +155,7 @@ export function UserManagementPage({ notify, initialScope = "all" }: { notify: N
   setSegment(value); setPage(1); setSelected([]);
  };
  return <>
-  <div className="um-page-head"><PageHeader title="用户管理" description={scope === "invites" ? "管理注册与账号绑定邀请码" : "运营总览与普通用户管理"}
+  <div className="um-page-head"><PageHeader title="用户管理" description={scope === "invites" ? "管理注册与账号绑定邀请码" : undefined}
    actions={<>
     <Button variant="ghost" onClick={() => { resetCriteria(); setScopeAndHash(scope === "invites" ? "all" : "invites"); }}>{scope === "invites" ? "返回用户列表" : "TG 邀请码"}</Button>
     {scope !== "invites" && <>
@@ -160,72 +166,77 @@ export function UserManagementPage({ notify, initialScope = "all" }: { notify: N
    </>}/></div>
   {scope === "invites" ? <TGBotInvitesPanel notify={notify}/> : showOperations ? <UserManagementOperations/> : <>
    <UserManagementDashboard data={listing.dashboard} counts={listing === emptyListing ? undefined : listing.counts}
-    segment={scope === "renewal" && segment === "all" ? undefined : segment} loading={loading} onSegment={openSegment}/>
-   <div className="um-directory" ref={listRef}>
-    <div className="um-toolbar">
-     <div className="um-toolbar-controls">
-      <div className="search-box um-search"><Search size={17}/><input aria-label="搜索用户" placeholder="搜索姓名、账号或邮箱" value={query} onChange={e => setQuery(e.target.value)}/>
-       {query && <IconButton label="清空搜索" onClick={() => setQuery("")}><X size={14}/></IconButton>}
-      </div>
-      <select aria-label="账号状态" value={filters.status} onChange={event => updateFilters({ status: event.target.value })}>
-       <option value="all">全部状态</option><option value="active">已启用</option><option value="disabled">已停用</option>
-      </select>
-      <select aria-label="授权到期筛选" value={expiryFilter} onChange={event => filterByExpiry(event.target.value as ExpiryFilter)}>
-       <option value="all">全部到期状态</option><option value="dated">有到期日期</option><option value="due">7 天内到期</option><option value="expired">授权已到期</option>
-      </select>
-      <MultiFilter label="套餐" options={listing.filter_options.package || []} values={filters.package} onChange={values => updateFilters({ package: values })}/>
-      <Button variant="secondary" aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}><SlidersHorizontal size={16}/>筛选</Button>
-     </div>
-    </div>
-    {segmentOptions.length > 0 && <div className="um-segment-options" role="group" aria-label="快捷筛选">
-     {segmentOptions.map(value => <button type="button" key={value} aria-pressed={segment === value}
-       onClick={() => switchSegment(value)}>{value === "renewal" ? "全部待续期" : value === "restricted" ? "全部受限" : userSegmentLabels[value]}</button>)}
-    </div>}
-    {advanced && <Surface className="um-filters">
-     <div className="um-filters-top"><strong>更多筛选</strong><button type="button" className="um-text-button" onClick={clearCriteria}>清空条件</button></div>
-     <div className="um-filter-grid">
-      <Field label="注册开始日期"><input type="date" value={filters.from} max={filters.to || undefined} onChange={e => updateFilters({ from: e.target.value })}/></Field>
-      <Field label="注册结束日期"><input type="date" value={filters.to} min={filters.from || undefined} onChange={e => updateFilters({ to: e.target.value })}/></Field>
-     </div>
-     <div className="um-filter-grid um-resource-filters">{kinds.filter(kind => kind !== "package").map(kind =>
-      <MultiFilter key={kind} label={labels[kind]} options={listing.filter_options[kind] || []} values={filters[kind]} onChange={values => updateFilters({ [kind]: values })}/>)}
-     </div>
-     <small className="um-muted">同类条件满足任意一项，不同类型需同时满足。包含套餐内授权。</small>
-    </Surface>}
-    {filterTags.length > 0 && <div className="um-filter-tags" aria-label="已应用筛选">
-     {filterTags.map(tag => <button type="button" key={tag.key} onClick={tag.remove} aria-label={`移除筛选 ${tag.label}`}><span>{tag.label}</span><X size={13} aria-hidden="true"/></button>)}
-     <button type="button" className="um-text-button" onClick={clearCriteria}>清空筛选</button>
-    </div>}
-    {selected.length > 0 && <div className="um-selection-bar">
-     <span><CheckCircle2 size={17}/>已选 <strong>{selected.length}</strong> 位用户</span>
-     <div>
-      {!loading && listing.total > listing.users.length && listing.matching_usernames.length === listing.total && listing.total <= 200 &&
-       <button type="button" className="um-text-button" onClick={() => setSelected(listing.matching_usernames)}>选择全部 {listing.total} 个结果</button>}
-      <button type="button" className="um-text-button" onClick={() => setSelected([])}>取消选择</button>
-      <Button variant="secondary" disabled={loading || !!working} onClick={() => setQuickAction({ action: "enable", usernames: selected })}><UserRoundCheck size={16}/>批量启用</Button>
-      <Button variant="secondary" disabled={loading || !!working} onClick={() => setQuickAction({ action: "disable", usernames: selected })}><UserRoundX size={16}/>批量停用</Button>
-      <Button variant="secondary" disabled={loading || !!working} onClick={() => setQuickAction({ action: "renew", usernames: selected })}><CalendarPlus size={16}/>批量续期</Button>
-      <Button onClick={() => setBatch(true)} disabled={loading}><ShieldCheck size={16}/>批量授权</Button>
-     </div>
-    </div>}
-    {error ? <ErrorState message={error} onRetry={() => void load()}/> : <Surface className="table-surface users-table-surface um-list">
-     <div className="um-list-heading">
-      <span aria-live="polite">{search || filterTags.length ? loading ? "正在筛选…" : `${listing.total} 位匹配用户` : "用户列表"}</span>
-      <div className="um-sort-controls">
-       <select aria-label="用户排序" value={filters.sort}
-        onChange={e => updateFilters({ sort: e.target.value, order: defaultSortOrder(e.target.value) })}>
-        <option value="created">注册时间</option><option value="name">用户姓名</option><option value="traffic">计费用量</option><option value="expiry">授权到期</option>
-       </select>
-       <button type="button" className="um-sort-order-btn" aria-label={filters.order === "asc" ? "当前正序，点击切换为倒序" : "当前倒序，点击切换为正序"}
-        onClick={() => updateFilters({ order: filters.order === "asc" ? "desc" : "asc" })}>
-        {filters.order === "asc" ? <><ArrowUp size={13}/>正序</> : <><ArrowDown size={13}/>倒序</>}
-       </button>
-      </div>
+    loading={loading} onSegment={filterFromDashboard}/>
+   <div className="um-directory-anchor" ref={directoryRef} tabIndex={-1} role="region" aria-label="用户列表">
+   <Surface className="table-surface users-table-surface um-list um-directory">
+    <div className="um-directory-overview">
+     <UserManagementFilters data={listing.dashboard} counts={listing === emptyListing ? undefined : listing.counts}
+      segment={scope === "renewal" && segment === "all" ? undefined : segment} onSegment={openSegment}/>
+     <div className="um-directory-meta">
       {!loading && listing.users.length > 0 && <label className="um-mobile-select">
        <input type="checkbox" checked={allPage} onChange={togglePage}/>全选本页
       </label>}
+      <span className="um-directory-count" aria-live="polite">{search || filterTags.length ? loading ? "正在筛选…" : `${listing.total} 位匹配用户` : listing === emptyListing ? "" : `${listing.total} 位用户 · ${listing.counts.active} 位启用`}</span>
      </div>
-     {loading ? <div className="center-state"><Spinner label="正在加载用户"/></div> : listing.users.length === 0 ?
+    </div>
+    <div className="um-directory-controls">
+     <div className="um-toolbar">
+      <div className="search-box um-search"><Search size={17}/><input aria-label="搜索用户" placeholder="搜索姓名、账号或邮箱" value={query} onChange={e => setQuery(e.target.value)}/>
+       {query && <IconButton label="清空搜索" onClick={() => setQuery("")}><X size={14}/></IconButton>}
+      </div>
+      <div className="um-toolbar-controls">
+       <select aria-label="账号状态" value={filters.status} onChange={event => updateFilters({ status: event.target.value })}>
+        <option value="all">全部状态</option><option value="active">已启用</option><option value="disabled">已停用</option>
+       </select>
+       <select aria-label="授权到期筛选" value={expiryFilter} onChange={event => filterByExpiry(event.target.value as ExpiryFilter)}>
+        <option value="all">全部到期状态</option><option value="dated">有到期日期</option><option value="due">7 天内到期</option><option value="expired">授权已到期</option>
+       </select>
+       <MultiFilter label="套餐" options={listing.filter_options.package || []} values={filters.package} onChange={values => updateFilters({ package: values })}/>
+       <Button variant="secondary" aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}><SlidersHorizontal size={16}/>筛选</Button>
+       <div className="um-sort-controls">
+        <select aria-label="用户排序" value={filters.sort}
+         onChange={e => updateFilters({ sort: e.target.value, order: defaultSortOrder(e.target.value) })}>
+         <option value="created">注册时间</option><option value="name">用户姓名</option><option value="traffic">计费用量</option><option value="expiry">授权到期</option>
+        </select>
+        <button type="button" className="um-sort-order-btn" aria-label={filters.order === "asc" ? "当前正序，点击切换为倒序" : "当前倒序，点击切换为正序"}
+         onClick={() => updateFilters({ order: filters.order === "asc" ? "desc" : "asc" })}>
+         {filters.order === "asc" ? <><ArrowUp size={13}/>正序</> : <><ArrowDown size={13}/>倒序</>}
+        </button>
+       </div>
+      </div>
+     </div>
+     {segmentOptions.length > 0 && <div className="um-segment-options" role="group" aria-label="快捷筛选">
+      {segmentOptions.map(value => <button type="button" key={value} aria-pressed={segment === value}
+        onClick={() => switchSegment(value)}>{value === "renewal" ? "全部待续期" : value === "restricted" ? "全部受限" : userSegmentLabels[value]}</button>)}
+     </div>}
+     {advanced && <Surface className="um-filters">
+      <div className="um-filters-top"><strong>更多筛选</strong><button type="button" className="um-text-button" onClick={clearCriteria}>清空条件</button></div>
+      <div className="um-filter-grid">
+       <Field label="注册开始日期"><input type="date" value={filters.from} max={filters.to || undefined} onChange={e => updateFilters({ from: e.target.value })}/></Field>
+       <Field label="注册结束日期"><input type="date" value={filters.to} min={filters.from || undefined} onChange={e => updateFilters({ to: e.target.value })}/></Field>
+      </div>
+      <div className="um-filter-grid um-resource-filters">{kinds.filter(kind => kind !== "package").map(kind =>
+       <MultiFilter key={kind} label={labels[kind]} options={listing.filter_options[kind] || []} values={filters[kind]} onChange={values => updateFilters({ [kind]: values })}/>)}
+      </div>
+      <small className="um-muted">同类条件满足任意一项，不同类型需同时满足。包含套餐内授权。</small>
+     </Surface>}
+     {filterTags.length > 0 && <div className="um-filter-tags" aria-label="已应用筛选">
+      {filterTags.map(tag => <button type="button" key={tag.key} onClick={tag.remove} aria-label={`移除筛选 ${tag.label}`}><span>{tag.label}</span><X size={13} aria-hidden="true"/></button>)}
+      <button type="button" className="um-text-button" onClick={clearCriteria}>清空筛选</button>
+     </div>}
+     {selected.length > 0 && <div className="um-selection-bar">
+      <span><button type="button" className="um-selection-clear" aria-label="取消选择" title="取消选择" onClick={() => setSelected([])}><CheckCircle2 size={17}/></button>已选 <strong>{selected.length}</strong> 位用户</span>
+      <div>
+       {!loading && listing.total > listing.users.length && listing.matching_usernames.length === listing.total && listing.total <= 200 &&
+        <button type="button" className="um-text-button" onClick={() => setSelected(listing.matching_usernames)}>选择全部 {listing.total} 个结果</button>}
+       <Button variant="secondary" disabled={loading || !!working} onClick={() => setQuickAction({ action: "enable", usernames: selected })}><UserRoundCheck size={16}/>批量启用</Button>
+       <Button variant="secondary" disabled={loading || !!working} onClick={() => setQuickAction({ action: "disable", usernames: selected })}><UserRoundX size={16}/>批量停用</Button>
+       <Button variant="secondary" disabled={loading || !!working} onClick={() => setQuickAction({ action: "renew", usernames: selected })}><CalendarPlus size={16}/>批量续期</Button>
+       <Button onClick={() => setBatch(true)} disabled={loading}><ShieldCheck size={16}/>批量授权</Button>
+      </div>
+     </div>}
+    </div>
+    {error ? <ErrorState message={error} onRetry={() => void load()}/> : loading ? <div className="center-state"><Spinner label="正在加载用户"/></div> : listing.users.length === 0 ?
       <EmptyState icon={<Users size={24}/>}
        title={listing.counts.total ? "没有匹配的用户" : "暂无普通用户"}
        description={listing.counts.total ? undefined : "添加用户后，在此管理授权与用量。"}
@@ -237,7 +248,7 @@ export function UserManagementPage({ notify, initialScope = "all" }: { notify: N
         <th scope="col">套餐与授权</th>
         <UserSortColumn label="计费用量" field="traffic" filters={filters} onSort={updateFilters}/>
         <UserSortColumn label="授权到期" field="expiry" filters={filters} onSort={updateFilters}/>
-        <th scope="col">账号与服务</th><th scope="col">操作</th>
+        <th scope="col">账号与服务</th><th scope="col" className="um-actions-column">操作</th>
        </tr></thead>
        <tbody>{listing.users.map(user => <UserListRow key={user.username} user={user} selected={selected.includes(user.username)}
         selectionFull={selected.length >= 200} working={working === user.username}
@@ -247,15 +258,15 @@ export function UserManagementPage({ notify, initialScope = "all" }: { notify: N
         onDelivery={() => setDelivery(user)} onDelete={() => setPendingDelete(user)}/>)}</tbody>
       </table></div>
      }
-     <div className="um-pagination">
+     {(listing.pages > 1 || selected.length > 0) && <div className="um-pagination">
       <span>共 {listing.total} 位普通用户{selected.length ? ` · 已选 ${selected.length} 位` : ""}</span>
-      <div>
+      {listing.pages > 1 && <div>
        <IconButton label="上一页" disabled={loading || listing.page <= 1} onClick={() => setPage(listing.page - 1)}><ChevronLeft size={16}/></IconButton>
        <span>{listing.page} / {listing.pages}</span>
        <IconButton label="下一页" disabled={loading || listing.page >= listing.pages} onClick={() => setPage(listing.page + 1)}><ChevronRight size={16}/></IconButton>
-      </div>
-     </div>
-    </Surface>}
+      </div>}
+     </div>}
+   </Surface>
    </div>
   </>}
   {delivery && <UserSubscriptionDelivery username={delivery.username} name={delivery.nickname || delivery.username}
@@ -357,7 +368,7 @@ function UserListRow({ user, selected, selectionFull, working, onQuickAction, on
     {serviceLabels[user.service_state]}{user.service_reason && ` · ${user.service_reason}`}
    </small>}
   </div></td>
-  <td data-label="操作" className="um-row-actions-cell-quick"><div className="um-row-actions">
+  <td data-label="操作" className="um-actions-column"><div className="um-row-actions">
     {(!!user.package_id || !!user.expired_package || (user.resources ?? []).some(item => item.expires_at && item.source !== "package" && item.kind !== "subscription")) && <button type="button" className="um-row-quick um-row-quick-renew" disabled={working} onClick={() => onQuickAction("renew")}
      aria-label={`为 ${displayName} 续期`}>续期</button>}
     <button type="button" className="um-row-quick" disabled={working} onClick={() => onQuickAction(user.is_active ? "disable" : "enable")}

@@ -533,6 +533,12 @@ td > strong { font-size: 11px; }
 .dialog { width: min(100%, 94vw, 1880px); max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); overflow: hidden; display: flex; flex-direction: column; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-raised); box-shadow: var(--shadow); }
 .dialog-medium, .dialog-wide, .dialog-extra-wide { width: min(100%, 94vw, 1880px); }
 @media (min-width: 781px) {
+  .dialog,
+  .dialog-medium,
+  .dialog-wide,
+  .dialog-extra-wide,
+  .dialog-backdrop > section,
+  .dialog-backdrop [role="dialog"],
   :root .dialog,
   :root .dialog-medium,
   :root .dialog-wide,
@@ -540,8 +546,13 @@ td > strong { font-size: 11px; }
   :root[data-style-theme] .dialog,
   :root[data-style-theme] .dialog-medium,
   :root[data-style-theme] .dialog-wide,
-  :root[data-style-theme] .dialog-extra-wide {
+  :root[data-style-theme] .dialog-extra-wide,
+  :root[data-theme] .dialog,
+  :root[data-theme] .dialog-medium,
+  :root[data-theme] .dialog-wide,
+  :root[data-theme] .dialog-extra-wide {
     width: min(100%, 94vw, 1880px) !important;
+    max-width: 1880px !important;
     max-height: calc(100vh - 48px) !important;
     max-height: calc(100dvh - 48px) !important;
   }

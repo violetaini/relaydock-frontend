@@ -1,15 +1,19 @@
 import { useState } from "react";
-import { CalendarClock, ChartNoAxesCombined, ChevronRight, CircleAlert, Gauge, UserPlus, Users } from "lucide-react";
+import { CalendarClock, ChartNoAxesCombined, ChevronDown, Gauge, UserPlus, Users } from "lucide-react";
 import { Surface, formatBytes } from "./ui";
 
-export type UserSegment = "all" | "due" | "quota" | "new" | "expired" | "exhausted" | "unassigned";
+export type UserSegment = "all" | "due" | "quota" | "new" | "expired" | "exhausted" | "unassigned" | "renewal" | "restricted" | "sync_issues";
 
 export const userSegmentLabels: Record<UserSegment, string> = {
   all: "全部用户", due: "7 天内到期", quota: "额度告警", new: "近 7 天新增",
+  renewal: "待续期", restricted: "服务受限", sync_issues: "下发异常",
   expired: "授权已到期", exhausted: "额度已用尽", unassigned: "尚未授权",
 };
 
 export type UserDashboardData = {
+  renewal: number;
+  restricted: number;
+  sync_issues: number;
   due: number;
   expired: number;
   quota: number;
@@ -22,21 +26,16 @@ export type UserDashboardData = {
 
 const cards = [
   { key: "all", icon: Users },
-  { key: "due", icon: CalendarClock, note: "套餐和独立授权" },
-  { key: "quota", icon: Gauge, note: "接近上限或已用尽" },
-  { key: "new", icon: UserPlus, note: "按注册日期统计" },
-] as const;
-const attention = [
-  { key: "expired", note: "查看到期授权" },
-  { key: "exhausted", note: "查看受限用户" },
-  { key: "unassigned", note: "查看待分配用户" },
+  { key: "renewal", icon: CalendarClock, note: "即将到期或已到期" },
+  { key: "restricted", icon: Gauge, note: "额度用尽或下发异常" },
+  { key: "unassigned", icon: UserPlus, note: "尚未分配服务" },
 ] as const;
 const countLabel = (n?: number) => typeof n === "number" ? n.toLocaleString("zh-CN") : "—";
 
 export function UserManagementDashboard({ data, counts, segment, onSegment, loading }: {
   data?: UserDashboardData;
   counts?: { total: number; active: number };
-  segment: UserSegment;
+  segment?: UserSegment;
   onSegment: (segment: UserSegment) => void;
   loading: boolean;
 }) {
@@ -45,28 +44,24 @@ export function UserManagementDashboard({ data, counts, segment, onSegment, load
       {cards.map(card => {
         const Icon = card.icon;
         const value = card.key === "all" ? counts?.total : data?.[card.key];
+        const active = card.key === segment
+          || (card.key === "renewal" && (segment === "due" || segment === "expired"))
+          || (card.key === "restricted" && (segment === "exhausted" || segment === "sync_issues"));
         const label = card.key === "all" ? "普通用户" : userSegmentLabels[card.key];
         const note = card.key === "all" ? counts ? `${countLabel(counts.active)} 位启用` : "账号启用情况" : card.note;
         return <button type="button" className={`um-kpi um-kpi-${card.key}`} key={card.key}
           aria-label={`${label}，${value === undefined ? "暂无数据" : `${countLabel(value)} 位`}，${note}`}
-          aria-pressed={segment === card.key} onClick={() => onSegment(card.key)}>
+          aria-pressed={active} onClick={() => onSegment(card.key)}>
           <span className="um-kpi-heading">{label}<span className="um-kpi-icon"><Icon size={19} aria-hidden="true"/></span></span>
           <strong>{countLabel(value)}</strong>
           <small>{note}</small>
         </button>;
       })}
     </div>
-    <div className="um-dashboard-body">
+    <details className="um-trend-fold">
+      <summary><ChartNoAxesCombined size={17} aria-hidden="true"/>计费流量趋势<ChevronDown size={15} aria-hidden="true"/></summary>
       <TrafficTrend data={data} loading={loading}/>
-      <Surface className="um-dashboard-panel um-attention">
-        <h2><CircleAlert size={18} aria-hidden="true"/>需要处理</h2>
-        {attention.map(item => <button type="button" className="um-attention-item" key={item.key}
-          aria-pressed={segment === item.key} onClick={() => onSegment(item.key)}>
-          <span><strong>{userSegmentLabels[item.key]}</strong><small>{item.note}</small></span>
-          <span className="um-attention-count">{countLabel(data?.[item.key])}<small> 位</small><ChevronRight size={16} aria-hidden="true"/></span>
-        </button>)}
-      </Surface>
-    </div>
+    </details>
   </section>;
 }
 
@@ -86,7 +81,7 @@ function TrafficTrend({ data, loading }: { data?: UserDashboardData; loading: bo
   const peak = Math.max(1, ...recorded.map(day => day.bytes ?? 0));
   return <Surface className="um-dashboard-panel um-trend">
     <div className="um-trend-heading">
-      <div><h2><ChartNoAxesCombined size={18} aria-hidden="true"/>计费流量趋势</h2>
+      <div>
         {recorded.length > 0 ? <p><strong>{formatBytes(total)}</strong> <small>近 {range} 天已记录</small></p> : null}
       </div>
       <div className="um-trend-range" role="group" aria-label="计费流量统计范围">

@@ -29,7 +29,7 @@ const platforms = [
   { id: "uri", name: "通用 URI", deep: undefined },
 ];
 
-export function SubscriptionDeliveryDialog({ file, link, onClose, onCopy, onDownloadRoutes }: { file: SubscribeFile; link: (client?: string) => string; onClose: () => void; onCopy: () => void; onDownloadRoutes?: () => void }) {
+export function SubscriptionDeliveryDialog({ file, link, onClose, onCopy, onDownloadRoutes, description = "链接使用当前账号的身份和授权，订阅更新后继续使用原链接。" }: { description?: string; file: SubscribeFile; link: (client?: string) => string; onClose: () => void; onCopy: () => void; onDownloadRoutes?: () => void }) {
   const ids = subscriptionClientIDs(file);
   const options = ids.length ? ids.map(id => platforms.find(p => p.id === id) || { id, name: id === "shadowrocket" ? "小火箭 · 仅节点" : id, deep: undefined }) : platforms;
   const [client, setClient] = useState(options[0].id);
@@ -39,7 +39,7 @@ export function SubscriptionDeliveryDialog({ file, link, onClose, onCopy, onDown
   const selected = options.find(p => p.id === client) || options[0];
   const url = link(selected.id);
   const importURL = selected.deep?.(url, file.name);
-  return <Dialog title={`${file.name} · 订阅链接`} description="链接使用当前账号的身份和授权，订阅更新后继续使用原链接。" onClose={onClose}>
+  return <Dialog title={`${file.name} · 订阅链接`} description={description} onClose={onClose}>
     <div className="sm-delivery-panel">
       {error && <ErrorState message={error} />}
       <Field label="客户端"><select value={client} onChange={e => { setClient(e.target.value); setError(""); }}>{options.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>

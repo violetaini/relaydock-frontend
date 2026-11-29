@@ -103,14 +103,16 @@ describe("users workbench", () => {
 
     expect(await screen.findByText("60.0 GB", { exact: true })).toBeInTheDocument();
     expect(screen.queryByRole("progressbar", { name: "alice 流量使用率" })).not.toBeInTheDocument();
-    await openRowMenu(); expect(screen.getByRole("button", { name: "复制订阅短码" })).toBeInTheDocument();
+    await openRowMenu(); expect(screen.getByRole("button", { name: "查看用户订阅" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "账号设置" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "删除用户" })).toHaveClass("is-danger");
     expect(screen.getByRole("columnheader", { name: "套餐与授权" })).toBeInTheDocument();
     expect(screen.getByText("标准", { selector: ".um-grant-name" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "停用账号" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/users/status", { username: "alice", is_active: false }));
+    fireEvent.click(screen.getByRole("button", { name: "停用 Alice" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认停用" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/users/status", { username: "alice", is_active: false },
+      { idempotencyKey: expect.any(String) }));
   });
 
   it("excludes administrators from user management entirely", async () => {
@@ -130,7 +132,7 @@ describe("users workbench", () => {
     fireEvent.click(await screen.findByRole("button", { name: "停用用户" }));
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/users/status", { username: "alice", is_active: false }));
-    expect(notify).toHaveBeenCalledWith("用户已停用，节点凭据已暂停");
+    expect(notify).toHaveBeenCalledWith("账号已停用");
   });
 
   it("creates a user and exposes the server-generated initial password once", async () => {
@@ -388,39 +390,38 @@ describe("users workbench", () => {
     }));
   });
 
-  it("shows every package user in the renewal workbench and supports quick renewal", async () => {
-    const expired = { ...alice, package_end_date: "2020-01-01" };
-    const later = { ...alice, username: "later", nickname: "Later", package_end_date: "2035-12-31" };
-    vi.spyOn(api, "get").mockResolvedValue({ users: [later, expired] });
-    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true, end_date: "2026-09-29" });
-    const notify = vi.fn();
-    render(<UsersWorkbenchPage notify={notify} />);
+  const renewalPreview = {
+    as_of: "2026-08-28T10:00:00Z", skipped: [],
+    targets: [{ username: "alice", kind: "package", id: 2, name: "标准", before: "2026-08-30T12:00:00Z", after: "2026-09-29T12:00:00Z" }],
+  };
 
-    fireEvent.click(await screen.findByRole("button", { name: "到期管理" }));
-    expect(await screen.findByText("已到期")).toBeInTheDocument();
-    expect(screen.getByText("Later", { exact: true })).toBeInTheDocument();
-    await openRowMenu(); fireEvent.click(screen.getByRole("button", { name: "为 alice 续期 30 天" }));
-
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/users/extend", { username: "alice", days: 30 }));
-    expect(notify).toHaveBeenCalledWith("alice 已续期至 2026-09-29");
+  it("can preview and confirm a renewal directly from the unified directory", async () => {
+    vi.spyOn(api, "get").mockResolvedValue({ users: [alice] });
+    const post = vi.spyOn(api, "post").mockResolvedValueOnce(renewalPreview)
+      .mockResolvedValueOnce({ target: renewalPreview.targets[0] });
+    render(<UsersWorkbenchPage notify={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "为 Alice 续期" }));
+    fireEvent.click(screen.getByRole("button", { name: "预览续期" }));
+    expect(await screen.findByText("2026/8/30", { exact: false })).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith("/api/admin/users/management/renewal", { usernames: ["alice"], days: 30, preview: true });
+    fireEvent.click(screen.getByRole("button", { name: "确认续期" }));
+    expect(await screen.findByText("已延长至 2026/9/29")).toBeInTheDocument();
+    expect(post).toHaveBeenLastCalledWith("/api/admin/users/management/renewal", {
+      days: 30, as_of: renewalPreview.as_of, target: renewalPreview.targets[0],
+    }, { idempotencyKey: expect.any(String) });
   });
 
   it("reports provisioning warnings after a successful quick renewal", async () => {
     vi.spyOn(api, "get").mockResolvedValue({ users: [alice] });
-    vi.spyOn(api, "post").mockResolvedValue({
-      success: true,
-      end_date: "2026-09-29",
-      warnings: ["HK Reality: agent unavailable"],
+    vi.spyOn(api, "post").mockResolvedValueOnce(renewalPreview).mockResolvedValueOnce({
+      target: renewalPreview.targets[0], warnings: ["HK Reality: agent unavailable"],
     });
-    const notify = vi.fn();
-    render(<UsersWorkbenchPage notify={notify} initialScope="renewal" />);
-
-    await openRowMenu(); fireEvent.click(screen.getByRole("button", { name: "为 alice 续期 30 天" }));
-
-    await waitFor(() => expect(notify).toHaveBeenCalledWith(
-      "alice 已续期至 2026-09-29；1 项节点截止日下发失败，请到服务管理检查",
-      "error",
-    ));
+    render(<UsersWorkbenchPage notify={vi.fn()} initialScope="renewal" />);
+    fireEvent.click(await screen.findByRole("button", { name: "为 Alice 续期" }));
+    fireEvent.click(screen.getByRole("button", { name: "预览续期" }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认续期" }));
+    expect(await screen.findByText("已延长至 2026/9/29 · 1 项待同步")).toBeInTheDocument();
   });
 
   it("reports provisioning warnings from the settings renewal panel", async () => {

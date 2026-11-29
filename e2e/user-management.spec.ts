@@ -6,22 +6,26 @@ for (const viewport of [{ name: "desktop", width: 1440, height: 1050 }, { name: 
  await page.addInitScript(() => { localStorage.setItem("arcway-session-token", "user-design-test"); localStorage.setItem("arcway-theme", "dark"); });
  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
  let moduleOnly=false;
+ let renewed = false;
+ const renewalTarget = { username: "xiaofan", kind: "package", id: 1, name: "全球优质加速套餐",
+  before: "2026-12-02T12:00:00Z", after: "2027-01-01T12:00:00Z" };
  const resource = (kind: string, id: number, name: string, used: number, limit: number, source = "manual") => ({ kind, id, name, used, limit, source, expires_at: "2026-12-02T12:00:00Z", reset: "每月 1 日重置", state: "active", related: kind === "subscription" || kind === "package", note: kind === "subscription" ? "订阅关联用量；共享凭据无法区分具体通过哪份订阅使用" : "" });
  const users = [
   { username: "xiaofan", nickname: "小凡", email: "xiaofan@example.com", role: "user", is_active: true, created_at: "2026-11-20T10:00:00Z", package_id: 1, package_name: "全球优质加速套餐", traffic_used: 86.4 * 1024 ** 3, user_short_code: "member", nearest_expiry: "2026-12-02T12:00:00Z", resources: [resource("server", 1, "香港 HKT", 72 * 1024 ** 3, 100 * 1024 ** 3, "package"), resource("node", 2, "日本专线", 14.4 * 1024 ** 3, 50 * 1024 ** 3, "package"), resource("subscription", 3, "全球优选", 86.4 * 1024 ** 3, 0, "package")] },
   { username: "haru", nickname: "Haru", email: "haru@example.com", role: "user", is_active: true, created_at: "2026-11-16T10:00:00Z", traffic_used: 23.5 * 1024 ** 3, user_short_code: "haru01", resources: [resource("server", 1, "香港 HKT", 20 * 1024 ** 3, 100 * 1024 ** 3), resource("node", 2, "日本专线", 3.5 * 1024 ** 3, 50 * 1024 ** 3)] },
-  { username: "yuki", nickname: "Yuki", email: "yuki@example.com", role: "user", is_active: false, created_at: "2026-10-12T10:00:00Z", traffic_used: 4 * 1024 ** 3, resources: [], nearest_expiry: "2026-11-20T12:00:00Z" },
+  { username: "yuki", nickname: "Yuki", email: "yuki@example.com", role: "user", is_active: false, service_state: "paused", created_at: "2026-10-12T10:00:00Z", traffic_used: 4 * 1024 ** 3, resources: [], nearest_expiry: "2026-11-20T12:00:00Z" },
  ];
  await page.route("**/api/**", async route => {
   const url = new URL(route.request().url());
   const path = url.pathname;
-  const listUsers = url.searchParams.get("segment") === "due" ? users.slice(0, 1) : users;
+  const segment = url.searchParams.get("segment");
+  const listUsers = segment === "due" ? users.slice(0, 1) : segment === "renewal" ? [users[0], users[2]] : users;
   const data: Record<string, unknown> = { ...settingsGetResponses,
    "/api/setup/status": { needs_setup: false }, "/api/public/branding": { name: "RelayDock", default_theme: "flat" },
    "/api/user/profile": { username: "admin", nickname: "管理员", role: "admin", is_admin: true }, "/api/user/permissions": { pages: ["users"] },
    "/api/admin/users/management": { users: listUsers, total: listUsers.length, counts: { total: 3, active: 2 }, page: 1, pages: 1,
     matching_usernames: listUsers.map(v => v.username), filter_options: { server: [{ id: 1, name: "香港 HKT" }], node: [{ id: 2, name: "日本专线" }], subscription: [{ id: 3, name: "全球优选" }], package: [{ id: 1, name: "全球优质加速套餐" }] },
-    dashboard: { today: "2026-11-28", due: 1, expired: 1, quota: 0, exhausted: 0, unassigned: 1, new: 0,
+    dashboard: { renewal: 2, restricted: 0, sync_issues: 0, today: "2026-11-28", due: 1, expired: 1, quota: 0, exhausted: 0, unassigned: 1, new: 0,
      traffic: [208, 272, 238, 315, 303, 413, 381].map((gb, index) => ({ date: `2026-11-${22 + index}`, bytes: gb * 1024 ** 3 })) } },
    "/api/admin/users/xiaofan/management": { overview: {
     quota_layers:[
@@ -33,11 +37,25 @@ for (const viewport of [{ name: "desktop", width: 1440, height: 1050 }, { name: 
     expiry:{kind:"package",id:1,name:"全球优质加速套餐",at:"2026-12-02T12:00:00Z",days:5,expired:false},limited_resources:2,unlimited_resources:0,near_limit:0,over_limit:0,unconfirmed:0,billing_resources:2,
     alerts:[{code:"expiring",severity:"warn",kind:"package",id:1,name:"全球优质加速套餐",message:"将在 5 天内到期，请及时安排续期。",tab:"resources"}],top_usage:users[0].resources.filter(v=>v.kind!=="subscription")
    }, user: users[0], resources: [...users[0].resources, resource("package", 1, "全球优质加速套餐", 0, 0, "package")], records: [...Array.from({length:9},()=>({actor:"package",action:"grant.materialized",kind:"server_grant",at:"2026-11-27T05:55:35Z"})), { actor: "admin", action: "batch_append", kind: "server", at: "2026-11-26T10:00:00Z" }], as_of: "2026-11-27T04:00:00Z", usage_note: "总用量来自用户计费记录，订阅及套餐关联用量不重复累加。各资源按自己的重置周期统计。" },
+   "/api/admin/users/xiaofan/subscription-delivery": { token: "mock-token", subscriptions: [{ id: -1, type: "package", name: "全球优质加速套餐", filename: "__package__" }] },
+   "/api/admin/users/management/operations": { items: [{ id: 1, username: "xiaofan", actor: "admin", action: "renew", created_at: "2026-11-28T00:00:00Z", details: { outcome: "completed", resource_kind: "package" } }, { id: 2, username: "haru", actor: "admin", action: "revoke", created_at: "2026-11-27T00:00:00Z", details: { outcome: "pending", resource_kind: "server" } }] },
    "/api/admin/nodes": { nodes: [{ id: 2, node_name: "日本专线", enabled: true, direct_grant_eligible: true }] },
    "/api/admin/remote-servers": { servers: [{ id: 1, name: "香港 HKT" }] },
    "/api/admin/subscribe-files": { files: [{ id: 3, name: "全球优选" }] },
    "/api/admin/packages": { packages: [{ id: 1, name: "全球优质加速套餐" }] },
   };
+  if (path === "/api/admin/users/management/renewal") {
+   const body = route.request().postDataJSON();
+   if (body.preview) {
+    expect(body).toEqual({ usernames: ["xiaofan"], days: 30, preview: true });
+    await route.fulfill({ json: { targets: [renewalTarget], skipped: [], as_of: "2026-11-28T00:00:00Z" } });
+   } else {
+    expect(body).toMatchObject({ days: 30, target: renewalTarget });
+    renewed = true;
+    await route.fulfill({ json: { target: renewalTarget } });
+   }
+   return;
+  }
   if (path === "/api/admin/users/management/batch") { await route.fulfill({ json: { success: true, results: users.slice(0, 1).map(v => ({ username: v.username, status: "ready" })) } }); return; }
   if(moduleOnly && path==="/api/admin/users/xiaofan/management"){
    const detail=data[path] as {overview:{quota_layers:unknown[]}};
@@ -51,15 +69,44 @@ for (const viewport of [{ name: "desktop", width: 1440, height: 1050 }, { name: 
  });
  await page.goto("/#/users");
  await expect(page.getByRole("heading", { name: "用户管理" })).toBeVisible();
- await expect(page.getByRole("img", { name: /近 7 天节点计费流量/ })).toBeVisible();
+ const chart = page.getByRole("img", { name: /近 7 天节点计费流量/ });
+ await expect(chart).not.toBeVisible();
+ await page.locator("summary", { hasText: "计费流量趋势" }).click();
+ await expect(chart).toBeVisible();
+ await page.locator("summary", { hasText: "计费流量趋势" }).click();
+ await expect(page.getByText("服务暂停", { exact: true })).toBeVisible();
  await expect(page.getByRole("button", { name: /^全球优质加速套餐/ })).toBeVisible();
  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
  await page.screenshot({ path: info.outputPath("users-list.png"), fullPage: true });
- await page.getByRole("button", { name: /7 天内到期，1 位/ }).click();
+ await page.getByRole("button", { name: /待续期，2 位/ }).click();
+ await page.getByRole("group", { name: "快捷筛选" }).getByRole("button", { name: "7 天内到期" }).click();
  await expect(page.getByText("1 位匹配用户")).toBeVisible();
  await expect(page.getByRole("button", { name: /Haru.*haru@example/ })).toHaveCount(0);
  await page.getByRole("button", { name: "移除筛选 7 天内到期" }).click();
  await expect(page.getByRole("button", { name: /Haru.*haru@example/ })).toBeVisible();
+ await page.getByRole("button", { name: "为 小凡 续期" }).click();
+ const quick = page.getByRole("dialog");
+ await quick.getByRole("button", { name: "预览续期" }).click();
+ await expect(quick.getByText("2026/12/2 → 2027/1/1")).toBeVisible();
+ expect(renewed).toBe(false);
+ await quick.getByRole("button", { name: "确认续期" }).click();
+ await expect(quick.getByText("已延长至 2027/1/1")).toBeVisible();
+ expect(renewed).toBe(true);
+ await quick.getByRole("button", { name: "完成" }).click();
+ await page.getByLabel("小凡 的更多操作").click();
+ await page.getByRole("button", { name: "查看用户订阅" }).click();
+ await quick.getByRole("button", { name: "全球优质加速套餐" }).click();
+ await expect(quick.getByLabel("订阅地址")).toHaveValue(/package-subscribe\?token=mock-token&t=clashmeta/);
+ await quick.getByRole("button", { name: "关闭" }).click();
+ await quick.getByRole("button", { name: "关闭" }).click();
+ await page.getByRole("button", { name: "操作记录", exact: true }).click();
+ const renewalRecord = page.locator(".um-operation-item").filter({ hasText: "续期" });
+ await expect(renewalRecord).toContainText("1 项已完成");
+ await renewalRecord.locator("summary").click();
+ await expect(renewalRecord).toContainText("xiaofan · 套餐");
+ const revokeRecord = page.locator(".um-operation-item").filter({ hasText: "撤销授权" });
+ await expect(revokeRecord).toContainText("1 项待同步");
+ await page.getByRole("button", { name: "返回用户列表", exact: true }).click();
  await page.getByRole("button", { name: "筛选", exact: true }).click();
  await expect(page.getByLabel("注册开始日期")).toBeVisible();
  await page.screenshot({ path: info.outputPath("users-filters.png"), fullPage: true });

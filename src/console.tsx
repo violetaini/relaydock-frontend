@@ -1,12 +1,9 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, useTransition, type ErrorInfo, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import QRCode from "qrcode";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, useTransition, type ErrorInfo, type FormEvent, type ReactNode } from "react";
+import { AdminHome, UserHome } from "./home-dashboard";
+import type { HomeNavigationOptions } from "./home-navigation";
 import "./user-portal.css";
 import {
   Activity,
-  HardDrive,
-  RotateCcw,
-  Sparkles,
-  QrCode,
   ArrowDownToLine,
   ArrowUpFromLine,
   Boxes,
@@ -17,7 +14,6 @@ import {
   FileText,
   Gauge,
   House,
-  Link2,
   LogOut,
   Menu,
   MessageSquareWarning,
@@ -40,10 +36,9 @@ import {
   Users,
   Wifi,
   WifiOff,
-  Wrench,
   X,
 } from "lucide-react";
-import { api, openDashboardSocket } from "./api";
+import { api } from "./api";
 import { BrandMark, useBranding, type Branding } from "./brand";
 import { requestNavigation } from "./navigation-guard";
 import { nextThemeMode, normalizeThemeMode, resolveThemeMode, type ThemeMode } from "./theme";
@@ -53,7 +48,6 @@ import type {
   NodeItem,
   NodeListResponse,
   Profile,
-  RealtimeMessage,
   RemoteServer,
   ServerListResponse,
   Theme,
@@ -77,6 +71,8 @@ import {
   relativeTime,
   statusTone,
 } from "./ui";
+
+export { filterTrafficHistory } from "./home-dashboard";
 
 type PageKey = "dashboard" | "servers" | "nodes" | "forwarding" | "traffic" | "users" | "packages" | "certificates" | "templates" | "subscribeFiles" | "customRules" | "rulesConfig" | "settings" | "account";
 type UsersScope = "all" | "renewal" | "invites";
@@ -160,9 +156,8 @@ function resolvePage(isAdmin: boolean): PageKey {
   return candidate;
 }
 
-function resolveUsersScope(): UsersScope {
-  const query = location.hash.split("?")[1] ?? "";
-  const view = new URLSearchParams(query).get("view");
+function resolveUsersScope(params: URLSearchParams): UsersScope {
+  const view = params.get("view");
   return view === "renewal" || view === "invites" ? view : "all";
 }
 
@@ -222,7 +217,10 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
   const branding = useBranding();
   const [page, setPage] = useState<PageKey>(() => resolvePage(profile.is_admin));
   useEffect(() => { if (/^#\/?(?:generator|subscriptions)(?:\?|$)/.test(location.hash)) history.replaceState(null, "", `${location.pathname}${location.search}#/subscribeFiles`); }, []);
-  const [usersScope, setUsersScope] = useState<UsersScope>(resolveUsersScope);
+  const [routeQuery, setRouteQuery] = useState(() => location.hash.split("?")[1] ?? "");
+  const queryParams = new URLSearchParams(routeQuery);
+  const usersScope = resolveUsersScope(queryParams);
+  const routeFocus = queryParams.get("focus") ?? "";
   const [isPending, startTransition] = useTransition();
   const [switchingTarget, setSwitchingTarget] = useState<PageKey | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -273,8 +271,8 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
   useEffect(() => {
     const onHash = () => {
       const nextPage = resolvePage(profile.is_admin);
-      const nextUsersScope = resolveUsersScope();
-      if (nextPage === page && nextUsersScope === usersScope) return;
+      const nextQuery = location.hash.split("?")[1] ?? "";
+      if (nextPage === page && nextQuery === routeQuery) return;
       preloadPageModule(nextPage);
       setSwitchingTarget(nextPage);
       const targetHash = location.hash;
@@ -282,18 +280,17 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
         startTransition(() => {
           if (location.hash !== targetHash) location.hash = targetHash;
           setPage(nextPage);
-          setUsersScope(nextUsersScope);
+          setRouteQuery(nextQuery);
         });
       };
       if (!requestNavigation(commit)) {
         setSwitchingTarget(null);
-        const currentUsersView = page === "users" && usersScope !== "all" ? `?view=${usersScope}` : "";
-        history.replaceState(null, "", `${location.pathname}${location.search}#/${page}${currentUsersView}`);
+        history.replaceState(null, "", `${location.pathname}${location.search}#/${page}${routeQuery ? `?${routeQuery}` : ""}`);
       }
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, [page, profile.is_admin, usersScope]);
+  }, [page, profile.is_admin, routeQuery]);
 
   useEffect(() => {
     if (profile.is_admin) return;
@@ -353,16 +350,20 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const navigate = (next: PageKey, options?: { usersScope?: UsersScope }) => {
-    const usersView = next === "users" ? options?.usersScope ?? "all" : "all";
-    if (next === page && usersView === usersScope) return;
+  const navigate = (next: PageKey, options?: HomeNavigationOptions) => {
+    const params = new URLSearchParams();
+    if (next === "users" && options?.usersScope && options.usersScope !== "all") params.set("view", options.usersScope);
+    if (next === "users" && options?.userSegment) params.set("segment", options.userSegment);
+    if (options?.focus) params.set("focus", options.focus);
+    const nextQuery = params.toString();
+    if (next === page && nextQuery === routeQuery) return;
     preloadPageModule(next);
     setSwitchingTarget(next);
     requestNavigation(() => {
       startTransition(() => {
-        location.hash = `/${next}${usersView === "all" ? "" : `?view=${usersView}`}`;
+        history.pushState(null, "", `#/${next}${nextQuery ? `?${nextQuery}` : ""}`);
         setPage(next);
-        setUsersScope(usersView);
+        setRouteQuery(nextQuery);
         setSidebarOpen(false);
       });
     });
@@ -478,12 +479,12 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
           ) : (
             <LazyPageBoundary pageKey={page}>
               <Suspense fallback={<ModuleLoadingFallback label={`正在载入${pageTitles[page] || "模块"}...`} />}>
-                {page === "dashboard" ? <DashboardPage profile={profile} navigate={navigate} canNavigateNodes={pageAllowed("nodes", profile.is_admin, userPages)} userPages={userPages} /> : null}
-                {page === "servers" && profile.is_admin ? <ServicesWorkbenchPage notify={notify} /> : null}
+                {page === "dashboard" ? <DashboardPage profile={profile} navigate={navigate} userPages={userPages} /> : null}
+                {page === "servers" && profile.is_admin ? <ServicesWorkbenchPage notify={notify} focusServer={routeFocus} /> : null}
                 {page === "nodes" && pageAllowed(page, profile.is_admin, userPages) ? <NodesWorkbench isAdmin={profile.is_admin} notify={notify} /> : null}
                 {page === "forwarding" && pageAllowed(page, profile.is_admin, userPages) ? <ForwardingManagement isAdmin={profile.is_admin} currentUsername={profile.username} notify={notify} /> : null}
-                {page === "traffic" ? <TrafficWorkbenchPage profile={profile} /> : null}
-                {page === "users" && profile.is_admin ? <UsersWorkbenchPage notify={notify} initialScope={usersScope} /> : null}
+                {page === "traffic" ? <TrafficWorkbenchPage profile={profile} focusNode={routeFocus} /> : null}
+                {page === "users" && profile.is_admin ? <UsersWorkbenchPage notify={notify} initialScope={usersScope} initialSegment={queryParams.get("segment")} focusUsername={routeFocus} /> : null}
                 {page === "packages" && profile.is_admin ? <PackagesPage notify={notify} /> : null}
                 {page === "certificates" && pageAllowed(page, profile.is_admin, userPages) ? <CertificatesWorkbenchPage notify={notify} isAdmin={profile.is_admin} /> : null}
                 {page === "templates" && pageAllowed(page, profile.is_admin, userPages) ? <TemplatesWorkbenchPage notify={notify} /> : null}
@@ -539,149 +540,15 @@ function NavItem({
   );
 }
 
-type TrafficPeriod = "today" | "week" | "month";
-
-export function filterTrafficHistory<T extends { date: string }>(items: T[], period: TrafficPeriod, now = new Date()): T[] {
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
-  const start = period === "today"
-    ? new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-    : period === "week"
-      ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)).getTime()
-      : new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-  return items.filter((item) => {
-    const timestamp = new Date(/^\d{4}-\d{2}-\d{2}$/.test(item.date) ? `${item.date}T00:00:00` : item.date).getTime();
-    return Number.isFinite(timestamp) && timestamp >= start && timestamp < end;
-  });
-}
-
-function AdminDashboardPage({ profile, navigate, canNavigateNodes }: { profile: Profile; navigate: (page: PageKey, options?: { usersScope?: UsersScope }) => void; canNavigateNodes: boolean }) {
-  const [servers, setServers] = useState<RemoteServer[]>([]);
-  const [nodes, setNodes] = useState<NodeItem[]>([]);
-  const [users, setUsers] = useState<UserItem[]>([]);
-  const [traffic, setTraffic] = useState<TrafficSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [period, setPeriod] = useState<TrafficPeriod>("month");
-  const [realtimeConnected, setRealtimeConnected] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const calls: Promise<unknown>[] = [
-        api.get<NodeListResponse>("/api/admin/nodes"),
-        api.get<TrafficSummary>("/api/traffic/summary"),
-      ];
-      if (profile.is_admin) {
-        calls.push(api.get<ServerListResponse>("/api/admin/remote-servers"));
-        calls.push(api.get<{ users: UserItem[] }>("/api/admin/users"));
-      }
-      const result = await Promise.all(calls);
-      setNodes((result[0] as NodeListResponse).nodes ?? []);
-      setTraffic(result[1] as TrafficSummary);
-      if (profile.is_admin) {
-        setServers((result[2] as ServerListResponse).servers ?? []);
-        setUsers((result[3] as { users: UserItem[] }).users ?? []);
-      }
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "无法加载运行数据");
-    } finally {
-      setLoading(false);
-    }
-  }, [profile.is_admin]);
-
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => {
-    if (!profile.is_admin) {
-      setRealtimeConnected(false);
-      return;
-    }
-    return openDashboardSocket((data) => {
-      const message = data as RealtimeMessage;
-      if (message.type !== "realtime") return;
-      if (message.servers) setServers(message.servers);
-      if (message.trafficSummary) setTraffic(message.trafficSummary);
-    }, {
-      onOpen: () => setRealtimeConnected(true),
-      onClose: () => setRealtimeConnected(false),
-    });
-  }, [profile.is_admin]);
-
-  const online = servers.filter((server) => server.ws_connected || ["online", "connected"].includes(server.status)).length;
-  const history = filterTrafficHistory(traffic?.history ?? [], period);
-  const maxHistory = Math.max(1, ...history.map((item) => item.used_gb));
-  const periodUsed = history.reduce((total, item) => total + item.used_gb, 0);
-  const uploadSpeed = servers.reduce((total, server) => total + Number(server.current_upload_speed || 0), 0);
-  const downloadSpeed = servers.reduce((total, server) => total + Number(server.current_download_speed || 0), 0);
-  const enabledNodes = nodes.filter((node) => node.enabled).length;
-  const renewalEdge = Date.now() + 14 * 86_400_000;
-  const renewalAttention = users.filter((user) => {
-    if (user.role === "admin" || !user.package_id || !user.package_end_date) return false;
-    const end = new Date(`${user.package_end_date}T23:59:59`).getTime();
-    return Number.isFinite(end) && end <= renewalEdge;
-  }).length;
-  const periodDescription = period === "today" ? "今天 00:00 起" : period === "week" ? "本周一 00:00 起" : "自本月 1 日 00:00 起";
-  const periodTabs: Array<[TrafficPeriod, string]> = [["today", "今天"], ["week", "本周"], ["month", "本月"]];
-  const selectPeriodByKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    let next = index;
-    if (event.key === "ArrowRight") next = (index + 1) % periodTabs.length;
-    else if (event.key === "ArrowLeft") next = (index - 1 + periodTabs.length) % periodTabs.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = periodTabs.length - 1;
-    else return;
-    event.preventDefault();
-    setPeriod(periodTabs[next][0]);
-    document.getElementById(`dashboard-period-${periodTabs[next][0]}`)?.focus();
-  };
-  const healthState = error
-    ? { className: "is-error", label: "待检查" }
-    : loading
-      ? { className: "is-syncing", label: "同步中" }
-      : profile.is_admin && servers.length === 0
-        ? { className: "is-syncing", label: "尚未接入服务器" }
-        : profile.is_admin && online === 0
-          ? { className: "is-error", label: "服务器全部离线" }
-          : { className: "is-online", label: "运行正常" };
-
-  return (
-    <>
-      <h1 className="sr-only">流量信息</h1>
-      {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
-      <div className="metric-grid">
-        <Metric tone="accent" icon={<Activity size={22} />} label="本周期用量" value={loading ? "--" : `${traffic?.metrics.total_used_gb ?? 0} GB`} detail={traffic?.metrics.total_limit_gb === 0 ? "全部服务器流量" : traffic?.metrics.unlimited_used_gb ? `含不限额 ${traffic.metrics.unlimited_used_gb} GB` : "累计计费流量"} />
-        <Metric tone="info" icon={<ArrowUpFromLine size={22} />} label={`${periodTabs.find(([value]) => value === period)?.[1] ?? "当前"}用量`} value={loading ? "--" : `${periodUsed.toFixed(1)} GB`} detail={periodDescription} />
-        <Metric tone="good" icon={<Boxes size={22} />} label="可用节点" value={loading ? "--" : `${enabledNodes} / ${nodes.length}`} detail="已启用 / 全部节点" />
-        <Metric tone="info" icon={<Gauge size={22} />} label={profile.is_admin ? "在线服务器" : "数据状态"} value={loading ? "--" : profile.is_admin ? `${online} / ${servers.length}` : "已同步"} detail={loading ? "正在汇总流量" : profile.is_admin ? `${realtimeConnected ? "实时" : "最近同步"} ↑ ${formatBytes(uploadSpeed, true)} · ↓ ${formatBytes(downloadSpeed, true)}` : "可在流量明细查看各节点用量"} />
-      </div>
-
-      <Surface className={`chart-surface dashboard-chart ${!loading && history.length === 0 ? "is-empty" : ""}`}>
-        <div className="surface-heading dashboard-chart-heading">
-          <div><h2>每日流量消耗</h2><small>{periodDescription}</small></div>
-          <div className="dashboard-chart-tools">
-            <span className={`dashboard-live-state ${error ? "is-error" : loading || (profile.is_admin && !realtimeConnected) ? "is-syncing" : "is-online"}`}><span />{error ? "数据异常" : loading ? "同步中" : profile.is_admin ? realtimeConnected ? "实时数据" : "轮询数据" : "最近同步"}</span>
-            <IconButton label="查看流量明细" onClick={() => navigate("traffic")}><ChevronRight size={17} /></IconButton>
-            <IconButton label="刷新流量概览" onClick={() => void load()} disabled={loading}><RefreshCw className={loading ? "is-spinning" : ""} size={17} /></IconButton>
-            <span className="chart-total">{periodUsed.toFixed(1)} GB</span>
-            <div className="dashboard-period" role="tablist" aria-label="流量周期">
-              {periodTabs.map(([value, label], index) => <button id={`dashboard-period-${value}`} key={value} type="button" role="tab" aria-controls="dashboard-traffic-chart" aria-selected={period === value} tabIndex={period === value ? 0 : -1} className={period === value ? "is-active" : ""} onKeyDown={(event) => selectPeriodByKey(event, index)} onClick={() => setPeriod(value)}>{label}</button>)}
-            </div>
-          </div>
-        </div>
-        {loading ? <div className="center-state"><Spinner /></div> : history.length === 0 ? <EmptyState icon={<Activity size={22} />} title="暂无历史记录" /> : (
-          <DailyTrafficBarChart id="dashboard-traffic-chart" period={period} history={history} />
-        )}
-      </Surface>
-
-      <Surface className="dashboard-health-strip">
-        <div className="surface-heading"><div><h2>运行概览</h2><small>从这里进入需要处理的运营事项</small></div><span className={`dashboard-live-state ${healthState.className}`}><span />{healthState.label}</span></div>
-        <div className={`dashboard-health-items ${profile.is_admin ? "is-admin" : ""}`}>
-          <button type="button" className="dashboard-health-item" disabled={!canNavigateNodes} onClick={() => navigate("nodes")}><span className="dashboard-health-icon"><Route size={18} /></span><span><small>已启用节点</small><strong>{loading ? "--" : `${enabledNodes} / ${nodes.length}`}</strong></span>{canNavigateNodes ? <ChevronRight size={18} /> : null}</button>
-          {profile.is_admin ? <button type="button" className="dashboard-health-item" onClick={() => navigate("servers")}><span className="dashboard-health-icon"><Server size={18} /></span><span><small>在线服务器</small><strong>{loading ? "--" : `${online} / ${servers.length}`}</strong></span><ChevronRight size={18} /></button> : null}
-          {profile.is_admin ? <button type="button" className="dashboard-health-item" onClick={() => navigate("users", { usersScope: "renewal" })}><span className="dashboard-health-icon"><Users size={18} /></span><span><small>待续期用户</small><strong>{loading ? "--" : renewalAttention}</strong></span><ChevronRight size={18} /></button> : null}
-        </div>
-      </Surface>
-    </>
-  );
+function DashboardPage({ profile, navigate, userPages }: { profile: Profile; navigate: (page: PageKey, options?: HomeNavigationOptions) => void; userPages: string[] | null }) {
+  if (profile.is_admin) return <AdminHome navigate={navigate} />;
+  return <UserHome
+    profile={profile}
+    navigate={navigate}
+    canNodes={pageAllowed("nodes", false, userPages)}
+    canForwarding={pageAllowed("forwarding", false, userPages)}
+    canSubscriptions={pageAllowed("subscribeFiles", false, userPages)}
+  />;
 }
 
 function Metric({ icon, label, value, detail, tone = "accent", progress }: { icon: ReactNode; label: string; value: ReactNode; detail: string; tone?: "accent" | "good" | "info" | "warn" | "bad"; progress?: number }) {
@@ -691,422 +558,6 @@ function Metric({ icon, label, value, detail, tone = "accent", progress }: { ico
   return <Surface className={`metric metric-${tone}`}><div className="metric-top"><span className="metric-icon">{icon}</span><span className="metric-copy"><span>{label}</span><small>{detail}</small></span></div><strong>{value}</strong>{safeProgress != null ? <span className="metric-progress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={safeProgress} aria-valuetext={progressText}><span style={{ width: `${safeProgress}%` }} /></span> : null}</Surface>;
 }
 
-
-interface UserPortalSummary {
-  success: boolean;
-  user: {
-    username: string;
-    nickname: string;
-    email: string;
-    role: string;
-    is_admin: boolean;
-  };
-  package: {
-    id: number;
-    name: string;
-    description: string;
-    start_date?: string;
-    end_date?: string;
-    days_remaining: number;
-    is_expired: boolean;
-    speed_limit_mbps: number;
-    device_limit: number;
-  };
-  traffic: {
-    total_limit_bytes: number;
-    total_used_bytes: number;
-    remaining_bytes: number;
-    usage_percentage: number;
-    reset_day: number;
-    days_until_reset: number;
-  };
-  nodes: {
-    total_count: number;
-    online_count: number;
-  };
-  subscription: {
-    token?: string;
-    user_short_code?: string;
-    custom_short_code?: string;
-  };
-}
-
-interface DashboardClientOption {
-  type: string;
-  name: string;
-  tag: string;
-  icon: string;
-  badge?: string;
-  deepLink?: (url: string, name: string) => string;
-}
-
-const DASHBOARD_CLIENT_OPTIONS: DashboardClientOption[] = [
-  {
-    type: "clash",
-    name: "Clash / Verge",
-    tag: "clash",
-    icon: "⚡",
-    badge: "推荐",
-    deepLink: (url: string, name: string) => `clash://install-config?url=${encodeURIComponent(url)}&name=${encodeURIComponent(name)}`,
-  },
-  {
-    type: "sing-box",
-    name: "Sing-box",
-    tag: "sing-box",
-    icon: "📦",
-    badge: "原生",
-    deepLink: (url: string, name: string) => {
-      const target = url + (url.includes("?") ? "&t=sing-box" : "?t=sing-box");
-      return `sing-box://import-remote-profile?url=${encodeURIComponent(target)}#${encodeURIComponent(name)}`;
-    },
-  },
-  {
-    type: "shadowrocket",
-    name: "Shadowrocket",
-    tag: "shadowrocket",
-    icon: "🚀",
-    badge: "iOS",
-    deepLink: (url: string, name: string) => {
-      try {
-        const target = url + (url.includes("?") ? "&t=shadowrocket" : "?t=shadowrocket");
-        return `shadowrocket://add/sub://${btoa(target)}?title=${encodeURIComponent(name)}`;
-      } catch {
-        return "";
-      }
-    },
-  },
-  {
-    type: "surge",
-    name: "Surge",
-    tag: "surge",
-    icon: "🌊",
-    badge: "Mac/iOS",
-    deepLink: (url: string) => {
-      const target = url + (url.includes("?") ? "&t=surge" : "?t=surge");
-      return `surge:///install-config?url=${encodeURIComponent(target)}`;
-    },
-  },
-  {
-    type: "loon",
-    name: "Loon",
-    tag: "loon",
-    icon: "🎈",
-    badge: "iOS",
-    deepLink: (url: string, name: string) => {
-      const target = url + (url.includes("?") ? "&t=loon" : "?t=loon");
-      return `loon://import?n=${encodeURIComponent(name)}&url=${encodeURIComponent(target)}`;
-    },
-  },
-  {
-    type: "qx",
-    name: "Quantumult X",
-    tag: "qx",
-    icon: "⭕",
-    badge: "iOS",
-    deepLink: (url: string, name: string) => {
-      const target = url + (url.includes("?") ? "&t=qx" : "?t=qx");
-      return `quantumult-x:///add-resource?remote-resource={"server_remote":["${target}, tag=${name}"]}`;
-    },
-  },
-  {
-    type: "stash",
-    name: "Stash",
-    tag: "stash",
-    icon: "📱",
-    badge: "iOS",
-    deepLink: (url: string, name: string) => `stash://install-config?url=${encodeURIComponent(url)}&name=${encodeURIComponent(name)}`,
-  },
-];
-
-function UserDashboardPage({ profile, navigate, userPages }: { profile: Profile; navigate: (page: PageKey) => void; userPages: string[] | null }) {
-  const branding = useBranding();
-  const [summary, setSummary] = useState<UserPortalSummary | null>(null);
-  const [traffic, setTraffic] = useState<TrafficSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [period, setPeriod] = useState<TrafficPeriod>("month");
-  const [qrOpen, setQrOpen] = useState(false);
-  const [qrDataUrl, setQrDataUrl] = useState("");
-  const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
-
-  const canNodes = pageAllowed("nodes", profile.is_admin, userPages);
-  const canForwarding = pageAllowed("forwarding", profile.is_admin, userPages);
-  const canManageSubscriptions = pageAllowed("subscribeFiles", profile.is_admin, userPages);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [sumRes, trfRes] = await Promise.all([
-        api.get<UserPortalSummary>("/api/user/portal-summary"),
-        api.get<TrafficSummary>("/api/traffic/summary").catch(() => null),
-      ]);
-      setSummary(sumRes);
-      setTraffic(trfRes);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "无法加载用户概览");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-
-  const subUrl = useMemo(() => {
-    if (!summary?.subscription) return "";
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const shortCode = summary.subscription.custom_short_code || summary.subscription.user_short_code;
-    if (shortCode) return `${origin}/x/${shortCode}`;
-    if (summary.subscription.token) return `${origin}/api/subscription?token=${summary.subscription.token}`;
-    return `${origin}/api/subscription`;
-  }, [summary]);
-
-  useEffect(() => {
-    if (!qrOpen || !subUrl) return;
-    let active = true;
-    void QRCode.toDataURL(subUrl, {
-      errorCorrectionLevel: "M",
-      margin: 2,
-      width: 280,
-      color: { dark: "#0f172a", light: "#ffffff" },
-    }).then((url) => {
-      if (active) setQrDataUrl(url);
-    });
-    return () => { active = false; };
-  }, [qrOpen, subUrl]);
-
-  const copyText = async (text: string, label: string) => {
-    try {
-      if (navigator.clipboard) await navigator.clipboard.writeText(text);
-      setCopiedLabel(label);
-      window.setTimeout(() => setCopiedLabel(null), 2500);
-    } catch {
-      // ignore
-    }
-  };
-
-  const getClientUrl = (tag: string) => {
-    if (!subUrl) return "";
-    if (tag === "clash") return subUrl;
-    const separator = subUrl.includes("?") ? "&" : "?";
-    return `${subUrl}${separator}t=${tag}`;
-  };
-
-  const totalLimit = summary?.traffic.total_limit_bytes ?? 0;
-  const totalUsed = summary?.traffic.total_used_bytes ?? 0;
-  const remaining = totalLimit > 0 ? Math.max(0, totalLimit - totalUsed) : -1;
-  const usagePercent = totalLimit > 0 ? Math.min(100, Math.round((totalUsed / totalLimit) * 100)) : 0;
-  const isDanger = usagePercent >= 90;
-  const isWarning = usagePercent >= 75 && !isDanger;
-
-  const history = filterTrafficHistory(traffic?.history ?? [], period);
-  const maxHistory = Math.max(1, ...history.map((item) => item.used_gb));
-  const periodUsed = history.reduce((total, item) => total + item.used_gb, 0);
-  const periodDescription = period === "today" ? "今天 00:00 起" : period === "week" ? "本周一 00:00 起" : "自本月 1 日 00:00 起";
-  const periodTabs: Array<[TrafficPeriod, string]> = [["today", "今天"], ["week", "本周"], ["month", "本月"]];
-  const selectPeriodByKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    let next = index;
-    if (event.key === "ArrowRight") next = (index + 1) % periodTabs.length;
-    else if (event.key === "ArrowLeft") next = (index - 1 + periodTabs.length) % periodTabs.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = periodTabs.length - 1;
-    else return;
-    event.preventDefault();
-    setPeriod(periodTabs[next][0]);
-    document.getElementById(`dashboard-period-${periodTabs[next][0]}`)?.focus();
-  };
-
-  const hasActivePackage = Boolean(summary?.package && summary.package.id > 0 && !summary.package.is_expired);
-
-  return (
-    <>
-      <h1 className="sr-only">流量信息</h1>
-      {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
-
-      <div className="metric-grid">
-        <Metric
-          tone="accent"
-          icon={<HardDrive size={22} />}
-          label="当期配额"
-          value={loading ? "--" : totalLimit > 0 ? formatBytes(totalLimit) : hasActivePackage ? "不限流量" : "--"}
-          detail={hasActivePackage ? "本周期套餐总额度" : summary?.package && summary.package.id > 0 ? "套餐已到期" : "未订购套餐"}
-        />
-        <Metric
-          tone="info"
-          icon={<Activity size={22} />}
-          label="已用流量"
-          value={loading ? "--" : formatBytes(totalUsed)}
-          detail="计费上下行累计消耗"
-        />
-        <Metric
-          tone="good"
-          icon={<Sparkles size={22} />}
-          label="剩余流量"
-          value={loading ? "--" : remaining >= 0 ? formatBytes(remaining) : hasActivePackage ? "不限" : "--"}
-          detail={hasActivePackage ? "本周期可用余量" : summary?.package && summary.package.id > 0 ? "套餐已到期" : "未订购套餐"}
-        />
-        <Metric
-          tone={isDanger ? "bad" : isWarning ? "warn" : "info"}
-          icon={<RotateCcw size={22} />}
-          label="使用率"
-          value={loading ? "--" : hasActivePackage || totalLimit > 0 ? `${usagePercent}%` : "--"}
-          detail={hasActivePackage && summary?.traffic.reset_day ? `每月 ${summary.traffic.reset_day} 日重置 (余 ${summary.traffic.days_until_reset} 天)` : hasActivePackage ? "周期自动重置" : "未订购套餐"}
-          progress={hasActivePackage || totalLimit > 0 ? usagePercent : undefined}
-        />
-      </div>
-
-      {summary?.package && summary.package.id > 0 ? (
-        <Surface className="mmw-plan-banner" style={{ marginTop: "1rem", marginBottom: "1rem" }}>
-          <div className="mmw-plan-info">
-            <div className="mmw-plan-name-wrap">
-              <span className="mmw-plan-name">{summary.package.name}</span>
-              {summary.package.is_expired ? (
-                <Badge tone="bad">已到期</Badge>
-              ) : (
-                <Badge tone="good">生效中</Badge>
-              )}
-            </div>
-            <div className="mmw-plan-dates">
-              <span>到期时间：{summary.package.end_date ? summary.package.end_date.split("T")[0].split(" ")[0] : "长期有效"}</span>
-              {summary.package.days_remaining != null && !summary.package.is_expired ? (
-                <Badge tone={summary.package.days_remaining <= 5 ? "bad" : "neutral"}>
-                  剩余 {summary.package.days_remaining} 天
-                </Badge>
-              ) : null}
-              <span>设备限制：{summary.package.device_limit ? `${summary.package.device_limit} 台` : "不限"}</span>
-              <span>可用节点：{summary.nodes.total_count} 个</span>
-            </div>
-          </div>
-        </Surface>
-      ) : null}
-
-      {canManageSubscriptions && subUrl ? (
-        <Surface className="dashboard-sub-surface" style={{ padding: "1.25rem", marginBottom: "1rem" }}>
-          <div className="surface-heading" style={{ marginBottom: "1rem" }}>
-            <div>
-              <h2 style={{ fontSize: "1.05rem", margin: 0 }}>快捷订阅与客户端导入</h2>
-              <small className="muted">一键复制通用订阅链接，或调起本地客户端快速导入节点</small>
-            </div>
-            <div style={{ display: "flex", gap: "0.5rem" }}>
-              <Button variant="primary" onClick={() => copyText(subUrl, "订阅链接已复制")}>
-                <Copy size={16} />
-                {copiedLabel === "订阅链接已复制" ? "已复制！" : "复制订阅链接"}
-              </Button>
-              <Button variant="secondary" onClick={() => setQrOpen(true)}>
-                <QrCode size={16} />
-                二维码
-              </Button>
-            </div>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(145px, 1fr))", gap: "0.6rem" }}>
-            {DASHBOARD_CLIENT_OPTIONS.map((client) => {
-              const clientUrl = getClientUrl(client.tag);
-              const deepLink = client.deepLink ? client.deepLink(clientUrl, branding.name || "Chitanda Relay") : "";
-              return (
-                <button
-                  key={client.tag}
-                  type="button"
-                  className="button button-secondary"
-                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.5rem 0.75rem", fontSize: "0.85rem", textAlign: "left" }}
-                  onClick={() => {
-                    if (deepLink) {
-                      window.location.href = deepLink;
-                      copyText(clientUrl, `${client.name} 订阅链接已复制`);
-                    } else {
-                      copyText(clientUrl, `${client.name} 订阅链接已复制`);
-                    }
-                  }}
-                >
-                  <span>{client.icon} {client.name.split(" ")[0]}</span>
-                  {client.badge ? <Badge tone="info">{client.badge}</Badge> : null}
-                </button>
-              );
-            })}
-          </div>
-        </Surface>
-      ) : null}
-
-      <Surface className={`chart-surface dashboard-chart ${!loading && history.length === 0 ? "is-empty" : ""}`} style={{ marginBottom: "1rem" }}>
-        <div className="surface-heading dashboard-chart-heading">
-          <div><h2>每日流量消耗</h2><small>{periodDescription}</small></div>
-          <div className="dashboard-chart-tools">
-            <span className={`dashboard-live-state ${error ? "is-error" : loading ? "is-syncing" : "is-online"}`}><span />{error ? "数据异常" : loading ? "同步中" : "已同步"}</span>
-            <IconButton label="查看流量明细" onClick={() => navigate("traffic")}><ChevronRight size={17} /></IconButton>
-            <IconButton label="刷新流量概览" onClick={() => void load()} disabled={loading}><RefreshCw className={loading ? "is-spinning" : ""} size={17} /></IconButton>
-            <span className="chart-total">{periodUsed.toFixed(1)} GB</span>
-            <div className="dashboard-period" role="tablist" aria-label="流量周期">
-              {periodTabs.map(([value, label], index) => <button id={`dashboard-period-${value}`} key={value} type="button" role="tab" aria-controls="dashboard-traffic-chart" aria-selected={period === value} tabIndex={period === value ? 0 : -1} className={period === value ? "is-active" : ""} onKeyDown={(event) => selectPeriodByKey(event, index)} onClick={() => setPeriod(value)}>{label}</button>)}
-            </div>
-          </div>
-        </div>
-        {loading ? <div className="center-state"><Spinner /></div> : history.length === 0 ? <EmptyState icon={<Activity size={22} />} title="暂无历史记录" /> : (
-          <DailyTrafficBarChart id="dashboard-traffic-chart" period={period} history={history} />
-        )}
-      </Surface>
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "1rem" }}>
-        {canNodes ? (
-          <Surface style={{ padding: "1.1rem", cursor: "pointer" }} onClick={() => navigate("nodes")}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem" }}>
-              <span style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 600, fontSize: "1rem" }}><Route size={20} color="var(--color-primary, #6366f1)" />节点管理</span>
-              <ChevronRight size={18} className="muted" />
-            </div>
-            <p className="muted" style={{ fontSize: "0.86rem", margin: 0, lineHeight: 1.5 }}>
-              查看授权的 {summary?.nodes.total_count ?? 0} 个国际高速节点与延迟实测；也可自建独立节点。
-            </p>
-          </Surface>
-        ) : null}
-
-        {canForwarding ? (
-          <Surface style={{ padding: "1.1rem", cursor: "pointer" }} onClick={() => navigate("forwarding")}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem" }}>
-              <span style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 600, fontSize: "1rem" }}><Network size={20} color="var(--color-primary, #6366f1)" />转发管理</span>
-              <ChevronRight size={18} className="muted" />
-            </div>
-            <p className="muted" style={{ fontSize: "0.86rem", margin: 0, lineHeight: 1.5 }}>
-              通过隧道穿透与全链路加速，创建和管理您的 TCP/UDP 端口转发规则。
-            </p>
-          </Surface>
-        ) : null}
-
-        {canManageSubscriptions ? (
-          <Surface style={{ padding: "1.1rem", cursor: "pointer" }} onClick={() => navigate("subscribeFiles")}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem" }}>
-              <span style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 600, fontSize: "1rem" }}><Wrench size={20} color="var(--color-primary, #6366f1)" />订阅管理</span>
-              <ChevronRight size={18} className="muted" />
-            </div>
-            <p className="muted" style={{ fontSize: "0.86rem", margin: 0, lineHeight: 1.5 }}>
-              选择节点或组合来源，自定义分流规则或套用模板，统一生成客户端订阅。
-            </p>
-          </Surface>
-        ) : null}
-
-
-      </div>
-
-      {qrOpen ? (
-        <Dialog title="订阅二维码" description="使用移动客户端（如小火箭、Sing-box、Loon）扫描快速导入" onClose={() => setQrOpen(false)}>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "1rem", padding: "1rem 0" }}>
-            {qrDataUrl ? <img src={qrDataUrl} alt="订阅二维码" style={{ width: 260, height: 260, borderRadius: 8, background: "#fff", padding: 8 }} /> : <Spinner />}
-            <code style={{ fontSize: "0.78rem", wordBreak: "break-all", maxWidth: "100%", background: "var(--bg-subtle, #f1f5f9)", padding: "0.5rem", borderRadius: 4 }}>
-              {subUrl}
-            </code>
-            <Button variant="primary" onClick={() => copyText(subUrl, "订阅链接已复制")}>
-              <Copy size={15} />复制链接
-            </Button>
-          </div>
-        </Dialog>
-      ) : null}
-    </>
-  );
-}
-
-function DashboardPage({ profile, navigate, canNavigateNodes, userPages }: { profile: Profile; navigate: (page: PageKey, options?: { usersScope?: UsersScope }) => void; canNavigateNodes: boolean; userPages: string[] | null }) {
-  if (!profile.is_admin) {
-    return <UserDashboardPage profile={profile} navigate={navigate} userPages={userPages} />;
-  }
-  return <AdminDashboardPage profile={profile} navigate={navigate} canNavigateNodes={canNavigateNodes} />;
-}
 
 function ServersPage({ notify }: { notify: (message: string, tone?: ToastState["tone"]) => void }) {
   const [servers, setServers] = useState<RemoteServer[]>([]);

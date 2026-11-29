@@ -110,7 +110,7 @@ import "./services-workbench.css";
 
 type Notify = (message: string, tone?: "success" | "error") => void;
 type ViewMode = "cards" | "list";
-type StatusFilter = "all" | "online" | "offline";
+type StatusFilter = "all" | "online" | "offline" | "xray";
 
 // Keep the service-management fallback responsive when the dashboard WebSocket
 // is unavailable. Individual refreshes are deduplicated below, so a slow
@@ -1578,7 +1578,7 @@ function outboundTransportSummary(resource: XrayResource): { network: string; se
   };
 }
 
-export function ServicesWorkbenchPage({ notify }: { notify: Notify }) {
+export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: Notify; focusServer?: string }) {
   const [servers, setServers] = useState<ManagedServer[]>([]);
   const [serviceStatuses, setServiceStatuses] = useState<Record<number, CachedServiceStatus>>({});
   const [agentVersions, setAgentVersions] = useState<Record<number, CachedAgentVersion>>({});
@@ -1586,7 +1586,7 @@ export function ServicesWorkbenchPage({ notify }: { notify: Notify }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<StatusFilter>("all");
+  const [filter, setFilter] = useState<StatusFilter>(() => focusServer === "offline" || focusServer === "xray" ? focusServer : "all");
   const [view, setView] = useState<ViewMode>(() => localStorage.getItem("arcway-services-view") === "list" ? "list" : "cards");
   const [selected, setSelected] = useState<number[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
@@ -1607,6 +1607,23 @@ export function ServicesWorkbenchPage({ notify }: { notify: Notify }) {
   const serverListRefresh = useRef<Promise<void> | null>(null);
   const serverListGeneration = useRef(0);
   const serviceRefreshes = useRef(new Set<number>());
+  const openedFocus = useRef("");
+
+  useEffect(() => {
+    if (!focusServer) { openedFocus.current = ""; return; }
+    if (openedFocus.current === focusServer) return;
+    if (focusServer === "offline" || focusServer === "xray") {
+      openedFocus.current = focusServer;
+      setFilter(focusServer);
+      return;
+    }
+    const [id, tab] = focusServer.split(":");
+    const server = servers.find((item) => String(item.id) === id);
+    if (server) {
+      openedFocus.current = focusServer;
+      setDetails({ server, initialTab: tab === "xray" ? "xray" : "overview" });
+    }
+  }, [focusServer, servers]);
 
   const load = useCallback(async (quiet = false) => {
     const inFlight = serverListRefresh.current;
@@ -1797,6 +1814,7 @@ export function ServicesWorkbenchPage({ notify }: { notify: Notify }) {
       const online = isConnected(server);
       if (filter === "online" && !online) return false;
       if (filter === "offline" && online) return false;
+      if (filter === "xray" && (!online || server.xray_running !== false)) return false;
       if (!keyword) return true;
       return [server.name, server.ip_address, server.ip_address_v6, server.domain, server.pull_address, server.xray_version]
         .some((value) => value?.toLowerCase().includes(keyword));
@@ -1804,6 +1822,7 @@ export function ServicesWorkbenchPage({ notify }: { notify: Notify }) {
   }, [filter, query, servers]);
 
   const online = servers.filter(isConnected);
+  const stoppedXray = online.filter((server) => server.xray_running === false).length;
   const onlineOwned = online.filter((server) => !server.is_federated);
   const selectedOnline = servers.filter((server) => selected.includes(server.id) && isConnected(server) && !server.is_federated);
   const hasSelection = selected.length > 0;
@@ -2017,9 +2036,9 @@ export function ServicesWorkbenchPage({ notify }: { notify: Notify }) {
 
       <Surface className="services-toolbar">
         <div className="services-filters" role="group" aria-label="服务器状态筛选">
-          {(["all", "online", "offline"] as StatusFilter[]).map((value) => (
+          {(["all", "online", "offline", ...(stoppedXray || filter === "xray" ? ["xray"] : [])] as StatusFilter[]).map((value) => (
             <button key={value} className={filter === value ? "is-active" : ""} onClick={() => setFilter(value)}>
-              {value === "all" ? `全部 ${servers.length}` : value === "online" ? `在线 ${online.length}` : `离线 ${servers.length - online.length}`}
+              {value === "all" ? `全部 ${servers.length}` : value === "online" ? `在线 ${online.length}` : value === "xray" ? `Xray 未运行 ${stoppedXray}` : `离线 ${servers.length - online.length}`}
             </button>
           ))}
         </div>

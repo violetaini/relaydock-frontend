@@ -102,6 +102,16 @@ const traffic = {
   })),
 };
 
+const dashboardTraffic = {
+  ...traffic,
+  history: traffic.history.map((point, index) => {
+    const date = new Date();
+    date.setDate(date.getDate() - (traffic.history.length - index - 1));
+    const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((value) => String(value).padStart(2, "0")).join("-");
+    return { ...point, date: day };
+  }),
+};
+
 const speedResults = [{
   id: 9,
   node_id: 1,
@@ -284,6 +294,12 @@ async function mockAPI(
       "/api/admin/xray/generate-x25519": { privateKey: "A".repeat(43), publicKey: "B".repeat(43) },
       "/api/admin/remote/reality-domains": { success: true, domains: [{ domain: "www.cloudflare.com", target: "www.cloudflare.com:443", success: true, latency_ms: 18 }] },
       "/api/admin/nodes": { nodes },
+      "/api/admin/users/management": {
+        users: [{ username: "alice", nickname: "Alice", role: "user", is_active: true, traffic_used: 34 * 1024 ** 3 }],
+        total: 1, counts: { total: 14, active: 12 }, dashboard: { renewal: 3, due: 2, expired: 1, exhausted: 1, sync_issues: 0, new: 4 },
+        home: { online: 6, reporting_servers: 2, attention: { renewal: [{ username: "alice", name: "Alice", detail: "标准套餐 · 12/02 到期" }], exhausted: [{ username: "alice", name: "Alice", detail: "节点模块" }] }, top_usage: [{ username: "alice", name: "Alice", used: 34 * 1024 ** 3 }] },
+      },
+      "/api/admin/users/alice/management": { user: { username: "alice", nickname: "Alice", role: "user", is_active: true, traffic_used: 34 * 1024 ** 3 }, resources: [], records: [] },
       "/api/admin/managed-node-offers": { offers: [] },
       "/api/admin/managed-inbound-resources": { success: true, resources: [] },
       "/api/admin/managed-inbound-resources/wireguard": {
@@ -292,6 +308,11 @@ async function mockAPI(
         client_config: "[Interface]\nPrivateKey = visual-client-private-key\nAddress = 10.66.66.2/32\nDNS = 1.1.1.1, 1.0.0.1\nMTU = 1420\n\n[Peer]\nPublicKey = visual-server-public-key\nAllowedIPs = 0.0.0.0/0\nEndpoint = edge.example.com:51820\nPersistentKeepalive = 25\n",
       },
       "/api/traffic/summary": trafficResponse,
+      "/api/traffic/intraday": {
+        recording_since: Math.floor(Date.now() / 1000) - 26 * 3600,
+        as_of: Math.floor(Date.now() / 1000),
+        points: [{ at: Math.floor(Date.now() / 300_000) * 300, used_bytes: 512 * 1024 }],
+      },
       "/api/admin/remote/warp/status": { installed: true, license_active: true, addr_v4: "172.16.0.2", addr_v6: "2606:4700:110:8765::2" },
       "/api/admin/server-share/list": { shares: [{ id: 4, server_id: 1, label: "东京控制端", created_at: new Date().toISOString() }] },
       "/api/admin/speedtest/mihomo-status": { success: true, ready: true, path: "/opt/arcway/data/bin/mihomo" },
@@ -593,14 +614,14 @@ test("secondary workflows remain available from their owning pages", async ({ pa
   await mockAPI(page);
 
   await page.goto("/#/dashboard");
-  await page.getByRole("button", { name: "查看流量明细" }).click();
+  await page.getByRole("button", { name: "流量明细", exact: true }).click();
   await expect(page).toHaveURL(/#\/traffic$/);
   await expect(page.getByRole("heading", { name: "流量明细" })).toBeVisible();
 
   await page.goto("/#/dashboard");
   await page.getByRole("button", { name: /待续期用户/ }).click();
-  await expect(page).toHaveURL(/#\/users\?view=renewal$/);
-  await expect(page.getByRole("button", { name: "续期工作台" })).toHaveClass(/is-active/);
+  await expect(page).toHaveURL(/#\/users\?segment=renewal$/);
+  await expect(page.getByRole("group", { name: "用户列表视图" }).getByRole("button", { name: /^待续期/ })).toHaveAttribute("aria-pressed", "true");
 
   await page.goto("/#/subscribeFiles");
   await page.getByRole("button", { name: "覆写规则" }).click();
@@ -673,166 +694,65 @@ test("system settings fill the shared management canvas", async ({ page }) => {
   }
 });
 
-test("dashboard uses the upstream desktop canvas and card scale", async ({ page }) => {
+test("dashboard shows traffic and operations side by side on desktop", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await mockAPI(page);
+  await mockAPI(page, dashboardTraffic);
   await page.goto("/#/dashboard");
 
-  await expect(page.locator(".page-header")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "流量信息", level: 1 })).toBeAttached();
-  const measurements = await page.evaluate(() => {
-    const nav = document.querySelector<HTMLElement>(".nav-primary .nav-item");
-    const pageContent = document.querySelector<HTMLElement>(".page-dashboard");
-    const metric = document.querySelector<HTMLElement>(".metric");
-    const chart = document.querySelector<HTMLElement>(".dashboard-chart");
-    if (!nav || !pageContent || !metric || !chart) throw new Error("dashboard scale targets are missing");
-    return {
-      navFont: Number.parseFloat(getComputedStyle(nav).fontSize),
-      pageWidth: pageContent.getBoundingClientRect().width,
-      metricWidth: metric.getBoundingClientRect().width,
-      metricHeight: metric.getBoundingClientRect().height,
-      chartHeight: chart.getBoundingClientRect().height,
-    };
-  });
-  expect(measurements.navFont).toBe(14);
-  expect(measurements.pageWidth).toBe(1152);
-  expect(measurements.metricWidth).toBeCloseTo(264, 0);
-  expect(measurements.metricHeight).toBeGreaterThanOrEqual(130);
-  expect(measurements.chartHeight).toBeGreaterThanOrEqual(390);
-  await expectViewportIntegrity(page, "dashboard upstream scale");
+  await expect(page.getByRole("heading", { name: "运营总览", level: 1 })).toBeVisible();
+  const trend = (await page.locator(".home-chart").boundingBox())!;
+  const operations = (await page.locator(".home-operations").boundingBox())!;
+  expect(Math.abs(trend.y - operations.y)).toBeLessThan(1);
+  expect(operations.x).toBeGreaterThan(trend.x + trend.width);
+  expect(Math.abs(trend.height - operations.height)).toBeLessThan(1);
+  const renewal = page.getByRole("button", { name: "待续期用户 3", exact: true });
+  await expect(renewal).toBeVisible();
+  await expectViewportIntegrity(page, "admin dashboard desktop");
+  await renewal.click();
+  await expect(page).toHaveURL(/#\/users\?segment=renewal/);
+  await expect(page.getByRole("group", { name: "用户列表视图" }).getByRole("button", { name: /^待续期/ })).toHaveAttribute("aria-pressed", "true");
+  const home = page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "流量信息" });
+  await home.click();
+  await page.getByRole("button", { name: "Alice 标准套餐 · 12/02 到期" }).click();
+  await expect(page.getByRole("dialog", { name: "Alice" })).toBeVisible();
+  await page.getByRole("dialog", { name: "Alice" }).getByRole("button", { name: "关闭", exact: true }).click();
+  await home.click();
+  await page.getByRole("group", { name: "排行类别" }).getByRole("button", { name: "节点", exact: true }).click();
+  await page.locator(".home-usage-rank").getByRole("button", { name: /^HK Reality 01/ }).click();
+  await expect(page.getByRole("dialog", { name: /HK Reality 01/ })).toBeVisible();
 });
 
-test("pixel dashboard metrics keep labels and details on separate rows", async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1240, height: 760 });
-  await page.addInitScript(() => localStorage.setItem("arcway-theme", "dark"));
-  await mockAPI(page);
-  await page.goto("/#/dashboard");
-  await page.evaluate(() => {
-    document.documentElement.dataset.styleTheme = "pixel";
-  });
-
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  const metrics = page.locator(".metric-grid .metric");
-  await expect(metrics).toHaveCount(4);
-  await expect(page.getByText("累计计费流量", { exact: true })).toBeVisible();
-
-  for (const viewport of [
-    { name: "desktop", width: 1240, height: 760 },
-    { name: "mobile", width: 390, height: 844 },
-  ]) {
-    await page.setViewportSize(viewport);
-    const geometry = await metrics.evaluateAll((cards) => cards.map((card) => {
-      const copy = card.querySelector<HTMLElement>(".metric-copy");
-      const label = copy?.querySelector<HTMLElement>(":scope > span");
-      const detail = copy?.querySelector<HTMLElement>("small");
-      const value = card.querySelector<HTMLElement>(":scope > strong");
-      const icon = card.querySelector<SVGElement>(".metric-icon svg");
-      const progress = card.querySelector<HTMLElement>(":scope > .metric-progress");
-      if (!copy || !label || !detail || !value || !icon) throw new Error("metric hierarchy is incomplete");
-      const cardRect = card.getBoundingClientRect();
-      const labelRect = label.getBoundingClientRect();
-      const detailRect = detail.getBoundingClientRect();
-      const valueRect = value.getBoundingClientRect();
-      const iconRect = icon.getBoundingClientRect();
-      const progressRect = progress?.getBoundingClientRect();
-      return {
-        flexDirection: getComputedStyle(copy).flexDirection,
-        labelBeforeDetail: detailRect.top - labelRect.bottom,
-        detailBeforeValue: valueRect.top - detailRect.bottom,
-        readingAlignment: Math.abs(valueRect.left - iconRect.left),
-        progressAfterValue: progressRect ? progressRect.top - valueRect.bottom : null,
-        progressOrder: progress ? getComputedStyle(progress).order : null,
-        horizontalOverflow: Math.max(copy.scrollWidth - copy.clientWidth, detail.scrollWidth - detail.clientWidth),
-        verticalOverflow: detail.scrollHeight - detail.clientHeight,
-        contained: labelRect.left >= cardRect.left && detailRect.right <= cardRect.right && (progressRect?.bottom ?? valueRect.bottom) <= cardRect.bottom,
-        height: cardRect.height,
-      };
-    }));
-
-    expect(geometry.every((item) => item.flexDirection === "column"), `${viewport.name}: copy direction`).toBe(true);
-    expect(geometry.every((item) => item.labelBeforeDetail >= 2), `${viewport.name}: label/detail spacing`).toBe(true);
-    expect(geometry.every((item) => item.detailBeforeValue >= 12), `${viewport.name}: detail/value spacing`).toBe(true);
-    expect(geometry.every((item) => item.readingAlignment <= 1), `${viewport.name}: value/icon alignment`).toBe(true);
-    expect(geometry.every((item) => item.progressAfterValue == null || item.progressAfterValue >= 8), `${viewport.name}: progress placement`).toBe(true);
-    expect(geometry.every((item) => item.progressOrder == null || item.progressOrder === "4"), `${viewport.name}: progress order`).toBe(true);
-    expect(geometry.every((item) => item.horizontalOverflow <= 1 && item.verticalOverflow <= 1), `${viewport.name}: text overflow`).toBe(true);
-    expect(geometry.every((item) => item.contained), `${viewport.name}: card containment`).toBe(true);
-    expect(new Set(geometry.map((item) => Math.round(item.height))).size, `${viewport.name}: stable card heights`).toBe(1);
-    await expectViewportIntegrity(page, `pixel dashboard metric hierarchy on ${viewport.name}`);
-    await page.locator(".metric-grid").screenshot({ path: testInfo.outputPath(`pixel-dashboard-metrics-${viewport.name}.png`) });
-  }
-});
-
-test("dashboard period selector stays integrated and readable", async ({ page }, testInfo) => {
+test("dashboard cards and period controls stay readable at narrow widths", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await mockAPI(page);
+  await mockAPI(page, dashboardTraffic);
   await page.goto("/#/dashboard");
-  await expect(page.locator(".dashboard-period button")).toHaveCount(3);
+  const metrics = page.locator(".home-metrics .home-metric");
+  const tabs = page.getByRole("tablist", { name: "流量周期" });
+  await expect(metrics).toHaveCount(4);
+  await expect(tabs.getByRole("tab", { name: "本月" })).toHaveAttribute("aria-selected", "true");
 
   for (const styleTheme of ["pixel", "flat"]) {
     await page.evaluate((theme) => { document.documentElement.dataset.styleTheme = theme; }, styleTheme);
-    const measurements = await page.evaluate(() => {
-      const tools = document.querySelector<HTMLElement>(".dashboard-chart-tools");
-      const period = document.querySelector<HTMLElement>(".dashboard-period");
-      const floatingTools = document.querySelector<HTMLElement>(".floating-tools");
-      const buttons = [...document.querySelectorAll<HTMLElement>(".dashboard-period button")];
-      if (!tools || !period || !floatingTools || buttons.length !== 3) throw new Error("dashboard period controls are missing");
-      const periodStyle = getComputedStyle(period);
-      return {
-        toolsDisplay: getComputedStyle(tools).display,
-        floatingToolsDisplay: getComputedStyle(floatingTools).display,
-        gridColumnStart: periodStyle.gridColumnStart,
-        gridColumnEnd: periodStyle.gridColumnEnd,
-        background: periodStyle.backgroundColor,
-        labels: buttons.map((button) => button.textContent?.trim()),
-        whiteSpace: buttons.map((button) => getComputedStyle(button).whiteSpace),
-        overflows: buttons.map((button) => button.scrollWidth - button.clientWidth),
-        rows: new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top))).size,
-      };
-    });
-
-    expect(measurements.toolsDisplay, styleTheme).toBe("grid");
-    expect(measurements.floatingToolsDisplay, styleTheme).toBe("none");
-    expect(measurements.gridColumnStart, styleTheme).toBe("1");
-    expect(measurements.gridColumnEnd, styleTheme).toBe("-1");
-    expect(measurements.background, styleTheme).toBe("rgba(0, 0, 0, 0)");
-    expect(measurements.labels, styleTheme).toEqual(["今天", "本周", "本月"]);
-    expect(measurements.whiteSpace, styleTheme).toEqual(["nowrap", "nowrap", "nowrap"]);
-    expect(measurements.overflows.every((overflow) => overflow <= 1), styleTheme).toBe(true);
-    expect(measurements.rows, styleTheme).toBe(1);
-    await expectViewportIntegrity(page, `${styleTheme} mobile dashboard period selector`);
-    await page.locator(".dashboard-chart-heading").screenshot({ path: testInfo.outputPath(`${styleTheme}-dashboard-period-mobile.png`) });
+    const heights = await metrics.evaluateAll((cards) => cards.map((card) => Math.round(card.getBoundingClientRect().height)));
+    expect(Math.abs(heights[0] - heights[1])).toBeLessThanOrEqual(1);
+    expect(Math.abs(heights[2] - heights[3])).toBeLessThanOrEqual(1);
+    const tabBoxes = await tabs.getByRole("tab").evaluateAll((buttons) => buttons.map((button) => ({ top: button.getBoundingClientRect().top, overflow: button.scrollWidth - button.clientWidth })));
+    expect(new Set(tabBoxes.map((box) => box.top)).size).toBe(1);
+    expect(tabBoxes.every((box) => box.overflow <= 1)).toBe(true);
+    await expectViewportIntegrity(page, `${styleTheme} mobile dashboard`);
+    await page.screenshot({ path: testInfo.outputPath(`admin-dashboard-${styleTheme}-mobile.png`), fullPage: true });
   }
-});
 
-test("pixel desktop period selector blends into the chart heading", async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1240, height: 760 });
-  await page.addInitScript(() => localStorage.setItem("arcway-theme", "dark"));
-  await mockAPI(page);
-  await page.goto("/#/dashboard");
-  await page.evaluate(() => { document.documentElement.dataset.styleTheme = "pixel"; });
-
-  const measurements = await page.evaluate(() => {
-    const heading = document.querySelector<HTMLElement>(".dashboard-chart-heading");
-    const period = document.querySelector<HTMLElement>(".dashboard-period");
-    const buttons = [...document.querySelectorAll<HTMLElement>(".dashboard-period button")];
-    if (!heading || !period || buttons.length !== 3) throw new Error("dashboard period controls are missing");
-    const headingRect = heading.getBoundingClientRect();
-    const periodRect = period.getBoundingClientRect();
-    return {
-      contained: periodRect.left >= headingRect.left && periodRect.right <= headingRect.right && periodRect.top >= headingRect.top && periodRect.bottom <= headingRect.bottom,
-      periodBackground: getComputedStyle(period).backgroundColor,
-      buttonRows: new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top))).size,
-      buttonOverflows: buttons.map((button) => button.scrollWidth - button.clientWidth),
-    };
-  });
-
-  expect(measurements.contained).toBe(true);
-  expect(measurements.periodBackground).toBe("rgba(0, 0, 0, 0)");
-  expect(measurements.buttonRows).toBe(1);
-  expect(measurements.buttonOverflows.every((overflow) => overflow <= 1)).toBe(true);
-  await expectViewportIntegrity(page, "pixel desktop dashboard period selector");
-  await page.locator(".dashboard-chart-heading").screenshot({ path: testInfo.outputPath("pixel-dashboard-period-desktop.png") });
+  await tabs.getByRole("tab", { name: "本月" }).press("ArrowRight");
+  await expect(tabs.getByRole("tab", { name: "今天" })).toBeFocused();
+  await expect(tabs.getByRole("tab", { name: "今天" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("img", { name: "今天每小时流量图" })).toBeVisible();
+  await expect(page.getByText("512 KB", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "近 1 小时", exact: true }).click();
+  await expect(page.getByRole("img", { name: "最近一小时每五分钟流量图" })).toBeVisible();
+  await expectViewportIntegrity(page, "mobile intraday dashboard");
+  await tabs.getByRole("tab", { name: "本周" }).click();
+  await expect(page.getByRole("img", { name: "每日流量消耗图" })).toBeVisible();
 });
 
 test("mobile probe return uses a matched home control", async ({ page }) => {
@@ -1259,7 +1179,7 @@ for (const viewport of [
     await mockAPI(page, traffic, unknownPaths);
 
     const routes = [
-      { route: "dashboard", heading: "流量信息", marker: "运行概览", hiddenHeading: true },
+      { route: "dashboard", heading: "运营总览", marker: "需要处理", hiddenHeading: false },
       { route: "subscriptions", heading: "订阅链接", marker: "日常订阅" },
       { route: "generator", heading: "订阅生成器", marker: "最终订阅配置" },
       { route: "servers", heading: "服务管理", marker: "US West Edge" },
@@ -1775,14 +1695,14 @@ for (const viewport of [
 test("dashboard accepts an empty traffic history", async ({ page }) => {
   await mockAPI(page, { metrics: traffic.metrics, history: null });
   await page.goto("/#/dashboard");
-  await expect(page.getByRole("heading", { name: "流量信息" })).toBeAttached();
-  await expect(page.getByText("暂无历史记录")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "运营总览" })).toBeAttached();
+  await expect(page.getByText("这个时段暂无流量记录")).toBeVisible();
 });
 
 test("dashboard ignores the removed aggregate usage percentage", async ({ page }) => {
   await mockAPI(page, { ...traffic, metrics: { ...traffic.metrics, usage_percentage: 145.2 } });
   await page.goto("/#/dashboard");
-  await expect(page.getByText("本周期用量", { exact: true })).toBeVisible();
+  await expect(page.getByText("今日流量", { exact: true })).toBeVisible();
   await expect(page.getByText("145.2%", { exact: true })).toHaveCount(0);
   await expect(page.locator(".metric-progress")).toHaveCount(0);
 });
@@ -1791,16 +1711,70 @@ test("a normal user sees usage without an aggregate quota progress bar", async (
   await mockAPI(page, traffic, undefined, {
     "/api/user/profile": { ...profile, username: "alice", nickname: "Alice", role: "user", is_admin: false },
     "/api/user/permissions": { pages: [] },
+    "/api/user/portal-summary": { package: { id: 1, name: "不限流量套餐" }, traffic: { total_limit_bytes: 0, total_used_bytes: 1024 }, nodes: { total_count: 3 }, subscription: {} },
   });
 
   await page.goto("/#/dashboard");
-  await expect(page.getByText("本周期用量", { exact: true })).toBeVisible();
+  await expect(page.getByText("不限流量", { exact: true })).toBeVisible();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
 
   await page.goto("/#/traffic");
   await expect(page.getByText("本周期用量", { exact: true })).toBeVisible();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   await expect(page.getByRole("tablist", { name: "流量汇总维度" })).toHaveCount(0);
+});
+
+test("user dashboard uses the selected client for subscription actions", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await mockAPI(page, dashboardTraffic, undefined, {
+    "/api/user/profile": { ...profile, username: "alice", nickname: "Alice", role: "user", is_admin: false },
+    "/api/user/permissions": { pages: ["nodes", "subscription"] },
+    "/api/user/portal-summary": {
+      package: { id: 1, name: "标准套餐", end_date: "2026-12-02", days_remaining: 4, is_expired: false, device_limit: 5 },
+      traffic: { total_limit_bytes: 100 * 1024 ** 3, total_used_bytes: 34 * 1024 ** 3, remaining_bytes: 66 * 1024 ** 3, usage_percentage: 34 },
+      nodes: { total_count: 6 }, subscription: { user_short_code: "demo-user" },
+    },
+    "/api/user/portal-overview": {
+      status: "active", available: { node: 6, subscription: 1 }, expiry: null,
+      quota_layers: [
+        { key: "package", title: "套餐总量", total: 1, items: [{ kind: "package", id: 1, name: "标准套餐", limit: 100 * 1024 ** 3, used: 34 * 1024 ** 3 }] },
+        { key: "module", title: "模块额度", total: 1, items: [{ kind: "node", id: 0, name: "节点模块", limit: 30 * 1024 ** 3, used: 27 * 1024 ** 3 }] },
+        { key: "resource", title: "单独资源", total: 1, items: [{ kind: "node", id: 1, name: "香港节点", limit: 30 * 1024 ** 3, used: 17 * 1024 ** 3 }] },
+      ],
+      usage: [{ id: 1, kind: "node", name: "香港节点", used: 17 * 1024 ** 3, limit: 30 * 1024 ** 3, reset: "每月 1 日重置" }],
+    },
+  });
+  await page.goto("/#/dashboard");
+  await expect(page.getByRole("heading", { name: "你好，Alice" })).toBeVisible();
+  await expect(page.getByText("66.0 GB", { exact: true })).toBeVisible();
+  await expect(page.getByText("剩余 4 天")).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: "流量使用率" })).toHaveAttribute("aria-valuenow", "34");
+  await page.getByText("最接近上限", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "模块额度" })).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: "节点模块" })).toHaveAttribute("aria-valuenow", "90");
+  await page.getByText("最接近上限", { exact: true }).click();
+  await page.getByLabel("客户端").selectOption("sing-box");
+  const deepLink = await page.getByRole("link", { name: "导入客户端" }).getAttribute("href");
+  expect(decodeURIComponent(deepLink ?? "")).toMatch(/sing-box:\/\/.*\/x\/demo-user\?t=sing-box#/);
+  await page.getByRole("button", { name: "复制订阅链接" }).click();
+  await expect(page.getByRole("button", { name: "已复制" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/x\/demo-user\?t=sing-box$/);
+  await expectViewportIntegrity(page, "user dashboard mobile");
+  await page.screenshot({ path: testInfo.outputPath("user-dashboard-mobile.png"), fullPage: true });
+  await page.getByRole("button", { name: "订阅二维码" }).click();
+  await expect(page.getByRole("img", { name: "订阅二维码" })).toBeVisible();
+  await expect(page.getByLabel("订阅地址")).toHaveValue(/\/x\/demo-user\?t=sing-box$/);
+  await page.getByRole("dialog", { name: "订阅二维码" }).getByRole("button", { name: "关闭", exact: true }).click();
+  await page.getByRole("tab", { name: "今天" }).click();
+  await expect(page.getByRole("img", { name: "今天每小时流量图" })).toBeVisible();
+  await expect(page.getByText("节点计费流量", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /^香港节点 节点/ }).click();
+  await expect(page.getByRole("dialog", { name: "香港节点" })).toContainText("每月 1 日重置");
+  await page.getByRole("dialog", { name: "香港节点" }).getByRole("button", { name: "关闭", exact: true }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expectViewportIntegrity(page, "user dashboard desktop");
+  await page.screenshot({ path: testInfo.outputPath("user-dashboard-desktop.png"), fullPage: true });
 });
 
 test("dashboard reports when every configured server is offline", async ({ page }) => {
@@ -1811,7 +1785,7 @@ test("dashboard reports when every configured server is offline", async ({ page 
   await page.goto("/#/dashboard");
 
   await expect(page.getByText("服务器全部离线", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "在线服务器 0 / 2" })).toBeVisible();
+  await expect(page.locator(".home-metrics").getByRole("button", { name: /^在线服务器 0 \/ 2/ })).toBeVisible();
 });
 
 test("user status controls share one desktop column axis", async ({ page }) => {
@@ -1922,16 +1896,16 @@ for (const viewport of [
   { name: "desktop", width: 1440, height: 900 },
   { name: "mobile", width: 390, height: 844 },
 ]) {
-  test(`dashboard ${viewport.name} visual`, async ({ page }) => {
+  test(`dashboard ${viewport.name} visual`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
-    await mockAPI(page);
+    await mockAPI(page, dashboardTraffic);
     await page.goto("/#/dashboard");
-    await expect(page.getByRole("heading", { name: "流量信息" })).toBeAttached();
-    await expect(page.getByText("本周期用量", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: /在线服务器/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "运营总览" })).toBeAttached();
+    await expect(page.getByText("今日流量", { exact: true })).toBeVisible();
+    await expect(page.locator(".home-metrics").getByRole("button", { name: /^在线服务器/ })).toBeVisible();
     const hasViewportOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     expect(hasViewportOverflow).toBe(false);
-    const screenshot = path.resolve("../docs/change-records/assets/MMX-010", `dashboard-${viewport.name}.png`);
+    const screenshot = testInfo.outputPath(`dashboard-${viewport.name}.png`);
     await page.screenshot({ path: screenshot, fullPage: true });
   });
 }

@@ -243,7 +243,7 @@ function TrafficMetric({ icon, label, value, detail, tone }: {
   );
 }
 
-export function TrafficWorkbenchPage({ profile }: { profile: Profile }) {
+export function TrafficWorkbenchPage({ profile, focusNode = "" }: { profile: Profile; focusNode?: string }) {
   const [summary, setSummary] = useState<TrafficSummary | null>(null);
   const [rawUsers, setRawUsers] = useState<UserTrafficSummary[]>([]);
   const [userSnapshots, setUserSnapshots] = useState<UserTrafficSnapshot[]>([]);
@@ -256,6 +256,18 @@ export function TrafficWorkbenchPage({ profile }: { profile: Profile }) {
   const [error, setError] = useState("");
   const [drilldown, setDrilldown] = useState<DrilldownState | null>(null);
   const loadGeneration = useRef(0);
+  const openedFocus = useRef("");
+
+  useEffect(() => {
+    if (!focusNode) { openedFocus.current = ""; return; }
+    if (!profile.is_admin || openedFocus.current === focusNode) return;
+    const node = nodes.find((item) => String(item.node_id) === focusNode);
+    if (node) {
+      openedFocus.current = focusNode;
+      setView("nodes");
+      setDrilldown({ kind: "node", id: focusNode, title: node.node_name });
+    }
+  }, [focusNode, nodes, profile.is_admin]);
 
   const date = rangeDate(range);
   const load = useCallback(async () => {

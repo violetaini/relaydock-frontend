@@ -50,12 +50,16 @@ const serviceLabels: Record<string, string> = {
 };
 function deadline(user: User) { return user.nearest_expiry || user.package_end_date; }
 
-export function UserManagementPage({ notify, initialScope = "all" }: { notify: Notify; initialScope?: UsersScope }) {
+function initialUserSegment(value: string | null): UserSegment {
+ return value && Object.hasOwn(userSegmentLabels, value) ? value as UserSegment : "all";
+}
+
+export function UserManagementPage({ notify, initialScope = "all", initialSegment = null, focusUsername = "" }: { notify: Notify; initialScope?: UsersScope; initialSegment?: string | null; focusUsername?: string }) {
  const [listing, setListing] = useState<Listing>(emptyListing);
  const [loading, setLoading] = useState(true), [error, setError] = useState("");
- const [query, setQuery] = useState(""), [search, setSearch] = useState("");
- const [scope, setScope] = useState(initialScope), [filters, setFilters] = useState<Filters>(() => initialScope === "renewal" ? { ...initialFilters, ...expirySort } : initialFilters), [advanced, setAdvanced] = useState(false), [page, setPage] = useState(1);
- const [segment, setSegment] = useState<UserSegment>("all");
+ const [query, setQuery] = useState(focusUsername), [search, setSearch] = useState(focusUsername);
+ const [scope, setScope] = useState(initialScope), [filters, setFilters] = useState<Filters>(() => initialScope === "renewal" || initialSegment === "renewal" ? { ...initialFilters, ...expirySort } : initialFilters), [advanced, setAdvanced] = useState(false), [page, setPage] = useState(1);
+ const [segment, setSegment] = useState<UserSegment>(() => initialUserSegment(initialSegment));
  const [selected, setSelected] = useState<string[]>([]), [batch, setBatch] = useState(false);
  const [quickAction, setQuickAction] = useState<{ action: UserQuickAction; usernames: string[]; targetName?: string } | null>(null);
  const [create, setCreate] = useState(false), [settings, setSettings] = useState<User | null>(null), [detail, setDetail] = useState<User | null>(null), [pendingDelete, setPendingDelete] = useState<User | null>(null), [working, setWorking] = useState("");
@@ -63,6 +67,8 @@ export function UserManagementPage({ notify, initialScope = "all" }: { notify: N
  const [delivery, setDelivery] = useState<User | null>(null);
  const requestSerial = useRef(0);
  const requestedScope = useRef(initialScope);
+ const requestedSegment = useRef(initialSegment);
+ const openedFocus = useRef("");
  const directoryRef = useRef<HTMLDivElement>(null);
  useEffect(() => {
   if (search === query) return;
@@ -75,6 +81,21 @@ export function UserManagementPage({ notify, initialScope = "all" }: { notify: N
   setScope(initialScope); setSegment("all"); setPage(1); setSelected([]);
   if (initialScope === "renewal") setFilters(current => ({ ...current, ...expirySort }));
  }, [initialScope]);
+ useEffect(() => {
+  if (requestedSegment.current === initialSegment) return;
+  requestedSegment.current = initialSegment;
+  setSegment(initialUserSegment(initialSegment)); setPage(1); setSelected([]);
+  if (initialSegment === "renewal") setFilters(current => ({ ...current, ...expirySort }));
+ }, [initialSegment]);
+ useEffect(() => {
+  openedFocus.current = "";
+  setQuery(focusUsername); setSearch(focusUsername); setPage(1);
+ }, [focusUsername]);
+ useEffect(() => {
+  if (!focusUsername || search !== focusUsername || loading || openedFocus.current === focusUsername) return;
+  const target = listing.users.find(user => user.username === focusUsername);
+  if (target) { openedFocus.current = focusUsername; setDetail(target); }
+ }, [focusUsername, search, loading, listing.users]);
  const load = useCallback(async () => {
   const serial = ++requestSerial.current; setLoading(true); setError("");
   const params = new URLSearchParams({ page: String(page), size: "25", sort: filters.sort, order: filters.order });

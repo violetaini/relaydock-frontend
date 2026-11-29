@@ -20,7 +20,7 @@ function dashboardResponse(pathname: string): unknown {
       history: [],
     },
     "/api/admin/remote-servers": { success: true, servers: [] },
-    "/api/admin/users": { users: [session] },
+    "/api/admin/users/management": { counts: { total: 0, active: 0 }, dashboard: { renewal: 0, due: 0, expired: 0 } },
   };
   return responses[pathname];
 }
@@ -167,7 +167,7 @@ for (const recoveryMode of [false, true]) {
     if (recoveryMode) await page.getByRole("button", { name: "使用恢复码" }).click();
     await page.getByLabel(recoveryMode ? "恢复码" : "动态验证码").fill(recoveryMode ? "ABCD-EFGH" : "123456");
     await page.getByRole("button", { name: "验证并登录" }).click();
-    await expect(page.getByRole("heading", { name: "流量信息" })).toBeAttached();
+    await expect(page.getByRole("heading", { name: "运营总览" })).toBeAttached();
     await expect(page.getByRole("button", { name: "服务管理" })).toBeVisible();
     await assertViewport(page);
     expect(verificationBodies).toEqual([recoveryMode

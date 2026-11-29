@@ -20,8 +20,9 @@ export function formatAxisGb(gb: number): string {
   if (gb >= 1) {
     return `${Number(gb.toFixed(gb >= 10 ? 0 : 1))} GB`;
   }
-  const mb = Math.round(gb * 1024);
-  return `${mb} MB`;
+  if (gb >= 1 / 1024) return `${Number((gb * 1024).toPrecision(3))} MB`;
+  if (gb >= 1 / 1024 ** 2) return `${Number((gb * 1024 ** 2).toPrecision(3))} KB`;
+  return `${Number((gb * 1024 ** 3).toPrecision(3))} B`;
 }
 
 export function computeChartScale(maxValue: number, targetIntervals = 3): ChartScale {
@@ -57,7 +58,7 @@ export function computeChartScale(maxValue: number, targetIntervals = 3): ChartS
 
   const ticks: ChartTick[] = [];
   for (let i = numSteps; i >= 0; i--) {
-    const value = Math.round(i * step * 1000) / 1000;
+    const value = Number((i * step).toPrecision(12));
     const percent = Math.min(100, Math.max(0, (value / niceMax) * 100));
     ticks.push({
       value,
@@ -72,6 +73,7 @@ export function computeChartScale(maxValue: number, targetIntervals = 3): ChartS
 export interface TrafficHistoryPoint {
   date: string;
   used_gb: number;
+  unobserved?: boolean;
 }
 
 export interface DailyTrafficBarChartProps {
@@ -83,6 +85,8 @@ export interface DailyTrafficBarChartProps {
   className?: string;
   history: TrafficHistoryPoint[];
   formatDate?: (date: string) => string;
+  formatValue?: (gb: number) => string;
+  formatFullDate?: (date: string) => string;
 }
 
 export function DailyTrafficBarChart({
@@ -94,6 +98,8 @@ export function DailyTrafficBarChart({
   className = "",
   history,
   formatDate = (d) => d.slice(-2),
+  formatValue,
+  formatFullDate = (d) => d,
 }: DailyTrafficBarChartProps) {
   const maxVal = Math.max(0, ...history.map((item) => Number(item.used_gb) || 0));
   const scale = useMemo(() => computeChartScale(maxVal), [maxVal]);
@@ -134,7 +140,7 @@ export function DailyTrafficBarChart({
           aria-labelledby={ariaLabelledBy}
         >
           <span className="sr-only">
-            {history.map((item) => `${item.date} ${item.used_gb} GB`).join("；")}
+            {history.map((item) => `${formatFullDate(item.date)} ${item.unobserved ? "未采集" : formatValue?.(item.used_gb) ?? `${item.used_gb} GB`}`).join("；")}
           </span>
           {history.map((item) => {
             const used = Number(item.used_gb) || 0;
@@ -145,14 +151,14 @@ export function DailyTrafficBarChart({
               <div
                 className="bar-column"
                 key={item.date}
-                title={`${item.date}: ${item.used_gb} GB`}
+                title={`${formatFullDate(item.date)} · ${item.unobserved ? "未采集" : formatValue?.(used) ?? `${used} GB`}`}
               >
                 <div className="bar-track">
                   <span
                     className="bar-value"
                     style={{ bottom: `calc(${safeHeight}% + 4px)` }}
                   >
-                    {used > 0 ? used : ""}
+                    {used > 0 ? formatValue?.(used) ?? used : ""}
                   </span>
                   <span
                     className="bar"

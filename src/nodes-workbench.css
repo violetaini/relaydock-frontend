@@ -584,7 +584,8 @@
 }
 
 .dialog-medium:has(.nw-node-qr) {
-  max-height: min(92dvh, 900px);
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
 }
 
 .nw-qr-canvas {

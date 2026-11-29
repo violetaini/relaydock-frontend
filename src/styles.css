@@ -530,9 +530,22 @@ td > strong { font-size: 11px; }
 .settings-config-form { display: contents; }
 
 .dialog-backdrop { position: fixed; inset: 0; z-index: 80; padding: 24px; display: flex; align-items: center; justify-content: center; background: rgb(10 16 14 / 58%); backdrop-filter: blur(3px); }
-.dialog { width: min(100%, 520px); max-height: min(90vh, 760px); overflow: hidden; display: flex; flex-direction: column; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-raised); box-shadow: var(--shadow); }
-.dialog-medium { width: min(96vw, 640px); }
-.dialog-wide { width: min(100%, 720px); }
+.dialog { width: min(100%, 94vw, 1880px); max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); overflow: hidden; display: flex; flex-direction: column; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-raised); box-shadow: var(--shadow); }
+.dialog-medium, .dialog-wide, .dialog-extra-wide { width: min(100%, 94vw, 1880px); }
+@media (min-width: 781px) {
+  :root .dialog,
+  :root .dialog-medium,
+  :root .dialog-wide,
+  :root .dialog-extra-wide,
+  :root[data-style-theme] .dialog,
+  :root[data-style-theme] .dialog-medium,
+  :root[data-style-theme] .dialog-wide,
+  :root[data-style-theme] .dialog-extra-wide {
+    width: min(100%, 94vw, 1880px) !important;
+    max-height: calc(100vh - 48px) !important;
+    max-height: calc(100dvh - 48px) !important;
+  }
+}
 .dialog-header { min-height: 69px; padding: 15px 17px 14px 20px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--border); }
 .dialog-header h2 { font-size: 16px; }
 .dialog-header p { margin-top: 4px; color: var(--text-soft); font-size: 12px; }
@@ -622,7 +635,7 @@ td > strong { font-size: 11px; }
   .settings-layout { grid-template-columns: 1fr; }
   .settings-submit { grid-column: 1; }
   .dialog-backdrop { padding: 10px; align-items: flex-end; }
-  .dialog { width: 100%; max-height: 92vh; border-radius: 8px 8px 0 0; }
+  :is(.dialog, .dialog-medium, .dialog-wide, .dialog-extra-wide) { width: 100%; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); border-radius: 8px 8px 0 0; }
   .dialog-body { padding: 17px; }
   .toast { right: 16px; bottom: 16px; }
 }
@@ -741,8 +754,7 @@ tbody tr:hover { background: var(--surface-hover); }
 
 .dialog-backdrop { background: rgb(28 21 18 / 70%); backdrop-filter: none; }
 .dialog { border-radius: 2px; box-shadow: 7px 7px 0 rgb(14 10 8 / 35%); }
-.dialog-wide { width: min(96vw, 900px); }
-.dialog-extra-wide { width: min(calc(100vw - 32px), 1480px); }
+.dialog-wide, .dialog-extra-wide { width: min(100%, 94vw, 1880px); }
 .command-box, .preview-list, .import-summary { border-radius: 2px; }
 .toast { border-radius: 2px; }
 .confirm-content { min-height: 92px; display: flex; align-items: flex-start; gap: 14px; }
@@ -1084,7 +1096,7 @@ td { min-height: 62px; }
   .health-list { padding-inline: 12px; }
   .package-grid { grid-template-columns: 1fr; }
   .dialog-backdrop { padding: 12px; align-items: center; }
-  .dialog { max-height: calc(100vh - 24px); border-radius: 0; }
+  :is(.dialog, .dialog-medium, .dialog-wide, .dialog-extra-wide) { width: 100%; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); border-radius: 0; }
 }
 
 @media (max-width: 480px) {
@@ -2528,7 +2540,7 @@ td { min-height: 62px; }
   :root[data-style-theme="flat"] .page-content { padding: 24px 14px 40px; }
   :root[data-style-theme="flat"] .page-header { min-height: auto; margin-bottom: 20px; }
   :root[data-style-theme="flat"] .metric-grid { gap: 12px; }
-  :root[data-style-theme="flat"] .dialog { max-height: calc(100vh - 24px); border-radius: 8px; }
+  :root[data-style-theme="flat"] :is(.dialog, .dialog-medium, .dialog-wide, .dialog-extra-wide) { width: 100%; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); border-radius: 8px; }
   :root[data-style-theme="flat"] .dialog-backdrop { padding: 12px; align-items: center; }
   :root[data-style-theme="flat"] .bar-column small { font-size: 9px; }
   :root[data-style-theme="flat"] .bar-value { font-size: 9px; }

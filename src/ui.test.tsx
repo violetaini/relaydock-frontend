@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -85,5 +87,12 @@ describe("Dialog accessibility", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onCancel).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
+  });
+
+  it("sizes every dialog variant consistently with the user detail modal", () => {
+    const styles = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8");
+    expect(styles).toMatch(/\.dialog\s*\{[^}]*width:\s*min\(100%,\s*94vw,\s*1880px\);[^}]*max-height:\s*calc\(100dvh - 48px\);/);
+    expect(styles).toMatch(/\.dialog-medium,\s*\.dialog-wide,\s*\.dialog-extra-wide\s*\{\s*width:\s*min\(100%,\s*94vw,\s*1880px\);\s*\}/);
+    expect(styles).toMatch(/\.dialog-wide,\s*\.dialog-extra-wide\s*\{\s*width:\s*min\(100%,\s*94vw,\s*1880px\);\s*\}/);
   });
 });

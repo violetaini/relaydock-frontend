@@ -25,7 +25,16 @@
 :root .um-segment-options>button[aria-pressed="true"] { border-color:var(--accent);color:var(--accent-readable);background:var(--accent-soft); }
 .um-toolbar-controls,.um-detail-actions,.um-detail-tabs,.um-kind-tabs { display:flex;align-items:center;gap:8px; }
 .um-toolbar-controls { gap:10px;flex-wrap:wrap; }
-.um-toolbar-controls>select { min-width:100px;width:auto; }
+.um-toolbar-select { position:relative;min-width:100px; }
+.um-toolbar-select>select { width:100%; }
+.um-toolbar-select>svg {
+  position:absolute;
+  inset-inline-end:10px;
+  top:50%;
+  transform:translateY(-50%);
+  color:var(--text-soft);
+  pointer-events:none;
+}
 .um-toolbar-controls>.um-multi { min-width:106px; }
 .um-toolbar-controls .um-multi-menu { right:0;left:auto; }
 .um-filter-tags { display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 14px; }
@@ -33,7 +42,20 @@
 .um-filter-tags>button span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .um-filter-tags>button svg { flex:0 0 auto;color:var(--text-soft); }
 .um-search { width:290px; }
-.um-search .icon-button { border:0;background:none;box-shadow:none;min-width:28px;width:28px;height:28px; }
+.um-search:has(>.icon-button)>input { padding-inline-end:40px; }
+.um-search>.icon-button {
+  position:absolute;
+  inset-inline-end:6px;
+  top:50%;
+  transform:translateY(-50%);
+  border:0;
+  background:none;
+  box-shadow:none;
+  min-width:28px;
+  width:28px;
+  height:28px;
+}
+.um-search>.icon-button svg { position:static;transform:none; }
 .um-count { min-width:20px;padding:2px 5px;border-radius:6px;background:var(--accent-soft);color:var(--accent-readable);font-size:11px; }
 :root .um-filters { margin-bottom:18px;padding:20px;border-radius:12px;box-shadow:none; }
 .um-filters-top,.um-section-heading { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px; }
@@ -305,7 +327,7 @@
  :root .um-page-head .page-actions>.button{width:auto;margin:0}
  :root .um-page-head .page-actions>.button-primary{margin-left:auto}
  .um-toolbar-controls{width:100%}.um-search{width:auto;flex:1;min-width:0}
- .um-toolbar-controls .um-search{flex:1 1 100%}.um-toolbar-controls>select,.um-toolbar-controls>.um-multi{flex:1 1 90px}.um-list .um-usage-button .um-list-progress{max-width:160px}
+ .um-toolbar-controls .um-search{flex:1 1 100%}.um-toolbar-select,.um-toolbar-controls>.um-multi{flex:1 1 90px}.um-list .um-usage-button .um-list-progress{max-width:160px}
  .um-filter-grid,.um-resource-filters{grid-template-columns:1fr 1fr}.um-filter-grid>.field:first-child:last-child{grid-column:1/-1}.um-multi-menu{width:100%;max-width:100%;min-width:190px}.um-multi:nth-child(even) .um-multi-menu{right:0;left:auto}
  .um-selection-bar{top:8px;flex-wrap:wrap;padding:12px}.um-selection-bar>div{gap:10px;flex-wrap:wrap;width:100%;justify-content:flex-end}.um-selection-bar>span{font-size:12px}
  :root .um-list{background:transparent}.um-pagination{padding:14px 0}.um-list .um-avatar{display:grid}.um-list .um-identity{gap:12px}.um-list .um-row-remark{margin-left:50px}
@@ -418,18 +440,29 @@
 .um-directory-controls .um-toolbar-controls { margin-left:auto; }
 :root .um-directory-controls .um-search,
 :root .um-directory-controls .um-search>input,
-:root .um-directory-controls .um-toolbar-controls>select,
+:root .um-directory-controls .um-toolbar-select>select,
 :root .um-directory-controls .um-toolbar-controls>.button,
 :root .um-directory-controls .um-toolbar-controls>.um-multi>summary {
   box-sizing:border-box;
   height:var(--um-control-height);
   min-height:var(--um-control-height);
 }
-:root .um-directory-controls .um-toolbar-controls>select,
+:root .um-directory-controls .um-toolbar-select>select,
 :root .um-directory-controls .um-toolbar-controls>.button,
 :root .um-directory-controls .um-toolbar-controls>.um-multi>summary {
   padding-block:5px;
   font-size:13px;
+}
+:root .um-directory-controls .um-toolbar-select>select {
+  appearance:none;
+  padding-inline:12px 30px;
+}
+@media (forced-colors:active) {
+  :root .um-directory-controls .um-toolbar-select>select {
+    appearance:auto;
+    padding-inline-end:12px;
+  }
+  .um-toolbar-select>svg { display:none; }
 }
 .um-directory-controls .um-segment-options,
 .um-directory-controls .um-filters,
@@ -463,7 +496,7 @@
     grid-template-columns:repeat(2,minmax(0,1fr));
     gap:7px;
   }
-  :root .um-directory-controls .um-toolbar-controls>select,
+  .um-directory-controls .um-toolbar-select,
   :root .um-directory-controls .um-toolbar-controls>.button,
   .um-directory-controls .um-toolbar-controls>.um-multi { width:100%;min-width:0; }
   .um-sort-controls {

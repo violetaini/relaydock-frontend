@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
@@ -110,7 +110,8 @@ describe("member console navigation permissions", () => {
   it("shows forwarding when effective page permissions include it", async () => {
     const get = renderMemberConsole(["forwarding"]);
 
-    expect(await screen.findByRole("button", { name: "转发管理" })).toBeInTheDocument();
+    const navigation = screen.getByRole("navigation", { name: "主导航" });
+    expect(await within(navigation).findByRole("button", { name: "转发管理" })).toBeInTheDocument();
     expect(get).toHaveBeenCalledWith("/api/user/permissions");
   });
 

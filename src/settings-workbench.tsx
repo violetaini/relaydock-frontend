@@ -676,7 +676,7 @@ function settingsTabID(groupID: SettingsGroupID): string {
   return `${groupID}-tab`;
 }
 
-export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperChange }: { notify: Notify; onBrandingChange?: (branding: Branding) => void; onWallpaperChange?: (wallpaper: string) => void }) {
+export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperChange, telegramGroup = false }: { notify: Notify; telegramGroup?: boolean; onBrandingChange?: (branding: Branding) => void; onWallpaperChange?: (wallpaper: string) => void }) {
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState<Set<string>>(() => new Set());
@@ -732,7 +732,8 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
   const [mihomoWorking, setMihomoWorking] = useState(false);
   const [mihomoError, setMihomoError] = useState("");
   const [mihomoVersionModalOpen, setMihomoVersionModalOpen] = useState(false);
-  const [activeGroup, setActiveGroup] = useState<SettingsGroupID>("settings-general");
+  const [activeGroup, setActiveGroup] = useState<SettingsGroupID>(telegramGroup ? "settings-tgbot" : "settings-general");
+  useEffect(() => { if (telegramGroup) setActiveGroup("settings-tgbot"); }, [telegramGroup]);
   const groupTabRefs = useRef<Partial<Record<SettingsGroupID, HTMLButtonElement | null>>>({});
 
   const selectSettingsGroup = (groupID: SettingsGroupID, focus = false) => {

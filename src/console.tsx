@@ -1,6 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, useTransition, type ErrorInfo, type FormEvent, type ReactNode } from "react";
 import { AdminHome, UserHome } from "./home-dashboard";
-import type { HomeNavigationOptions } from "./home-navigation";
+import { WebAnnouncementPopup } from "./web-announcement";
+import type { HomeNavigationOptions, UsersScope } from "./home-navigation";
 import "./user-portal.css";
 import {
   Activity,
@@ -75,7 +76,6 @@ import {
 export { filterTrafficHistory } from "./home-dashboard";
 
 type PageKey = "dashboard" | "servers" | "nodes" | "forwarding" | "traffic" | "users" | "packages" | "certificates" | "templates" | "subscribeFiles" | "customRules" | "rulesConfig" | "settings" | "account";
-type UsersScope = "all" | "renewal" | "invites";
 
 interface ToastState { message: string; tone: "success" | "error" }
 type LayoutMode = "top" | "side";
@@ -158,6 +158,7 @@ function resolvePage(isAdmin: boolean): PageKey {
 
 function resolveUsersScope(params: URLSearchParams): UsersScope {
   const view = params.get("view");
+  if (view === "announcements" || (view === "invites" && params.get("tab") === "announcements")) return "announcements";
   return view === "renewal" || view === "invites" ? view : "all";
 }
 
@@ -219,6 +220,8 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
   useEffect(() => { if (/^#\/?(?:generator|subscriptions)(?:\?|$)/.test(location.hash)) history.replaceState(null, "", `${location.pathname}${location.search}#/subscribeFiles`); }, []);
   const [routeQuery, setRouteQuery] = useState(() => location.hash.split("?")[1] ?? "");
   const queryParams = new URLSearchParams(routeQuery);
+  const dashboardTitle = profile.is_admin ? "运营总览" : pageTitles.dashboard;
+  const pageTitle = page === "dashboard" ? dashboardTitle : pageTitles[page];
   const usersScope = resolveUsersScope(queryParams);
   const routeFocus = queryParams.get("focus") ?? "";
   const [isPending, startTransition] = useTransition();
@@ -410,7 +413,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
         <div className="sidebar-brand brand"><BrandMark size={24} /><span>{branding.name}</span><IconButton className="sidebar-layout-switch" label="切换到顶部栏" onClick={toggleLayout}><PanelTop size={19} /></IconButton><IconButton className="sidebar-close" label="关闭导航" onClick={() => setSidebarOpen(false)}><X size={19} /></IconButton></div>
         <nav className="sidebar-nav" aria-label="主导航">
           <NavGroup label="主导航" className="nav-primary">
-            <NavItem active={page === "dashboard"} loading={switchingTarget === "dashboard"} icon={<Activity size={18} />} label="流量信息" onClick={() => navigate("dashboard")} onMouseEnter={() => preloadPageModule("dashboard")} />
+            <NavItem active={page === "dashboard"} loading={switchingTarget === "dashboard"} icon={<Activity size={18} />} label={dashboardTitle} onClick={() => navigate("dashboard")} onMouseEnter={() => preloadPageModule("dashboard")} />
             {pageAllowed("nodes", profile.is_admin, userPages) ? <NavItem active={page === "nodes"} loading={switchingTarget === "nodes"} icon={<Route size={18} />} label="节点管理" onClick={() => navigate("nodes")} onMouseEnter={() => preloadPageModule("nodes")} /> : null}
             {pageAllowed("forwarding", profile.is_admin, userPages) ? <NavItem active={page === "forwarding"} loading={switchingTarget === "forwarding"} icon={<Network size={18} />} label="转发管理" onClick={() => navigate("forwarding")} onMouseEnter={() => preloadPageModule("forwarding")} /> : null}
             <NavItem active={page === "traffic"} loading={switchingTarget === "traffic"} icon={<Gauge size={18} />} label="流量明细" onClick={() => navigate("traffic")} onMouseEnter={() => preloadPageModule("traffic")} />
@@ -454,13 +457,13 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
           <div className="topbar-leading">
             <span className="mobile-topbar-brand"><BrandMark size={22} /><strong>{branding.name}</strong></span>
             <IconButton className="mobile-menu" label="打开导航" onClick={() => setSidebarOpen(true)}><Menu size={20} /></IconButton>
-            <span className="topbar-page-title">{pageTitles[page]}</span>
+            <span className="topbar-page-title">{pageTitle}</span>
           </div>
           <div className="topbar-actions">
             <span className="control-state" role="status"><span className={`status-dot status-${controlState}`} />{controlState === "online" ? "控制端在线" : controlState === "offline" ? "控制端离线" : "正在检查"}</span>
             <a className="icon-button topbar-probe-link" href={publicProbeURL} aria-label="返回探针" title="返回探针"><House size={18} /></a>
             <IconButton className="topbar-layout-switch" label="切换到顶部栏" onClick={toggleLayout}><PanelTop size={19} /></IconButton>
-            <IconButton className="mobile-page-shortcut" label="返回流量信息" onClick={() => navigate("dashboard")}><Activity size={18} /></IconButton>
+            <IconButton className="mobile-page-shortcut" label={`返回${dashboardTitle}`} onClick={() => navigate("dashboard")}><Activity size={18} /></IconButton>
             <IconButton label={themeLabel} onClick={toggleTheme}>{themeIcon}</IconButton>
             <button type="button" className="topbar-account" aria-label="账户中心" title="账户中心" onClick={() => navigate("account")} onMouseEnter={() => preloadPageModule("account")}>
               <span className="topbar-avatar">
@@ -478,20 +481,20 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
               : <div className="center-state"><Spinner label="正在加载页面权限" /></div>
           ) : (
             <LazyPageBoundary pageKey={page}>
-              <Suspense fallback={<ModuleLoadingFallback label={`正在载入${pageTitles[page] || "模块"}...`} />}>
+              <Suspense fallback={<ModuleLoadingFallback label={`正在载入${pageTitle}...`} />}>
                 {page === "dashboard" ? <DashboardPage profile={profile} navigate={navigate} userPages={userPages} /> : null}
                 {page === "servers" && profile.is_admin ? <ServicesWorkbenchPage notify={notify} focusServer={routeFocus} /> : null}
                 {page === "nodes" && pageAllowed(page, profile.is_admin, userPages) ? <NodesWorkbench isAdmin={profile.is_admin} notify={notify} /> : null}
                 {page === "forwarding" && pageAllowed(page, profile.is_admin, userPages) ? <ForwardingManagement isAdmin={profile.is_admin} currentUsername={profile.username} notify={notify} /> : null}
                 {page === "traffic" ? <TrafficWorkbenchPage profile={profile} focusNode={routeFocus} /> : null}
-                {page === "users" && profile.is_admin ? <UsersWorkbenchPage notify={notify} initialScope={usersScope} initialSegment={queryParams.get("segment")} focusUsername={routeFocus} /> : null}
+                {page === "users" && profile.is_admin ? <UsersWorkbenchPage notify={notify} initialScope={usersScope} initialSegment={queryParams.get("segment")} focusUsername={routeFocus} focusTelegram={queryParams.get("telegram") === "1"} initialTG={queryParams.get("tg") || "all"} inviteCode={queryParams.get("code") || ""} /> : null}
                 {page === "packages" && profile.is_admin ? <PackagesPage notify={notify} /> : null}
                 {page === "certificates" && pageAllowed(page, profile.is_admin, userPages) ? <CertificatesWorkbenchPage notify={notify} isAdmin={profile.is_admin} /> : null}
                 {page === "templates" && pageAllowed(page, profile.is_admin, userPages) ? <TemplatesWorkbenchPage notify={notify} /> : null}
                 {page === "subscribeFiles" && pageAllowed(page, profile.is_admin, userPages) ? <SubscribeFilesPage canManage={profile.is_admin || Boolean(userPages?.includes("subscribe-files"))} isAdmin={profile.is_admin} notify={notify} onOpenCustomRules={pageAllowed("customRules", profile.is_admin, userPages) ? () => navigate("customRules") : undefined} onOpenRulesConfig={pageAllowed("templates", profile.is_admin, userPages) ? () => navigate("templates") : undefined} /> : null}
                 {page === "customRules" && pageAllowed(page, profile.is_admin, userPages) ? <CustomRulesWorkbenchPage notify={notify} /> : null}
                 {page === "rulesConfig" && profile.is_admin ? <RulesConfigWorkbenchPage notify={notify} /> : null}
-                {page === "settings" && profile.is_admin ? <SettingsWorkbenchPage notify={notify} onBrandingChange={onBrandingChange} onWallpaperChange={onWallpaperChange} /> : null}
+                {page === "settings" && profile.is_admin ? <SettingsWorkbenchPage telegramGroup={queryParams.get("group") === "tgbot"} notify={notify} onBrandingChange={onBrandingChange} onWallpaperChange={onWallpaperChange} /> : null}
                 {page === "account" ? <AccountWorkbenchPage notify={notify} /> : null}
               </Suspense>
             </LazyPageBoundary>
@@ -501,6 +504,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
       <div className="floating-tools" aria-label="反馈工具">
         <a className="icon-button" href="https://github.com/violetaini/relaydock-frontend/issues" target="_blank" rel="noreferrer" aria-label="反馈问题" title="反馈问题"><MessageSquareWarning size={18} /></a>
       </div>
+      {!profile.is_admin && <WebAnnouncementPopup key={profile.username} username={profile.username}/>}
       {toast ? <Toast {...toast} onClose={() => setToast(null)} /> : null}
     </div>
   );

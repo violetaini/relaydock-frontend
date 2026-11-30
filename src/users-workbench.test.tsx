@@ -64,18 +64,22 @@ describe("users workbench", () => {
     vi.spyOn(api, "get").mockImplementation(async (path) => {
       if (path.startsWith("/api/admin/users/management?")) return { users: [alice] };
       if (path === "/api/admin/packages") return { packages: [] };
+      if (path === "/api/admin/tgbot/console") return { enabled: true, running: true, counts: { bound: 0, invites: 1, failed: 0 } };
+      if (path === "/api/admin/users") return { users: [alice] };
       if (path === "/api/admin/tgbot/invites") return { success: true, items: [] };
       throw new Error(`unexpected GET ${path}`);
     });
 
     render(<UsersWorkbenchPage notify={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "TG 邀请码" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "TG 控制台" }));
 
     expect(window.location.hash).toBe("#/users?view=invites");
   });
 
-  it("shows TG invites as a dedicated view without rendering the user table", async () => {
+  it("shows the TG console without rendering the user table", async () => {
     const get = vi.spyOn(api, "get").mockImplementation(async (path) => {
+      if (path === "/api/admin/tgbot/console") return { enabled: true, running: true, counts: { bound: 0, invites: 1, failed: 0 } };
+      if (path === "/api/admin/users") return { users: [alice] };
       if (path === "/api/admin/tgbot/invites") return {
         success: true,
         items: [{ code: "INVITE123456", kind: "new", max_uses: 1, used_count: 0, revoked: false, usable: true }],
@@ -88,7 +92,9 @@ describe("users workbench", () => {
     render(<UsersWorkbenchPage notify={vi.fn()} initialScope="invites" />);
 
     expect(await screen.findByText("INVITE123456", { exact: true })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "返回用户列表" })).toBeInTheDocument(); expect(screen.getByText("管理注册与账号绑定邀请码")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "用户列表" })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tab", { name: "TG 控制台" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("运行中", { exact: true })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "新建用户" })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "搜索用户" })).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: /用户/ })).not.toBeInTheDocument();

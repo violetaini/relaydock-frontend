@@ -1,0 +1,63 @@
+.tg-main-nav, .tg-subnav { display:flex; flex-wrap:wrap; gap:6px; border-bottom:1px solid var(--border); margin-bottom:20px; }
+.tg-main-nav button, .tg-subnav button { display:inline-flex; align-items:center; gap:8px; padding:10px 14px 11px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--text-secondary,var(--muted)); font-weight:600; }
+.tg-main-nav button[aria-selected="true"], .tg-subnav button[aria-selected="true"] { border-bottom-color:var(--accent); color:var(--accent); }
+.tg-main-nav button:hover, .tg-subnav button:hover { color:var(--accent); }
+.tg-console, .tg-user { display:grid; gap:15px; min-width:0; }
+.tg-hero, .tg-account { padding:clamp(14px,2vw,25px); }
+.tg-hero, .tg-account-top, .tg-hero-actions, .tg-hero-identity, .tg-inline { display:flex; gap:10px; align-items:center; }
+.tg-inline { flex-wrap:wrap; }
+.tg-hero, .tg-account-top { justify-content:space-between; flex-wrap:wrap; }
+.tg-hero h2, .tg-account h3 { margin:0; }
+.tg-hero small, .tg-event-list small, .tg-muted { color:var(--muted); }
+.tg-hero-icon, .tg-event-icon { display:grid; place-items:center; flex-shrink:0; background:var(--accent-soft); color:var(--accent); border-radius:10px; width:46px; height:46px; }
+.tg-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.tg-metrics > * { display:grid; grid-template-columns:auto 1fr auto; align-items:start; text-align:left; gap:12px; padding:14px; border:1px solid var(--border); border-radius:9px; background:var(--surface); color:var(--text); text-decoration:none; }
+.tg-metrics > *:hover { border-color:var(--accent); color:var(--text); }
+.tg-metrics > * > svg { color:var(--accent); margin-top:2px; }
+.tg-metrics strong { display:block; font-size:clamp(22px,2vw,32px); line-height:1.2; font-variant-numeric:tabular-nums; margin-top:4px; }
+.tg-console .tg-subnav { margin:0; }
+.tg-panel-heading h2 { display:flex; align-items:center; gap:8px; margin:0; }
+.tg-checkbox { display:inline-flex; align-items:center; gap:7px; cursor:pointer; }
+.tg-checkbox input { margin:0; accent-color:var(--accent); }
+.tg-text-link, button.tg-text-link { color:var(--accent); display:inline-flex; align-items:center; gap:4px; padding:0; border:0; background:none; text-decoration:none; min-width:0; text-align:left; overflow-wrap:anywhere; }
+.tg-text-link:hover { text-decoration:underline; }
+.tg-event-code { font-family:monospace; font-variant-numeric:tabular-nums; }
+.tg-event-list, .tg-recipient-list { list-style:none; margin:0; padding:0; }
+.tg-event-list li, .tg-recipient-list li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; padding:12px 16px; border-top:1px solid var(--border); }
+.tg-event-icon { width:34px; height:34px; }
+.tg-event-icon.is-error { color:var(--red); background:var(--red-soft); }
+.tg-event-meta { display:flex; flex-wrap:wrap; justify-content:end; align-items:center; gap:9px; }
+.tg-event-meta time, .tg-recipient-list time { color:var(--muted); font-size:.85rem; }
+.tg-account-facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:16px 0 0; }
+.tg-account-facts > div { border-top:1px solid var(--border); padding-top:10px; }
+.tg-account-facts dt { font-size:.83rem; color:var(--muted); }
+.tg-account-facts dd { margin:5px 0 0; overflow-wrap:anywhere; }
+.tg-purpose-picker { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.tg-purpose-picker button { border:1px solid var(--border); padding:9px 6px; border-radius:7px; background:var(--surface); color:var(--text); }
+.tg-purpose-picker button[aria-pressed="true"] { color:var(--accent); background:var(--accent-soft); border-color:var(--accent); }
+.tg-share-code { display:flex; align-items:center; justify-content:space-between; padding:8px 12px; border:1px solid var(--border); border-radius:7px; background:var(--surface-2); font-size:1.15rem; }
+@media (max-width: 720px) {
+ .tg-hero-actions { flex-wrap:wrap; }
+ .tg-metrics { gap:6px; }
+ .tg-metrics > * { grid-template-columns:minmax(0,1fr); padding:9px; gap:6px; font-size:.83rem; }
+ .tg-metrics > * > svg:last-child { display:none; }
+ .tg-event-list li { grid-template-columns:auto minmax(0,1fr); }
+ .tg-event-meta { grid-column:2; justify-content:start; }
+ .tg-account-facts { grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); }
+}
+
+
+.tg-console .invite-table th { font-size:.86rem; }
+.tg-console .invite-table td { font-size:.94rem; }
+.tg-console .invite-table .cell-note { font-size:.8rem; }
+.tg-hero-actions > a.button { text-decoration:none; }
+@media (max-width: 720px) {
+ .tg-console .invite-table tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:12px; }
+ .tg-console .invite-table td { padding:8px 0; min-width:0; overflow-wrap:anywhere; }
+ .tg-console .invite-table td:first-child,
+ .tg-console .invite-table .actions-cell,
+ .tg-console .invite-table .tg-invite-remark { grid-column:1/-1; }
+ .tg-console .invite-table .tg-invite-remark.is-empty,
+ .tg-console .invite-table .actions-cell::before { display:none; }
+ .tg-console .invite-table .ops-row-actions { justify-content:end; }
+}

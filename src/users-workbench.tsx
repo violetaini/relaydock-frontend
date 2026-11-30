@@ -37,7 +37,6 @@ import {
 import "./users-workbench.css";
 
 type Notify = (message: string, tone?: "success" | "error") => void;
-export type UsersScope = "all" | "renewal" | "invites";
 
 export interface ManagedUser extends UserItem {
   avatar_url?: string;

@@ -1,7 +1,9 @@
 import type { UserSegment } from "./user-management-dashboard";
 
+export type UsersScope = "all" | "renewal" | "invites" | "announcements";
+
 export interface HomeNavigationOptions {
-  usersScope?: "all" | "renewal" | "invites";
+  usersScope?: UsersScope;
   userSegment?: UserSegment;
   focus?: string;
 }

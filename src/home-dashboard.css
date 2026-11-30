@@ -157,6 +157,7 @@
 @container (max-width: 420px) {
   .home-header { align-items: start; }
   .home-header-actions { gap: 5px; }
+  .home-admin .home-header { flex-wrap: wrap; }
   .home-header p { font-size: 12px; }
   :root .home-dashboard .home-metric { padding: 11px 12px; }
   .home-metrics { gap: 8px; }

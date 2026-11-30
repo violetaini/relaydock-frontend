@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Bot, Copy, Plus, RefreshCw, Search, TicketCheck, Trash2, X } from "lucide-react";
+import { Copy, ExternalLink, History, Plus, RefreshCw, Search, Share2, TicketCheck, Trash2, X } from "lucide-react";
 import { api } from "./api";
 import type { PackageItem, UserItem } from "./types";
 import {
@@ -16,10 +16,22 @@ import {
 } from "./ui";
 import "./operations-panels.css";
 
-type Notify = (message: string, tone?: "success" | "error") => void;
+export type TGNotify = (message: string, tone?: "success" | "error") => void;
 type RemoteActionResponse = { success?: boolean; message?: string; error?: string };
 
+export type InvitePurpose = "register" | "bind" | "renew";
+export type TGBotSharing = { bot_url?: string; registration_template?: string };
+export const tgPurposeLabels = { register: "注册账号", bind: "绑定 Telegram", renew: "套餐续期" };
+export const tgPath = "/api/admin/tgbot";
+export function tgBotLink(url?: string) {
+  return url?.match(/^https:\/\/t\.me\/([a-zA-Z0-9_]+)\/?$/) ? url.replace(/\/$/, "") : "";
+}
+export function tgInvitePurpose(invite: TGBotInvite) {
+  return invite.purpose ? tgPurposeLabels[invite.purpose] : invite.kind === "bind" ? "绑定 Telegram" : "注册或续期";
+}
+
 export interface TGBotInvite {
+  purpose?: InvitePurpose;
   code: string;
   kind: "new" | "bind" | string;
   bind_username?: string;
@@ -35,7 +47,7 @@ export interface TGBotInvite {
   duration_months?: number;
 }
 
-function formatDate(value?: string): string {
+export function formatTGDate(value?: string): string {
   if (!value) return "-";
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return value;
@@ -48,7 +60,7 @@ function formatDate(value?: string): string {
   }).format(date);
 }
 
-function operationError(reason: unknown, fallback: string): string {
+export function tgError(reason: unknown, fallback: string): string {
   return reason instanceof Error && reason.message ? reason.message : fallback;
 }
 
@@ -91,7 +103,9 @@ function userOptionLabel(item: UserItem): string {
   return nickname && nickname !== item.username ? `${nickname}（${item.username}）` : item.username;
 }
 
-export function TGBotInvitesPanel({ notify }: { notify: Notify }) {
+export function TGBotInvitesPanel({ notify, bot, onActivity, onOpenUser, onChange }: {
+  notify: TGNotify; bot: TGBotSharing; onActivity: (code: string) => void; onOpenUser: (username: string) => void; onChange: () => void;
+}) {
   const [invites, setInvites] = useState<TGBotInvite[]>([]);
   const [packages, setPackages] = useState<PackageItem[]>([]);
   const [users, setUsers] = useState<UserItem[]>([]);
@@ -102,6 +116,8 @@ export function TGBotInvitesPanel({ notify }: { notify: Notify }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "usable" | "unavailable">("all");
   const [showCreate, setShowCreate] = useState(false);
+  const [purpose, setPurpose] = useState("");
+  const [share, setShare] = useState<{ code: string; purpose?: InvitePurpose } | null>(null);
   const [pending, setPending] = useState<InvitePendingAction | null>(null);
   const [working, setWorking] = useState(false);
 
@@ -109,12 +125,12 @@ export function TGBotInvitesPanel({ notify }: { notify: Notify }) {
     setLoading(true);
     setError("");
     try {
-      const response = await api.get<unknown>("/api/admin/tgbot/invites");
+      const response = await api.get<unknown>("/api/admin/tgbot/invites", { skipCache: true });
       const record = response && typeof response === "object" && !Array.isArray(response) ? response as RemoteActionResponse : null;
       if (record?.success === false) throw new Error(record.error || record.message || "邀请码列表加载失败");
       setInvites(normalizeInviteList(response));
     } catch (reason) {
-      setError(operationError(reason, "邀请码列表加载失败"));
+      setError(tgError(reason, "邀请码列表加载失败"));
     } finally {
       setLoading(false);
     }
@@ -131,12 +147,12 @@ export function TGBotInvitesPanel({ notify }: { notify: Notify }) {
     if (packageResult.status === "fulfilled") {
       setPackages([...(packageResult.value.packages ?? [])].sort((left, right) => left.name.localeCompare(right.name, "zh-CN")));
     } else {
-      failures.push(operationError(packageResult.reason, "套餐选项加载失败"));
+      failures.push(tgError(packageResult.reason, "套餐选项加载失败"));
     }
     if (userResult.status === "fulfilled") {
       setUsers([...(userResult.value.users ?? [])].sort((left, right) => left.username.localeCompare(right.username, "zh-CN")));
     } else {
-      failures.push(operationError(userResult.reason, "用户选项加载失败"));
+      failures.push(tgError(userResult.reason, "用户选项加载失败"));
     }
     setReferencesError(failures.join("；"));
     setReferencesLoading(false);
@@ -150,12 +166,13 @@ export function TGBotInvitesPanel({ notify }: { notify: Notify }) {
     const query = search.trim().toLowerCase();
     return invites.filter((invite) => {
       const state = inviteState(invite);
+      if (purpose && (invite.purpose || "legacy") !== purpose) return false;
       if (filter === "usable" && !state.usable) return false;
       if (filter === "unavailable" && state.usable) return false;
       return !query || [invite.code, invite.bind_username, invite.remark, invite.created_by, invite.package_id ? packagesByID.get(invite.package_id)?.name : undefined]
         .some((value) => value?.toLowerCase().includes(query));
     });
-  }, [filter, invites, packagesByID, search]);
+  }, [filter, invites, packagesByID, purpose, search]);
 
   const runPending = async () => {
     if (!pending) return;
@@ -166,9 +183,10 @@ export function TGBotInvitesPanel({ notify }: { notify: Notify }) {
       assertRemoteActionSucceeded(response, pending.kind === "revoke" ? "撤销邀请码失败" : "删除邀请码失败");
       notify(pending.kind === "revoke" ? "邀请码已撤销" : "邀请码已删除");
       setPending(null);
+      onChange();
       await load();
     } catch (reason) {
-      notify(operationError(reason, pending.kind === "revoke" ? "撤销邀请码失败" : "删除邀请码失败"), "error");
+      notify(tgError(reason, pending.kind === "revoke" ? "撤销邀请码失败" : "删除邀请码失败"), "error");
     } finally {
       setWorking(false);
     }
@@ -188,83 +206,114 @@ export function TGBotInvitesPanel({ notify }: { notify: Notify }) {
       {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
       <Surface className="table-surface ops-invite-surface">
         <div className="surface-heading ops-invite-heading">
-          <div><h2><TicketCheck size={17} />TG Bot 邀请码</h2><small>{invites.filter((invite) => inviteState(invite).usable).length} 个当前可用</small></div>
+          <div><h2><TicketCheck size={17} />邀请码</h2></div>
           <div className="ops-inline-actions"><IconButton label="刷新邀请码" onClick={() => void load()}><RefreshCw size={17} /></IconButton><Button onClick={() => setShowCreate(true)}><Plus size={16} />创建邀请码</Button></div>
         </div>
-        <div className="ops-bot-context" role="note"><Bot size={18} /><span><strong>邀请码由 Arcway 内嵌 Telegram Bot 使用</strong><small>用户向已启用的 Bot 发送 /start &lt;邀请码&gt;，即可注册新账号或把 Telegram 绑定到指定的现有账号。</small></span></div>
         <div className="ops-list-filters">
           <label className="search-box"><Search size={16} /><input aria-label="搜索邀请码" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="代码、账号或备注" /></label>
+          <Field label="用途"><select value={purpose} onChange={event => setPurpose(event.target.value)}><option value="">全部用途</option>{Object.entries(tgPurposeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}<option value="legacy">旧版邀请码</option></select></Field>
           <Field label="邀请码状态"><select value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}><option value="all">全部状态</option><option value="usable">仅可用</option><option value="unavailable">仅不可用</option></select></Field>
         </div>
         {loading ? <div className="center-state"><Spinner /></div> : visible.length === 0 ? <EmptyState icon={<TicketCheck size={22} />} title={invites.length ? "没有匹配的邀请码" : "暂无邀请码"} action={<Button onClick={() => setShowCreate(true)}><Plus size={16} />创建邀请码</Button>} /> : (
           <div className="table-wrap"><table className="invite-table"><thead><tr><th>邀请码</th><th>用途</th><th>使用次数</th><th>有效期</th><th>状态</th><th>备注</th><th aria-label="操作" /></tr></thead><tbody>{visible.map((invite) => { const state = inviteState(invite); return (
             <tr key={invite.code}>
-              <td data-label="邀请码"><div className="ops-code-cell"><code className="inline-code">{invite.code}</code><IconButton label={`复制邀请码 ${invite.code}`} onClick={() => void copyCode(invite.code)}><Copy size={15} /></IconButton></div><small className="cell-note">{formatDate(invite.created_at)}</small></td>
-              <td data-label="用途"><strong>{invite.kind === "bind" ? "关联 Telegram" : "通过 Bot 注册"}</strong>{invite.kind === "bind" ? <small className="cell-note">{invite.bind_username || "未指定账号"}</small> : invite.package_id ? <small className="cell-note">{packagesByID.get(invite.package_id)?.name || `套餐 #${invite.package_id}`}{invite.duration_months ? ` · ${invite.duration_months} 个月` : ""}</small> : null}</td>
+              <td data-label="邀请码"><div className="ops-code-cell"><code className="inline-code">{invite.code}</code><IconButton label={`复制邀请码 ${invite.code}`} onClick={() => void copyCode(invite.code)}><Copy size={15} /></IconButton></div>{invite.created_at && <small className="cell-note">{formatTGDate(invite.created_at)}</small>}</td>
+              <td data-label="用途"><div className="tg-inline"><strong>{tgInvitePurpose(invite)}</strong>{!invite.purpose && <Badge>旧版</Badge>}</div>
+                {invite.package_id ? <small className="cell-note">{packagesByID.get(invite.package_id)?.name || "已配置套餐"}{invite.duration_months ? ` · ${invite.duration_months} 个月` : ""}</small> : null}
+                {invite.bind_username ? <button type="button" className="tg-text-link" onClick={() => onOpenUser(invite.bind_username!)}>{invite.bind_username}</button> : null}</td>
               <td data-label="使用次数">{invite.used_count} / {invite.max_uses || "不限"}</td>
-              <td data-label="有效期">{invite.expires_at ? formatDate(invite.expires_at) : "长期有效"}</td>
+              <td data-label="有效期">{invite.expires_at ? formatTGDate(invite.expires_at) : "长期有效"}</td>
               <td data-label="状态"><Badge tone={state.tone}>{state.label}</Badge></td>
-              <td data-label="备注">{invite.remark || "-"}</td>
-              <td data-label="操作" className="actions-cell"><div className="ops-row-actions">{state.usable ? <IconButton label={`撤销邀请码 ${invite.code}`} onClick={() => setPending({ kind: "revoke", invite })}><X size={16} /></IconButton> : <IconButton label={`删除邀请码 ${invite.code}`} onClick={() => setPending({ kind: "delete", invite })}><Trash2 size={16} /></IconButton>}</div></td>
+              <td data-label="备注" className={invite.remark ? "tg-invite-remark" : "tg-invite-remark is-empty"}>{invite.remark || "—"}</td>
+              <td data-label="操作" className="actions-cell"><div className="ops-row-actions"><IconButton label={"查看使用记录 " + invite.code} onClick={() => onActivity(invite.code)}><History size={16}/></IconButton>{state.usable && <IconButton label={"分享邀请码 " + invite.code} onClick={() => setShare(invite)}><Share2 size={16}/></IconButton>}{state.usable ? <IconButton label={`撤销邀请码 ${invite.code}`} onClick={() => setPending({ kind: "revoke", invite })}><X size={16} /></IconButton> : <IconButton label={`删除邀请码 ${invite.code}`} onClick={() => setPending({ kind: "delete", invite })}><Trash2 size={16} /></IconButton>}</div></td>
             </tr>
           ); })}</tbody></table></div>
         )}
       </Surface>
-      {showCreate ? <CreateInviteDialog packages={packages} users={users} referencesLoading={referencesLoading} referencesError={referencesError} onReloadReferences={() => void loadReferences()} onClose={() => setShowCreate(false)} onCreated={async (code) => { setShowCreate(false); notify(`邀请码已创建：${code}`); await load(); }} /> : null}
-      {pending ? <ConfirmDialog title={pending.kind === "revoke" ? "撤销邀请码" : "删除邀请码"} description={pending.kind === "revoke" ? `撤销“${pending.invite.code}”后将无法继续使用，但会保留历史记录。` : `将永久删除“${pending.invite.code}”及其使用记录，此操作不可恢复。`} confirmLabel={pending.kind === "revoke" ? "确认撤销" : "确认删除"} working={working} onCancel={() => setPending(null)} onConfirm={() => void runPending()} /> : null}
+      {showCreate ? <CreateInviteDialog packages={packages} users={users} referencesLoading={referencesLoading} referencesError={referencesError} onReloadReferences={() => void loadReferences()} onClose={() => setShowCreate(false)} onCreated={async (code, purpose) => { setShowCreate(false); notify("邀请码已创建"); setShare({ code, purpose }); onChange(); await load(); }} /> : null}
+      {share && <TGShareDialog invite={share} bot={bot} notify={notify} onClose={() => setShare(null)}/>}
+      {pending ? <ConfirmDialog title={pending.kind === "revoke" ? "撤销邀请码" : "删除邀请码"} description={pending.kind === "revoke" ? `撤销“${pending.invite.code}”后将无法继续使用，但会保留历史记录。` : `将永久删除“${pending.invite.code}”，使用记录会保留。`} confirmLabel={pending.kind === "revoke" ? "确认撤销" : "确认删除"} working={working} onCancel={() => setPending(null)} onConfirm={() => void runPending()} /> : null}
     </div>
   );
 }
 
-function CreateInviteDialog({ packages, users, referencesLoading, referencesError, onReloadReferences, onClose, onCreated }: {
-  packages: PackageItem[];
-  users: UserItem[];
-  referencesLoading: boolean;
-  referencesError: string;
-  onReloadReferences: () => void;
-  onClose: () => void;
-  onCreated: (code: string) => void;
+export function TGShareDialog({ invite, bot, onClose, notify }: {
+  invite: { code: string; purpose?: InvitePurpose }; bot: TGBotSharing; onClose: () => void; notify: TGNotify;
 }) {
-  const [form, setForm] = useState({ kind: "new", bind_username: "", package_id: "", max_uses: "1", expires_at: "", remark: "", duration_months: "0" });
+  const base = tgBotLink(bot.bot_url);
+  const link = base ? `${base}?start=${encodeURIComponent(invite.code)}` : "";
+  const label = invite.purpose ? tgPurposeLabels[invite.purpose] : "使用邀请码";
+  const text = invite.purpose === "register" && bot.registration_template
+    ? bot.registration_template.replaceAll("{兑换码}", () => invite.code).replaceAll("{机器人地址}", () => link || "Telegram Bot").replaceAll("{主控域名}", () => location.origin)
+    : [`请在 Telegram 完成${label}`, link || `/start ${invite.code}`].join("\n");
+  const copy = async (value: string, label: string) => {
+    try { await navigator.clipboard.writeText(value); notify(`已复制${label}`); }
+    catch { notify("无法访问剪贴板，请手动复制", "error"); }
+  };
+  return <Dialog title="分享邀请码" description={label} onClose={onClose}>
+    <div className="form-stack"><div className="tg-share-code"><code>{invite.code}</code><IconButton label="复制邀请码" onClick={() => void copy(invite.code, "邀请码")}><Copy size={17}/></IconButton></div>
+      {link ? <div className="tg-inline"><a className="tg-text-link" href={link} target="_blank" rel="noreferrer">在 Telegram 打开 <ExternalLink size={14}/></a><Button variant="ghost" onClick={() => void copy(link, "链接")}>复制链接</Button></div> : <small>Bot 未运行时，可先复制邀请码。</small>}
+      <Field label="分享文案"><textarea readOnly rows={5} value={text}/></Field>
+      <div className="dialog-actions"><Button onClick={() => void copy(text, "分享文案")}><Copy size={16}/>复制文案</Button></div>
+    </div>
+  </Dialog>;
+}
+
+export function CreateInviteDialog({ packages, users, referencesLoading, referencesError, onReloadReferences, target, initialPurpose = "register", packageID, onClose, onCreated }: {
+  packages: PackageItem[]; users: UserItem[]; referencesLoading: boolean; referencesError: string; onReloadReferences: () => void;
+  target?: string; initialPurpose?: InvitePurpose; packageID?: number; onClose: () => void; onCreated: (code: string, purpose: InvitePurpose) => void;
+}) {
+  const [form, setForm] = useState({
+    purpose: initialPurpose, bind_username: target || "", package_id: packageID ? String(packageID) : "",
+    max_uses: "1", expires_at: "", remark: "", duration_months: "0", allow_package_change: false,
+  });
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
-  const bindUsers = useMemo(() => users.filter((item) => item.role !== "admin" && item.is_active), [users]);
+  const set = (fields: Partial<typeof form>) => setForm(current => ({ ...current, ...fields }));
+  const isBind = form.purpose === "bind", isRenew = form.purpose === "renew";
+  const ordinaryUsers = users.filter(item => item.role !== "admin" && item.is_active);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
-    if (form.kind === "bind" && !form.bind_username.trim()) return setError("请选择要关联的 Arcway 账号");
-    if (Number(form.max_uses) < 1) return setError("最大使用次数至少为 1");
     setWorking(true);
     try {
-      const response = await api.post<RemoteActionResponse & { code?: string }>("/api/admin/tgbot/invites", {
-        kind: form.kind,
-        bind_username: form.kind === "bind" ? form.bind_username.trim() : "",
-        package_id: form.kind === "new" && form.package_id ? Number(form.package_id) : null,
-        max_uses: Number(form.max_uses),
+      const response = await api.post<RemoteActionResponse & { code?: string }>(tgPath + "/invites", {
+        purpose: form.purpose,
+        bind_username: form.purpose === "register" ? "" : form.bind_username,
+        package_id: !isBind && form.package_id ? Number(form.package_id) : null,
+        max_uses: form.bind_username ? 1 : Number(form.max_uses),
         expires_at: form.expires_at ? new Date(form.expires_at).toISOString() : "",
         remark: form.remark.trim(),
-        duration_months: form.kind === "new" ? Math.max(0, Number(form.duration_months) || 0) : 0,
+        duration_months: !isBind && form.package_id ? Number(form.duration_months) : 0,
+        allow_package_change: isRenew && form.allow_package_change,
       });
       assertRemoteActionSucceeded(response, "创建邀请码失败");
       if (!response.code) throw new Error("服务器未返回邀请码");
-      onCreated(response.code);
+      onCreated(response.code, form.purpose);
     } catch (reason) {
-      setError(operationError(reason, "创建邀请码失败"));
+      setError(tgError(reason, "创建邀请码失败"));
     } finally {
       setWorking(false);
     }
   };
-  return (
-    <Dialog title="创建 TG Bot 邀请码" description="创建后让用户向 Arcway Telegram Bot 发送 /start <邀请码> 完成注册或绑定" onClose={onClose}>
-      <form className="form-stack" onSubmit={submit}>
-        {error ? <ErrorState message={error} /> : null}
-        {referencesError ? <ErrorState message={referencesError} onRetry={onReloadReferences} /> : null}
-        <Field label="用途"><select value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value, bind_username: "", package_id: "" })}><option value="new">通过 Telegram Bot 注册新账号</option><option value="bind">绑定 Telegram 到现有 Arcway 账号</option></select></Field>
-        {form.kind === "bind" ? <Field label="Arcway 账号"><select autoFocus required disabled={referencesLoading || bindUsers.length === 0} value={form.bind_username} onChange={(event) => setForm({ ...form, bind_username: event.target.value })}><option value="">{referencesLoading ? "正在加载用户..." : bindUsers.length ? "请选择现有用户" : "没有可绑定的有效普通用户"}</option>{bindUsers.map((item) => <option key={item.username} value={item.username}>{userOptionLabel(item)}</option>)}</select></Field> : <div className="form-grid"><Field label="注册套餐" hint="可选；注册成功后自动分配"><select disabled={referencesLoading} value={form.package_id} onChange={(event) => setForm({ ...form, package_id: event.target.value })}><option value="">{referencesLoading ? "正在加载套餐..." : "不分配套餐"}</option>{packages.map((item) => <option key={item.id} value={item.id}>{packageOptionLabel(item)}</option>)}</select></Field><Field label="账号有效月数" hint="0 表示沿用套餐周期"><input type="number" min="0" max="120" value={form.duration_months} onChange={(event) => setForm({ ...form, duration_months: event.target.value })} /></Field></div>}
-        <div className="form-grid"><Field label="最大使用次数"><input required type="number" min="1" max="10000" value={form.max_uses} onChange={(event) => setForm({ ...form, max_uses: event.target.value })} /></Field><Field label="过期时间" hint="留空表示长期有效"><input type="datetime-local" value={form.expires_at} onChange={(event) => setForm({ ...form, expires_at: event.target.value })} /></Field></div>
-        <Field label="备注"><input value={form.remark} onChange={(event) => setForm({ ...form, remark: event.target.value })} placeholder="用途或发放对象" /></Field>
-        <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在创建" /> : <><Plus size={16} />创建邀请码</>}</Button></div>
-      </form>
-    </Dialog>
-  );
+  return <Dialog title={target ? `为 ${target} 创建${tgPurposeLabels[initialPurpose]}码` : "创建邀请码"} onClose={onClose} dismissible={!working}>
+    <form className="form-stack" onSubmit={submit}>
+      {error && <ErrorState message={error}/>}
+      {referencesError && <ErrorState message={referencesError} onRetry={onReloadReferences}/>}
+      {!target && <div className="tg-purpose-picker" role="group" aria-label="邀请码用途">{Object.entries(tgPurposeLabels).map(([key, label]) =>
+        <button key={key} type="button" aria-pressed={form.purpose === key} onClick={() => set({ purpose: key as InvitePurpose, bind_username: "", package_id: "", allow_package_change: false })}>{label}</button>)}</div>}
+      {!target && (isBind || isRenew) && <Field label="指定账号"><select required={isBind} disabled={referencesLoading || (isBind && ordinaryUsers.length === 0)} value={form.bind_username} onChange={event => set({ bind_username: event.target.value })}>
+        <option value="">{isBind ? ordinaryUsers.length ? "选择现有用户" : "没有可绑定的有效普通用户" : "任意已绑定的普通用户"}</option>
+        {ordinaryUsers.map(item => <option key={item.username} value={item.username}>{userOptionLabel(item)}</option>)}
+      </select></Field>}
+      {!isBind && <div className="form-grid"><Field label={isRenew ? "续期套餐" : "注册套餐"}><select required={isRenew} disabled={referencesLoading} value={form.package_id} onChange={event => set({ package_id: event.target.value })}>
+        <option value="">{isRenew ? "选择套餐" : "不分配套餐"}</option>{packages.map(item => <option key={item.id} value={item.id}>{packageOptionLabel(item)}</option>)}
+      </select></Field><Field label="有效月数" hint="0 使用套餐周期"><input type="number" min="0" max="120" disabled={!form.package_id} value={form.duration_months} onChange={event => set({ duration_months: event.target.value })}/></Field></div>}
+      {isRenew && <label className="tg-checkbox"><input type="checkbox" checked={form.allow_package_change} onChange={event => set({ allow_package_change: event.target.checked })}/>允许兑换时更换套餐</label>}
+      <div className="form-grid"><Field label="最大使用次数"><input required type="number" min="1" max="10000" disabled={!!form.bind_username} value={form.bind_username ? "1" : form.max_uses} onChange={event => set({ max_uses: event.target.value })}/></Field>
+        <Field label="过期时间" hint="留空表示长期有效"><input type="datetime-local" value={form.expires_at} onChange={event => set({ expires_at: event.target.value })}/></Field></div>
+      <Field label="备注"><input maxLength={200} value={form.remark} onChange={event => set({ remark: event.target.value })} placeholder="用途或发放对象"/></Field>
+      <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working || referencesLoading}>{working ? <Spinner label="正在创建"/> : <><Plus size={16}/>创建邀请码</>}</Button></div>
+    </form>
+  </Dialog>;
 }

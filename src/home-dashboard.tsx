@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Activity, ArrowDown, ArrowRight, ArrowUp, Check, Copy, Download, FileText, Link2, Network, Package, QrCode, RefreshCw, Route, Server, UserRoundPlus, Users } from "lucide-react";
+import { Activity, ArrowDown, ArrowRight, ArrowUp, Check, Copy, Download, FileText, Link2, Megaphone, Network, Package, QrCode, RefreshCw, Route, Server, UserRoundPlus, Users } from "lucide-react";
 import QRCode from "qrcode";
 import { api, openDashboardSocket } from "./api";
 import { useBranding } from "./brand";
@@ -27,10 +27,10 @@ export function filterTrafficHistory<T extends { date: string }>(items: T[], per
   });
 }
 
-function DashboardHeader({ title, detail, status, loading, refresh }: { title: string; detail: string; status?: ReactNode; loading: boolean; refresh: () => void }) {
+function DashboardHeader({ title, detail, status, action, loading, refresh }: { title: string; detail: string; status?: ReactNode; action?: ReactNode; loading: boolean; refresh: () => void }) {
   return <header className="home-header">
     <div><h1>{title}</h1><p>{detail}</p></div>
-    <div className="home-header-actions">{status}<IconButton label="刷新流量概览" disabled={loading} onClick={refresh}><RefreshCw size={17} className={loading ? "is-spinning" : ""} /></IconButton></div>
+    <div className="home-header-actions">{action}{status}<IconButton label="刷新流量概览" disabled={loading} onClick={refresh}><RefreshCw size={17} className={loading ? "is-spinning" : ""} /></IconButton></div>
   </header>;
 }
 
@@ -181,7 +181,7 @@ export function AdminHome({ navigate }: { navigate: Navigate }) {
   const todayValue = dailyTraffic.length ? formatTraffic(dailyTraffic.reduce((sum, item) => sum + item.used_gb, 0)) : "—";
 
   return <div className="home-dashboard home-admin">
-    <DashboardHeader title="运营总览" detail="流量、服务状态与用户续期" loading={loading} refresh={() => setRefresh((value) => value + 1)} status={<Badge tone={partial ? "warn" : realtime ? "good" : "neutral"}>{dataStatus}</Badge>} />
+    <DashboardHeader title="运营总览" action={<Button variant="secondary" onClick={() => navigate("users", { usersScope: "announcements" })}><Megaphone size={16}/>公告管理</Button>} detail="流量、服务状态与用户续期" loading={loading} refresh={() => setRefresh((value) => value + 1)} status={<Badge tone={partial ? "warn" : realtime ? "good" : "neutral"}>{dataStatus}</Badge>} />
     <div className="home-metrics">
       <HomeMetric icon={<Activity size={19} />} label="今日流量" value={todayValue} detail={traffic?.metrics ? `本周期用量 · ${formatTraffic(traffic.metrics.total_used_gb)}` : "正在汇总"} onClick={() => navigate("traffic")} />
       <HomeMetric icon={<Server size={19} />} label="在线服务器" value={servers && connected ? `${connected.length} / ${servers.length}` : "—"} detail={offline == null ? stat(offline, "台离线") : !servers?.length ? "尚未接入服务器" : connected?.length === 0 ? "服务器全部离线" : stat(offline, "台离线")} tone={offline ? "warn" : "good"} onClick={() => navigate("servers")} />

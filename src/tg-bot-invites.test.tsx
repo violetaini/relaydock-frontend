@@ -62,6 +62,8 @@ function mockLists(invites: TGBotInvite[], packages: PackageItem[] = [standardPa
   });
 }
 
+const panelProps = { bot: { bot_url: "https://t.me/example_bot" }, onChange: vi.fn(), onActivity: vi.fn(), onOpenUser: vi.fn() };
+
 describe("TG Bot invite operations", () => {
   it("accepts current and legacy list envelopes", () => {
     const item = invite();
@@ -74,20 +76,21 @@ describe("TG Bot invite operations", () => {
     mockLists([invite({ package_id: standardPackage.id })]);
     const post = vi.spyOn(api, "post").mockResolvedValue({ success: true, code: "NEWCODE12345" });
     const notify = vi.fn();
-    render(<TGBotInvitesPanel notify={notify} />);
+    render(<TGBotInvitesPanel {...panelProps} notify={notify} />);
 
-    expect(await screen.findByText("邀请码由 Arcway 内嵌 Telegram Bot 使用")).toBeInTheDocument();
+    expect(await screen.findByText("旧版")).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "创建邀请码" }));
     expect(await screen.findByText("标准月付", { selector: ".cell-note" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "标准月付 · 30 天" })).toBeInTheDocument();
     fireEvent.change(screen.getByRole("combobox", { name: /^注册套餐/ }), { target: { value: "7" } });
-    fireEvent.change(screen.getByRole("spinbutton", { name: /^账号有效月数/ }), { target: { value: "3" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: /^有效月数/ }), { target: { value: "3" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "最大使用次数" }), { target: { value: "5" } });
     fireEvent.change(screen.getByRole("textbox", { name: "备注" }), { target: { value: " 首发用户 " } });
-    fireEvent.click(within(screen.getByRole("dialog", { name: "创建 TG Bot 邀请码" })).getByRole("button", { name: "创建邀请码" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "创建邀请码" })).getByRole("button", { name: "创建邀请码" }));
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/tgbot/invites", {
-      kind: "new",
+      purpose: "register",
+      allow_package_change: false,
       bind_username: "",
       package_id: 7,
       max_uses: 5,
@@ -95,7 +98,8 @@ describe("TG Bot invite operations", () => {
       remark: "首发用户",
       duration_months: 3,
     }));
-    expect(notify).toHaveBeenCalledWith("邀请码已创建：NEWCODE12345");
+    expect(notify).toHaveBeenCalledWith("邀请码已创建");
+    expect(await screen.findByRole("link", { name: /在 Telegram 打开/ })).toHaveAttribute("href", "https://t.me/example_bot?start=NEWCODE12345");
   });
 
   it("selects an active existing user for bind invites", async () => {
@@ -103,19 +107,19 @@ describe("TG Bot invite operations", () => {
     const admin = { ...bindUser, username: "admin", nickname: "管理员", role: "admin" };
     mockLists([invite()], [standardPackage], [bindUser, disabled, admin]);
     const post = vi.spyOn(api, "post").mockResolvedValue({ success: true, code: "BINDCODE1234" });
-    render(<TGBotInvitesPanel notify={vi.fn()} />);
+    render(<TGBotInvitesPanel {...panelProps} notify={vi.fn()} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "创建邀请码" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "用途" }), { target: { value: "bind" } });
-    const account = screen.getByRole("combobox", { name: "Arcway 账号" });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "绑定 Telegram" }));
+    const account = screen.getByRole("combobox", { name: "指定账号" });
     expect(within(account).getByRole("option", { name: "Alice（alice）" })).toBeInTheDocument();
     expect(within(account).queryByRole("option", { name: /disabled|停用账号/ })).not.toBeInTheDocument();
     expect(within(account).queryByRole("option", { name: /admin|管理员/ })).not.toBeInTheDocument();
     fireEvent.change(account, { target: { value: "alice" } });
-    fireEvent.click(within(screen.getByRole("dialog", { name: "创建 TG Bot 邀请码" })).getByRole("button", { name: "创建邀请码" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "创建邀请码" })).getByRole("button", { name: "创建邀请码" }));
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/tgbot/invites", expect.objectContaining({
-      kind: "bind",
+      purpose: "bind",
       bind_username: "alice",
       package_id: null,
       duration_months: 0,
@@ -125,11 +129,11 @@ describe("TG Bot invite operations", () => {
   it("requires an account returned by the active user list", async () => {
     mockLists([invite()], [standardPackage], []);
     const post = vi.spyOn(api, "post").mockResolvedValue({ success: true, code: "LATEUSER1234" });
-    render(<TGBotInvitesPanel notify={vi.fn()} />);
+    render(<TGBotInvitesPanel {...panelProps} notify={vi.fn()} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "创建邀请码" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "用途" }), { target: { value: "bind" } });
-    const account = screen.getByRole("combobox", { name: "Arcway 账号" });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "绑定 Telegram" }));
+    const account = screen.getByRole("combobox", { name: "指定账号" });
     expect(account).toBeDisabled();
     expect(within(account).getByRole("option", { name: "没有可绑定的有效普通用户" })).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
@@ -140,7 +144,7 @@ describe("TG Bot invite operations", () => {
     const revoked = invite({ code: "REVOKED12345", revoked: true, usable: false });
     mockLists([active, revoked]);
     const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
-    render(<TGBotInvitesPanel notify={vi.fn()} />);
+    render(<TGBotInvitesPanel {...panelProps} notify={vi.fn()} />);
 
     fireEvent.click(await screen.findByRole("button", { name: `撤销邀请码 ${active.code}` }));
     fireEvent.click(screen.getByRole("button", { name: "确认撤销" }));

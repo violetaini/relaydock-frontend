@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeftRight, ArrowUp, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Check, CheckCircle2, CircleAlert, Ellipsis, Layers3, Link2, Package, Pencil, Plus, RefreshCw, Search, Server, ShieldCheck, SlidersHorizontal, Trash2, UserRoundCheck, UserRoundX, Users, X } from "lucide-react";
+import { ArrowDown, ArrowLeftRight, ArrowUp, CalendarDays, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, Check, CheckCircle2, CircleAlert, Bot, Ellipsis, Layers3, Link2, Megaphone, Package, Pencil, Plus, RefreshCw, Search, Server, ShieldCheck, SlidersHorizontal, Trash2, UserRoundCheck, UserRoundX, Users, X } from "lucide-react";
+import { AnnouncementManagement } from "./announcement-management";
 import { api } from "./api";
-import { CreateUserDialog, UserSettingsDialog, type ManagedUser, type UsersScope } from "./users-workbench";
-import { TGBotInvitesPanel } from "./tg-bot-invites";
+import type { UsersScope } from "./home-navigation";
+import { CreateUserDialog, UserSettingsDialog, type ManagedUser } from "./users-workbench";
+import { TGConsole, UserTelegram } from "./tg-console";
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, Field, IconButton, PageHeader, Spinner, Surface, formatBytes } from "./ui";
 import "./user-management.css";
 import { UserOverview, type OverviewData } from "./user-overview";
@@ -17,6 +19,7 @@ type ResourceKind = Kind | "forwarding";
 type Option = { id: number; name: string; eligible?: boolean };
 type Resource = Option & { kind: ResourceKind; source: string; expires_at?: string; state: string };
 type User = ManagedUser & {
+ telegram_bound?: boolean;
  created_at?: string;
  nearest_expiry?: string;
  resources?: Resource[];
@@ -28,13 +31,13 @@ type User = ManagedUser & {
  quota_notice?: { name: string; exhausted: boolean };
 };
 type Listing = { users: User[]; total: number; page: number; pages: number; matching_usernames: string[]; counts: { total: number; active: number }; filter_options: Partial<Record<Kind, Option[]>>; dashboard?: UserDashboardData };
-type Filters = { status: string; sort: string; order: "asc" | "desc"; from: string; to: string; node: number[]; server: number[]; subscription: number[]; package: number[] };
+type Filters = { tg: string; status: string; sort: string; order: "asc" | "desc"; from: string; to: string; node: number[]; server: number[]; subscription: number[]; package: number[] };
 type ResourceUsage = Resource & { used: number; limit: number; reset: string; limit_note?: string; updated_at?: string; related: boolean; note?: string };
 type Detail = { received_at?: number; overview?: OverviewData; user: User; resources: ResourceUsage[]; records: UserActivityRecord[]; as_of: string; usage_note: string };
 type BatchResult = { username: string; status: string; error?: string; warnings?: string[] };
 const labels: Record<ResourceKind, string> = { node: "节点", server: "服务器", subscription: "订阅", package: "套餐", forwarding: "转发" };
 const icons = { node: ShieldCheck, server: Server, subscription: Link2, package: Package, forwarding: ArrowLeftRight };
-const initialFilters: Filters = { status: "all", sort: "created", order: "desc", from: "", to: "", node: [], server: [], subscription: [], package: [] };
+const initialFilters: Filters = { tg: "all", status: "all", sort: "created", order: "desc", from: "", to: "", node: [], server: [], subscription: [], package: [] };
 const expirySort = { sort: "expiry", order: "asc" } as const;
 type ExpiryFilter = "all" | "dated" | "due" | "expired";
 const defaultSortOrder = (sort: string): "asc" | "desc" => (sort === "name" || sort === "expiry" ? "asc" : "desc");
@@ -54,11 +57,12 @@ function initialUserSegment(value: string | null): UserSegment {
  return value && Object.hasOwn(userSegmentLabels, value) ? value as UserSegment : "all";
 }
 
-export function UserManagementPage({ notify, initialScope = "all", initialSegment = null, focusUsername = "" }: { notify: Notify; initialScope?: UsersScope; initialSegment?: string | null; focusUsername?: string }) {
+export function UserManagementPage({ notify, initialScope = "all", initialSegment = null, focusUsername = "", focusTelegram = false, initialTG = "all", inviteCode = "" }: { notify: Notify; initialScope?: UsersScope; initialSegment?: string | null; focusUsername?: string; focusTelegram?: boolean; initialTG?: string; inviteCode?: string }) {
  const [listing, setListing] = useState<Listing>(emptyListing);
  const [loading, setLoading] = useState(true), [error, setError] = useState("");
  const [query, setQuery] = useState(focusUsername), [search, setSearch] = useState(focusUsername);
- const [scope, setScope] = useState(initialScope), [filters, setFilters] = useState<Filters>(() => initialScope === "renewal" || initialSegment === "renewal" ? { ...initialFilters, ...expirySort } : initialFilters), [advanced, setAdvanced] = useState(false), [page, setPage] = useState(1);
+ const [scope, setScope] = useState(initialScope), [filters, setFilters] = useState<Filters>(() => initialScope === "renewal" || initialSegment === "renewal" ? { ...initialFilters, ...expirySort, tg: initialTG } : { ...initialFilters, tg: initialTG }), [advanced, setAdvanced] = useState(false), [page, setPage] = useState(1);
+ const showDirectory = scope === "all" || scope === "renewal";
  const [segment, setSegment] = useState<UserSegment>(() => initialUserSegment(initialSegment));
  const [selected, setSelected] = useState<string[]>([]), [batch, setBatch] = useState(false);
  const [quickAction, setQuickAction] = useState<{ action: UserQuickAction; usernames: string[]; targetName?: string } | null>(null);
@@ -69,6 +73,7 @@ export function UserManagementPage({ notify, initialScope = "all", initialSegmen
  const requestedScope = useRef(initialScope);
  const requestedSegment = useRef(initialSegment);
  const openedFocus = useRef("");
+ const [telegramDetail, setTelegramDetail] = useState(false);
  const directoryRef = useRef<HTMLDivElement>(null);
  useEffect(() => {
   if (search === query) return;
@@ -78,7 +83,7 @@ export function UserManagementPage({ notify, initialScope = "all", initialSegmen
  useEffect(() => {
   if (requestedScope.current === initialScope) return;
   requestedScope.current = initialScope;
-  setScope(initialScope); setSegment("all"); setPage(1); setSelected([]);
+  setScope(initialScope); setShowOperations(false); setDetail(null); setSegment("all"); setPage(1); setSelected([]);
   if (initialScope === "renewal") setFilters(current => ({ ...current, ...expirySort }));
  }, [initialScope]);
  useEffect(() => {
@@ -89,26 +94,28 @@ export function UserManagementPage({ notify, initialScope = "all", initialSegmen
  }, [initialSegment]);
  useEffect(() => {
   openedFocus.current = "";
+  setFilters(current => ({ ...(focusUsername ? initialFilters : current), tg: initialTG }));
+  if (focusUsername) { setSegment("all"); setShowOperations(false); }
   setQuery(focusUsername); setSearch(focusUsername); setPage(1);
- }, [focusUsername]);
+ }, [focusUsername, focusTelegram, initialTG]);
  useEffect(() => {
   if (!focusUsername || search !== focusUsername || loading || openedFocus.current === focusUsername) return;
   const target = listing.users.find(user => user.username === focusUsername);
-  if (target) { openedFocus.current = focusUsername; setDetail(target); }
- }, [focusUsername, search, loading, listing.users]);
+  if (target) { openedFocus.current = focusUsername; setTelegramDetail(focusTelegram); setDetail(target); }
+ }, [focusUsername, focusTelegram, search, loading, listing.users]);
  const load = useCallback(async () => {
   const serial = ++requestSerial.current; setLoading(true); setError("");
   const params = new URLSearchParams({ page: String(page), size: "25", sort: filters.sort, order: filters.order });
   if (search.trim()) params.set("q", search.trim()); if (scope === "renewal") params.set("view", "renewal");
   if (segment !== "all") params.set("segment", segment);
-  for (const name of ["status", "from", "to"] as const) if (filters[name] && filters[name] !== "all") params.set(name, filters[name]);
+  for (const name of ["status", "from", "to", "tg"] as const) if (filters[name] && filters[name] !== "all") params.set(name, filters[name]);
   for (const kind of kinds) if (filters[kind].length) params.set(kind, filters[kind].join(","));
   try { const data = await api.get<Listing>(`/api/admin/users/management?${params}`); if (serial !== requestSerial.current) return;
    setListing({ ...emptyListing, ...data, users: (data.users || []).filter(user => user.role !== "admin") }); return data;
   } catch (reason) { if (serial === requestSerial.current) setError(message(reason)); }
   finally { if (serial === requestSerial.current) setLoading(false); }
  }, [page, scope, filters, search, segment]);
- useEffect(() => { if (scope !== "invites") void load(); else { requestSerial.current++; setLoading(false); } return () => { requestSerial.current++; }; }, [scope, load]);
+ useEffect(() => { if (showDirectory) void load(); else { requestSerial.current++; setLoading(false); } return () => { requestSerial.current++; }; }, [showDirectory, load]);
  const updateFilters = (values: Partial<Filters>) => {
   setFilters(current => ({ ...current, ...values }));
   setPage(1);
@@ -158,6 +165,7 @@ export function UserManagementPage({ notify, initialScope = "all", initialSegmen
   remove: () => updateFilters({ [kind]: filters[kind].filter(value => value !== id) }),
  })));
  if (filters.from || filters.to) filterTags.push({ key: "dates", label: `注册日期 · ${filters.from || "不限"} 至 ${filters.to || "不限"}`, remove: () => updateFilters({ from: "", to: "" }) });
+ if (filters.tg !== "all") filterTags.push({ key: "tg", label: filters.tg === "bound" ? "已绑定 Telegram" : "未绑定 Telegram", remove: () => updateFilters({ tg: "all" }) });
  if (filters.status !== "all") filterTags.push({ key: "status", label: filters.status === "active" ? "已启用" : "已停用", remove: () => updateFilters({ status: "all" }) });
  if (scope === "renewal") filterTags.unshift({ key: "expiry", label: "有到期日期", remove: () => filterByExpiry("all") });
  if (segment !== "all") filterTags.unshift({ key: "segment", label: userSegmentLabels[segment], remove: () => { setSegment("all"); setPage(1); setSelected([]); } });
@@ -175,17 +183,28 @@ export function UserManagementPage({ notify, initialScope = "all", initialSegmen
  const switchSegment = (value: UserSegment) => {
   setSegment(value); setPage(1); setSelected([]);
  };
+ const openSection = (next: UsersScope) => {
+  if (scope === next && !showOperations) return;
+  resetCriteria();
+  setShowOperations(false);
+  setDetail(null);
+  setScopeAndHash(next);
+ };
  return <>
-  <div className="um-page-head"><PageHeader title="用户管理" description={scope === "invites" ? "管理注册与账号绑定邀请码" : undefined}
+  <div className="um-page-head"><PageHeader title="用户管理"
    actions={<>
-    <Button variant="ghost" onClick={() => { resetCriteria(); setScopeAndHash(scope === "invites" ? "all" : "invites"); }}>{scope === "invites" ? "返回用户列表" : "TG 邀请码"}</Button>
-    {scope !== "invites" && <>
+    {showDirectory && <>
      <Button variant="secondary" onClick={() => setShowOperations(value => !value)}>{showOperations ? "返回用户列表" : "操作记录"}</Button>
      <IconButton label="刷新用户" onClick={() => void load()} disabled={loading}><RefreshCw size={18}/></IconButton>
      <Button onClick={() => setCreate(true)}><Plus size={17}/>新建用户</Button>
     </>}
    </>}/></div>
-  {scope === "invites" ? <TGBotInvitesPanel notify={notify}/> : showOperations ? <UserManagementOperations/> : <>
+  <div className="tg-main-nav" role="tablist" aria-label="用户管理">
+    <button type="button" role="tab" aria-selected={showDirectory} onClick={() => { if (!showDirectory || showOperations) openSection("all"); }}><Users size={17}/>用户列表</button>
+    <button type="button" role="tab" aria-selected={scope === "invites"} onClick={() => openSection("invites")}><Bot size={17}/>TG 控制台</button>
+    <button type="button" role="tab" aria-selected={scope === "announcements"} onClick={() => openSection("announcements")}><Megaphone size={17}/>公告管理</button>
+  </div>
+  {scope === "announcements" ? <AnnouncementManagement notify={notify}/> : scope === "invites" ? <TGConsole notify={notify} focusCode={inviteCode}/> : showOperations ? <UserManagementOperations/> : <>
    <UserManagementDashboard data={listing.dashboard} counts={listing === emptyListing ? undefined : listing.counts}
     loading={loading} onSegment={filterFromDashboard}/>
    <div className="um-directory-anchor" ref={directoryRef} tabIndex={-1} role="region" aria-label="用户列表">
@@ -206,12 +225,18 @@ export function UserManagementPage({ notify, initialScope = "all", initialSegmen
        {query && <IconButton label="清空搜索" onClick={() => setQuery("")}><X size={14}/></IconButton>}
       </div>
       <div className="um-toolbar-controls">
-       <select aria-label="账号状态" value={filters.status} onChange={event => updateFilters({ status: event.target.value })}>
-        <option value="all">全部状态</option><option value="active">已启用</option><option value="disabled">已停用</option>
-       </select>
-       <select aria-label="授权到期筛选" value={expiryFilter} onChange={event => filterByExpiry(event.target.value as ExpiryFilter)}>
-        <option value="all">全部到期状态</option><option value="dated">有到期日期</option><option value="due">7 天内到期</option><option value="expired">授权已到期</option>
-       </select>
+       <div className="um-toolbar-select">
+        <select aria-label="账号状态" value={filters.status} onChange={event => updateFilters({ status: event.target.value })}>
+         <option value="all">全部状态</option><option value="active">已启用</option><option value="disabled">已停用</option>
+        </select>
+        <ChevronDown size={14} aria-hidden="true"/>
+       </div>
+       <div className="um-toolbar-select">
+        <select aria-label="授权到期筛选" value={expiryFilter} onChange={event => filterByExpiry(event.target.value as ExpiryFilter)}>
+         <option value="all">全部到期状态</option><option value="dated">有到期日期</option><option value="due">7 天内到期</option><option value="expired">授权已到期</option>
+        </select>
+        <ChevronDown size={14} aria-hidden="true"/>
+       </div>
        <MultiFilter label="套餐" options={listing.filter_options.package || []} values={filters.package} onChange={values => updateFilters({ package: values })}/>
        <Button variant="secondary" aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}><SlidersHorizontal size={16}/>筛选</Button>
        <div className="um-sort-controls">
@@ -235,6 +260,9 @@ export function UserManagementPage({ notify, initialScope = "all", initialSegmen
       <div className="um-filter-grid">
        <Field label="注册开始日期"><input type="date" value={filters.from} max={filters.to || undefined} onChange={e => updateFilters({ from: e.target.value })}/></Field>
        <Field label="注册结束日期"><input type="date" value={filters.to} min={filters.from || undefined} onChange={e => updateFilters({ to: e.target.value })}/></Field>
+       <Field label="Telegram 绑定"><select aria-label="Telegram 绑定" value={filters.tg} onChange={event => updateFilters({ tg: event.target.value })}>
+        <option value="all">全部 TG 状态</option><option value="bound">已绑定 TG</option><option value="unbound">未绑定 TG</option>
+       </select></Field>
       </div>
       <div className="um-filter-grid um-resource-filters">{kinds.filter(kind => kind !== "package").map(kind =>
        <MultiFilter key={kind} label={labels[kind]} options={listing.filter_options[kind] || []} values={filters[kind]} onChange={values => updateFilters({ [kind]: values })}/>)}
@@ -274,7 +302,7 @@ export function UserManagementPage({ notify, initialScope = "all", initialSegmen
        <tbody>{listing.users.map(user => <UserListRow key={user.username} user={user} selected={selected.includes(user.username)}
         selectionFull={selected.length >= 200} working={working === user.username}
         onQuickAction={action => setQuickAction({ action, usernames: [user.username], targetName: user.nickname || user.username })}
-        onSelect={() => toggleSelection(user.username)} onDetail={() => setDetail(user)} onSettings={() => setSettings(user)}
+        onSelect={() => toggleSelection(user.username)} onDetail={() => { setTelegramDetail(false); setDetail(user); }} onTelegram={() => { setTelegramDetail(true); setDetail(user); }} onSettings={() => setSettings(user)}
         onAuthorize={() => { setSelected([user.username]); setBatch(true); }}
         onDelivery={() => setDelivery(user)} onDelete={() => setPendingDelete(user)}/>)}</tbody>
       </table></div>
@@ -294,7 +322,7 @@ export function UserManagementPage({ notify, initialScope = "all", initialSegmen
     onClose={() => setDelivery(null)} onCopy={() => notify("订阅链接已复制")}/>}
   {create && <CreateUserDialog notify={notify} onClose={() => setCreate(false)} onComplete={async text => { setCreate(false); await afterMutation(text); }}/ >}
   {settings && <UserSettingsDialog user={settings} notify={notify} working={working === settings.username} onClose={() => setSettings(null)} onComplete={async (text, tone) => { const refreshed = await afterMutation(text, tone); setSettings(current => refreshed?.users.find(user => user.username === current?.username) || current); }} onToggleStatus={() => toggleStatus(settings)} onDelete={() => { setPendingDelete(settings); setSettings(null); }}/ >}
-  {detail && <UserDetail user={detail} onClose={() => setDetail(null)} onSettings={(latestUser) => { setSettings(latestUser || detail); setDetail(null); }} onAuthorize={() => { setSelected([detail.username]); setDetail(null); setBatch(true); }}/ >}
+  {detail && <UserDetail key={detail.username} notify={notify} initialTelegram={telegramDetail} onBindingChange={() => void load()} user={detail} onClose={() => setDetail(null)} onSettings={(latestUser) => { setSettings(latestUser || detail); setDetail(null); }} onAuthorize={() => { setSelected([detail.username]); setDetail(null); setBatch(true); }}/ >}
   {batch && <UserBatchDialog usernames={selected} onClose={() => setBatch(false)} onComplete={async failed => { setBatch(false); await load(); setSelected(failed); }}/ >}
   {quickAction && <UserQuickActionDialog {...quickAction} onClose={() => setQuickAction(null)} onApplied={async () => {
    setSelected(current => current.filter(name => !quickAction.usernames.includes(name)));
@@ -317,10 +345,10 @@ function UserSortColumn({ label, field, filters, onSort }: {
  </th>;
 }
 
-function UserListRow({ user, selected, selectionFull, working, onQuickAction, onSelect, onDetail, onSettings, onAuthorize, onDelivery, onDelete }: {
+function UserListRow({ user, selected, selectionFull, working, onQuickAction, onSelect, onDetail, onTelegram, onSettings, onAuthorize, onDelivery, onDelete }: {
  user: User; selected: boolean; selectionFull: boolean; working: boolean;
  onQuickAction: (action: UserQuickAction) => void;
- onSelect: () => void; onDetail: () => void; onSettings: () => void; onAuthorize: () => void;
+ onSelect: () => void; onDetail: () => void; onTelegram: () => void; onSettings: () => void; onAuthorize: () => void;
  onDelivery: () => void; onDelete: () => void;
 }) {
  const displayName = user.nickname || user.username;
@@ -354,7 +382,7 @@ function UserListRow({ user, selected, selectionFull, working, onQuickAction, on
    onChange={onSelect} disabled={!selected && selectionFull}/></td>
   <td data-label="用户"><button type="button" className="um-identity" onClick={onDetail}>
    <span className="um-avatar" aria-hidden="true">{Array.from(displayName)[0]?.toUpperCase()}</span>
-   <span><strong>{displayName}</strong>{account && <small title={account}>{account}</small>}</span>
+   <span><strong className="tg-inline">{displayName}{user.telegram_bound && <Badge tone="info" title="已绑定 Telegram"><Bot size={13}/>TG</Badge>}</strong>{account && <small title={account}>{account}</small>}</span>
   </button>{user.remark && <small className="um-row-remark" title={user.remark}>{user.remark}</small>}</td>
   <td data-label="套餐与授权"><button type="button" className="um-grant-summary" onClick={onDetail}>
    <span className={`um-grant-name ${user.package_id ? "is-package" : ""}`}>
@@ -407,6 +435,7 @@ function UserListRow({ user, selected, selectionFull, working, onQuickAction, on
     <div className="um-row-menu-items">
      <button type="button" onClick={() => runAction(onSettings)}><Pencil size={15}/>账号设置</button>
      <button type="button" onClick={() => runAction(onAuthorize)}><ShieldCheck size={15}/>管理授权</button>
+     <button type="button" onClick={() => runAction(onTelegram)}><Bot size={15}/>Telegram</button>
      <button type="button" onClick={() => runAction(onDelivery)} disabled={!user.is_active}><Link2 size={15}/>查看用户订阅</button>
      <button type="button" className="is-danger" onClick={() => runAction(onDelete)} disabled={working}><Trash2 size={15}/>删除用户</button>
     </div>
@@ -420,8 +449,8 @@ function MultiFilter({ label, options, values, onChange }: { label: string; opti
  return <details className="um-multi"><summary>{label}<span>{values.length ? `已选 ${values.length}` : "全部"}</span><ChevronRight size={14}/></summary><div className="um-multi-menu"><input aria-label={`搜索${label}`} placeholder={`搜索${label}`} value={search} onChange={e => setSearch(e.target.value)}/><div>{options.filter(v => v.name.toLowerCase().includes(search.toLowerCase())).map(v => <label key={v.id}><input type="checkbox" checked={values.includes(v.id)} onChange={() => onChange(values.includes(v.id) ? values.filter(id => id !== v.id) : [...values, v.id])}/>{v.name}</label>)}{!options.length && <small>暂无可筛选的{label}</small>}</div>{values.length > 0 && <button className="um-text-button" onClick={() => onChange([])}>清空已选</button>}</div></details>;
 }
 
-function UserDetail({ user, onClose, onSettings, onAuthorize }: { user: User; onClose: () => void; onSettings: (latestUser?: User) => void; onAuthorize: () => void }) {
- const [tab, setTab] = useState("overview"), [data, setData] = useState<Detail | null>(null), [error, setError] = useState(""), [attempt, setAttempt] = useState(0), [kind, setKind] = useState("all");
+function UserDetail({ user, onClose, onSettings, onAuthorize, notify, initialTelegram, onBindingChange }: { user: User; onClose: () => void; onSettings: (latestUser?: User) => void; onAuthorize: () => void; notify: Notify; initialTelegram: boolean; onBindingChange: () => void }) {
+ const [tab, setTab] = useState(initialTelegram ? "telegram" : "overview"), [data, setData] = useState<Detail | null>(null), [error, setError] = useState(""), [attempt, setAttempt] = useState(0), [kind, setKind] = useState("all");
  useEffect(() => {
   const controller = new AbortController(); let canceled = false, inFlight = false;
   setError(""); setData(null);
@@ -438,8 +467,8 @@ function UserDetail({ user, onClose, onSettings, onAuthorize }: { user: User; on
  const displayName = shownUser.nickname || shownUser.username;
  const identity = [shownUser.nickname && shownUser.nickname !== shownUser.username ? `@${shownUser.username}` : "", shownUser.email || "未设置邮箱"].filter(Boolean).join(" · ");
  const activity = presentUserActivity(data?.records || []);
- return <Dialog title={displayName} description={identity} headerIcon={<span className="um-detail-avatar" aria-hidden="true">{Array.from(displayName)[0]?.toUpperCase()}</span>} headerMeta={<><Badge tone={shownUser.is_active ? "good" : "neutral"}>{shownUser.is_active ? "已启用" : "已停用"}</Badge><span className="um-detail-registered">注册于 {date(shownUser.created_at)}</span></>} onClose={onClose} extraWide><div className="um-detail"><div className="um-detail-toolbar"><div className="um-detail-tabs" role="tablist">{[["overview", "概览"], ["resources", "授权资源"], ["traffic", "流量明细"], ["records", "操作记录"]].map(([value, label]) => <button key={value} role="tab" aria-selected={tab === value} className={tab === value ? "is-active" : ""} onClick={() => {setTab(value);if(value === "resources" || value === "traffic")setKind("all");}}>{label}</button>)}</div><div className="um-detail-actions"><IconButton label="刷新用户详情" onClick={() => setAttempt(v => v + 1)}><RefreshCw size={16}/></IconButton><Button variant="secondary" onClick={() => onSettings(shownUser)}><Pencil size={15}/>账户设置</Button><Button onClick={onAuthorize}><Plus size={16}/>管理授权</Button></div></div>
- {error && <ErrorState message={error} onRetry={() => setAttempt(v => v + 1)}/ >}{!data ? error ? null : <div className="center-state"><Spinner label="正在加载用户详情"/></div> : <div role="tabpanel" className="um-detail-body">
+ return <Dialog title={displayName} description={identity} headerIcon={<span className="um-detail-avatar" aria-hidden="true">{Array.from(displayName)[0]?.toUpperCase()}</span>} headerMeta={<><Badge tone={shownUser.is_active ? "good" : "neutral"}>{shownUser.is_active ? "已启用" : "已停用"}</Badge><span className="um-detail-registered">注册于 {date(shownUser.created_at)}</span></>} onClose={onClose} extraWide><div className="um-detail"><div className="um-detail-toolbar"><div className="um-detail-tabs" role="tablist">{[["overview", "概览"], ["resources", "授权资源"], ["traffic", "流量明细"], ["records", "操作记录"], ["telegram", "Telegram"]].map(([value, label]) => <button key={value} role="tab" aria-selected={tab === value} className={tab === value ? "is-active" : ""} onClick={() => {setTab(value);if(value === "resources" || value === "traffic")setKind("all");}}>{label}</button>)}</div><div className="um-detail-actions"><IconButton label="刷新用户详情" onClick={() => setAttempt(v => v + 1)}><RefreshCw size={16}/></IconButton><Button variant="secondary" onClick={() => onSettings(shownUser)}><Pencil size={15}/>账户设置</Button><Button onClick={onAuthorize}><Plus size={16}/>管理授权</Button></div></div>
+ {tab === "telegram" ? <div role="tabpanel" className="um-detail-body"><UserTelegram username={shownUser.username} active={shownUser.is_active} notify={notify} onBindingChange={onBindingChange} refresh={attempt}/></div> : <>{error && <ErrorState message={error} onRetry={() => setAttempt(v => v + 1)}/ >}{!data ? error ? null : <div className="center-state"><Spinner label="正在加载用户详情"/></div> : <div role="tabpanel" className="um-detail-body">
  {tab === "overview" && <UserOverview user={data.user} resources={resources} overview={data.overview} asOf={data.as_of} receivedAt={data.received_at} onNavigate={(next,selectedKind) => {setTab(next);setKind(selectedKind || "all");}} onSettings={() => onSettings(shownUser)} onAuthorize={onAuthorize}/>}
  {(tab === "resources" || tab === "traffic") && <><div className="um-detail-filter"><div className="um-kind-tabs">{[["all", "全部"], ...[...kinds, ...(resources.some(v=>v.kind==="forwarding") ? ["forwarding" as const] : [])].map(v => [v, labels[v]])].map(([value, label]) => <button key={value} className={kind === value ? "is-active" : ""} onClick={() => setKind(value)}>{label}</button>)}</div><small className="um-muted">更新于 {new Date(data.as_of).toLocaleTimeString("zh-CN")}</small></div>{tab === "traffic" && <p className="um-info"><Layers3 size={16}/>服务器包含其下所选节点；订阅显示关联用量。套餐及关联项不再累加到用户总量。</p>}<div className="um-resource-table">{resources.filter(v => kind === "all" || kind === v.kind).map(v => <ResourceCard key={`${v.kind}-${v.id}`} resource={v} detailed/>)}{!resources.filter(v => kind === "all" || kind === v.kind).length && <EmptyState icon={<Layers3 size={24}/>} title="暂无此类授权"/>}</div></>}
  {tab === "records" && <><div className="um-activity-heading"><h3>授权变更</h3><p>展示最近 100 条授权记录，同一时刻的同类系统同步已合并。</p></div>{activity.length ? <ol className="um-activity-list" aria-label="用户授权操作记录">{activity.map((v, i) => {
@@ -447,7 +476,7 @@ function UserDetail({ user, onClose, onSettings, onAuthorize }: { user: User; on
   const at = new Date(v.at), validTime = Number.isFinite(at.getTime());
   return <li key={i} className={v.automatic ? "is-automatic" : ""}><span className="um-activity-icon"><ActivityIcon size={18}/></span><div className="um-activity-content"><div className="um-activity-title"><strong>{v.title}</strong>{v.automatic && <span className="um-activity-tag">自动同步</span>}</div><p>{v.description}</p><div className="um-activity-meta"><span>{v.operator}</span>{v.count > 1 && <span>已合并 {v.count} 条同步记录</span>}</div></div><time className="um-activity-time" dateTime={validTime ? at.toISOString() : undefined}><span>{validTime ? date(v.at) : "时间未记录"}</span>{validTime && <span>{at.toLocaleTimeString("zh-CN", { hour12: false })}</span>}</time></li>;
  })}</ol> : <EmptyState icon={<CalendarDays size={24}/>} title="暂无授权变更" description="新增、调整或撤销授权后，记录会显示在这里。"/>}</>}
- </div>}</div></Dialog>;
+ </div>}</>}</div></Dialog>;
 }
 function ResourceCard({ resource: v, detailed = false }: { resource: ResourceUsage; detailed?: boolean }) {
  const Icon = icons[v.kind]; const percent = v.limit > 0 ? Math.min(100, Math.max(0, v.used / v.limit * 100)) : 0;

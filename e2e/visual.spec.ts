@@ -417,7 +417,7 @@ test("desktop navigation follows the upstream hierarchy", async ({ page }) => {
     const utilityItems = page.locator(".sidebar-nav .nav-utility .nav-item");
     const utilityLabels = page.locator(".sidebar-nav .nav-utility .nav-item > span");
     const visibleUtilityLabels = page.locator(".sidebar-nav .nav-utility .nav-item:not(.nav-probe-link) > span");
-    await expect(primaryLabels).toHaveCount(9);
+    await expect(primaryLabels).toHaveText(["运营总览", "节点管理", "转发管理", "流量明细", "服务管理", "用户管理", "套餐管理"]);
     await expect(utilityItems).toHaveCount(5);
     await expect(utilityLabels).toHaveCount(5);
     await expect(page.locator(".sidebar-nav .nav-probe-link")).toHaveAttribute("title", "返回探针");
@@ -711,7 +711,7 @@ test("dashboard shows traffic and operations side by side on desktop", async ({ 
   await renewal.click();
   await expect(page).toHaveURL(/#\/users\?segment=renewal/);
   await expect(page.getByRole("group", { name: "用户列表视图" }).getByRole("button", { name: /^待续期/ })).toHaveAttribute("aria-pressed", "true");
-  const home = page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "流量信息" });
+  const home = page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "运营总览" });
   await home.click();
   await page.getByRole("button", { name: "Alice 标准套餐 · 12/02 到期" }).click();
   await expect(page.getByRole("dialog", { name: "Alice" })).toBeVisible();

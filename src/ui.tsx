@@ -170,7 +170,7 @@ export function ConfirmDialog({ title, description, confirmLabel, tone = "danger
   return (
     <Dialog title={title} onClose={onCancel} dismissible={!working} describedBy={bodyDescriptionId}>
       <div className="confirm-content">
-        <span className="confirm-icon"><TriangleAlert size={22} /></span>
+        <span className="confirm-icon"><TriangleAlert size={26} /></span>
         <p id={bodyDescriptionId}>{description}</p>
       </div>
       {error ? <ErrorState message={error} /> : null}

@@ -768,9 +768,11 @@ tbody tr:hover { background: var(--surface-hover); }
 .dialog-wide, .dialog-extra-wide { width: min(100%, 94vw, 1880px); }
 .command-box, .preview-list, .import-summary { border-radius: 2px; }
 .toast { border-radius: 2px; }
-.confirm-content { min-height: 92px; display: flex; align-items: flex-start; gap: 14px; }
-.confirm-content p { color: var(--text-soft); font-size: 13px; line-height: 1.65; }
-.confirm-icon { width: 42px; height: 42px; flex: 0 0 42px; display: inline-flex; align-items: center; justify-content: center; color: var(--amber); background: var(--amber-soft); border: 1px solid color-mix(in srgb, var(--amber) 28%, var(--border)); }
+.confirm-content { min-height: 92px; display: flex; align-items: flex-start; gap: 16px; padding: 6px 0; }
+.confirm-content p { color: var(--text); font-size: 16px; font-weight: 500; line-height: 1.7; }
+.confirm-icon { width: 48px; height: 48px; flex: 0 0 48px; display: inline-flex; align-items: center; justify-content: center; color: var(--amber); background: var(--amber-soft); border: 1px solid color-mix(in srgb, var(--amber) 28%, var(--border)); border-radius: 6px; }
+:root .dialog:has(.confirm-content) .dialog-header h2 { font-size: 18px; font-weight: 600; line-height: 1.5; }
+:root .dialog:has(.confirm-content) .dialog-actions .button { font-size: 14px; min-height: 40px; padding: 0 16px; }
 
 .inline-code { padding: 2px 5px; color: var(--text); background: var(--surface-muted); border: 1px solid var(--border); font-family: "SFMono-Regular", Consolas, monospace; font-size: 10px; white-space: nowrap; }
 .warp-layout { min-height: 310px; padding: 26px; display: grid; grid-template-columns: minmax(240px, .8fr) minmax(350px, 1.2fr); grid-template-rows: 1fr auto; gap: 22px 34px; }

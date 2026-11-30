@@ -57,6 +57,7 @@ import {
   PageHeader,
   Spinner,
   Surface,
+  Toggle,
 } from "./ui";
 import "./packages.css";
 
@@ -112,6 +113,7 @@ interface PackageFormState {
   subscribeSpeedLimits: Record<string, string>;
   subscribeDeviceLimits: Record<string, string>;
   templateFilename: string;
+  blockCNIP: boolean;
   nodeMultipliers: Record<string, string>;
   nodeTrafficLimits: Record<string, string>;
   nodeSpeedLimits: Record<string, string>;
@@ -159,6 +161,7 @@ function initialPackageForm(item: PackageItem | undefined, tunnels: TunnelTempla
     subscribeSpeedLimits: Object.fromEntries(Object.entries(item?.subscribe_speed_limits ?? {}).map(([key, value]) => [key, String(value)])),
     subscribeDeviceLimits: Object.fromEntries(Object.entries(item?.subscribe_device_limits ?? {}).map(([key, value]) => [key, String(value)])),
     templateFilename: item?.template_filename ?? "",
+    blockCNIP: Boolean(item?.block_cn_ip),
     nodeMultipliers: Object.fromEntries(Object.entries(item?.node_multipliers ?? {}).map(([key, value]) => [key, String(value)])),
     nodeTrafficLimits: Object.fromEntries(Object.entries(item?.node_traffic_limits ?? {}).map(([key, value]) => [key, String(value)])),
     nodeSpeedLimits: Object.fromEntries(Object.entries(item?.node_speed_limits ?? {}).map(([key, value]) => [key, String(value)])),
@@ -209,6 +212,7 @@ function packagePayload(form: PackageFormState, original?: PackageItem): Record<
     auto_speed_rules: [],
     traffic_mode: form.trafficMode,
     template_filename: form.templateFilename,
+    block_cn_ip: form.blockCNIP,
     server_grants: form.serverGrants,
     forwarding_grants: form.forwardingGrants.map((grant) => ({
       ...grant,
@@ -802,6 +806,17 @@ function PackageEditorDialog({ item, nodes, servers, tunnels, onClose, onComplet
             {templates.map((template) => <option key={template} value={template}>{template}</option>)}
           </select>
         </Field>
+
+        <div className="package-cn-block-toggle">
+          <Toggle
+            checked={form.blockCNIP}
+            onChange={(blockCNIP) => setForm({ ...form, blockCNIP })}
+            label="屏蔽 CN IP（仅对当前套餐用户生效）"
+          />
+          <small>
+            开启后，该套餐关联节点的套餐用户流量与用户通过该套餐服务器名额自建的节点均自动屏蔽中国大陆 IP（geoip:cn → blocked），不影响同节点其他套餐或独立授权用户；保存后自动同步生效。
+          </small>
+        </div>
 
         <details className="package-module-accordion">
           <summary className="package-module-summary">

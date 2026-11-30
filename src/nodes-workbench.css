@@ -2643,3 +2643,126 @@
   font-weight: normal;
 }
 
+
+.nw-outbound-policy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+.nw-outbound-policy-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.nw-outbound-policy-head strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.nw-outbound-policy-head small {
+  font-size: 11px;
+  color: var(--text-soft);
+}
+
+.nw-outbound-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+.nw-outbound-presets button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.nw-outbound-presets button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--surface-hover);
+}
+
+.nw-outbound-presets button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-readable);
+}
+
+.nw-outbound-presets button span {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nw-outbound-presets button small {
+  font-size: 10px;
+  color: var(--text-soft);
+}
+
+.nw-outbound-custom {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.nw-outbound-custom summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-soft);
+  user-select: none;
+}
+
+.nw-outbound-custom-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.nw-outbound-rule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nw-outbound-rule-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.nw-outbound-rule-builder {
+  display: grid;
+  grid-template-columns: 140px 150px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+@media (max-width: 780px) {
+  .nw-outbound-rule-builder {
+    grid-template-columns: 1fr;
+  }
+}

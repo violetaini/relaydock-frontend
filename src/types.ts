@@ -149,6 +149,7 @@ export interface PackageItem {
   node_device_limits?: Record<string, number>;
   auto_speed_rules?: AutoSpeedLimitRule[];
   template_filename?: string;
+  block_cn_ip?: boolean;
   created_at?: string;
   updated_at?: string;
 }

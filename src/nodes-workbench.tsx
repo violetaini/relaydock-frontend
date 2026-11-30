@@ -112,6 +112,7 @@ import {
   type ManagedProtocolFamily,
 } from "./managed-node-presets";
 import type { ManagedGrantProtocol, ManagedGrantProtocolProfile } from "./managed-grant-protocols";
+import { OutboundPolicyEditor, hasOutboundPolicy, type OutboundPolicy } from "./node-outbound-policy";
 import { generateWireGuardKeyPair } from "./xray-inbound-presets";
 import {
   certificateMatchRankForHost,
@@ -175,6 +176,7 @@ export interface WorkbenchNode {
   created_by?: string;
   relay_orig_server?: string;
   relay_orig_port?: number;
+  outbound_policy?: OutboundPolicy;
   traffic_used?: number;
   traffic_uplink?: number;
   traffic_downlink?: number;
@@ -826,6 +828,7 @@ function nodePayload(node: WorkbenchNode, patch: Partial<WorkbenchNode> = {}) {
     tags: nodeTags(next),
     inbound_tag: next.inbound_tag || "",
     chain_proxy_node_id: next.chain_proxy_node_id ?? null,
+    outbound_policy: next.outbound_policy,
   };
 }
 
@@ -2722,6 +2725,7 @@ export function NodeEditor({ node, forwardTarget, availableNodes = [], available
   });
   const [tags, setTags] = useState(() => nodeTags(node ?? {} as WorkbenchNode));
   const [tagInput, setTagInput] = useState("");
+  const [outboundPolicy, setOutboundPolicy] = useState<OutboundPolicy>(() => node?.outbound_policy ?? {});
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const tunnelNode = isTunnelNode(node);
@@ -2804,6 +2808,7 @@ export function NodeEditor({ node, forwardTarget, availableNodes = [], available
         tags,
         inbound_tag: node?.inbound_tag || "",
         chain_proxy_node_id: node?.chain_proxy_node_id ?? null,
+        ...(node?.original_server && node?.inbound_tag && !tunnelNode ? { outbound_policy: outboundPolicy } : {}),
       };
       if (node) await api.put(`/api/admin/nodes/${node.id}`, payload);
       else await api.post("/api/admin/nodes", payload);
@@ -2848,6 +2853,9 @@ export function NodeEditor({ node, forwardTarget, availableNodes = [], available
       {availableTags.length ? <div className="nw-tag-choices" aria-label="已有标签">{availableTags.map((item) => <button type="button" key={item} className={tags.includes(item) ? "is-active" : ""} aria-pressed={tags.includes(item)} onClick={() => setTags((current) => current.includes(item) ? current.filter((tag) => tag !== item) : [...current, item])}>{item}</button>)}</div> : null}
       {!tunnelNode ? <Field label="原始 URI（可选）"><input value={form.rawURL} onChange={(event) => setForm({ ...form, rawURL: event.target.value })} placeholder="vless://..." /></Field> : null}
       {node?.original_server ? <div className="nw-inline-note"><Server size={16} /><span>受管服务器：<strong>{node.original_server}</strong>{node.inbound_tag ? ` · 入站 ${node.inbound_tag}` : ""}</span></div> : null}
+      {node?.original_server && node?.inbound_tag && !tunnelNode ? (
+        <OutboundPolicyEditor value={outboundPolicy} onChange={setOutboundPolicy} disabled={working} />
+      ) : null}
       {tunnelNode ? <details className="nw-forward-config"><summary>客户端订阅配置（继承目标节点）</summary><p>客户端协议：{form.protocol.toUpperCase()}。这是供客户端连接转发入口的配置，任意门入口本身不会变成该协议。</p><pre>{form.config}</pre></details> : <><div className="nw-tabs" role="tablist" aria-label="节点配置格式">
         <button type="button" role="tab" aria-selected={configFormat === "yaml"} className={configFormat === "yaml" ? "is-active" : ""} onClick={() => switchConfigFormat("yaml")}>标准 Clash YAML</button>
         <button type="button" role="tab" aria-selected={configFormat === "json"} className={configFormat === "json" ? "is-active" : ""} onClick={() => switchConfigFormat("json")}>JSON</button>
@@ -3018,6 +3026,7 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
   const [inventoryServerID, setInventoryServerID] = useState("");
   const [realityDomains, setRealityDomains] = useState<RealityDomainProbe[]>([]);
   const [wireGuardCreated, setWireGuardCreated] = useState<WireGuardCreatedState | null>(null);
+  const [outboundPolicy, setOutboundPolicy] = useState<OutboundPolicy>({});
   const [error, setError] = useState("");
   const selectedServer = servers.find((server) => String(server.id) === serverID);
   const selectedGrant = userCreationGrant(selectedServer);
@@ -3449,6 +3458,9 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
       const payload = buildManagedInboundRequest(
         isAdmin ? submitDraft : { ...submitDraft, wssSiteType: undefined, wssSiteValue: undefined },
       );
+      if (isAdmin && !isTunnel && !isWireGuard && hasOutboundPolicy(outboundPolicy)) {
+        (payload as unknown as Record<string, unknown>).outbound_policy = outboundPolicy;
+      }
       const willPublish = draft.publish && canPublish;
       const createEndpoint = isAdmin ? "/api/admin/managed-nodes/create" : "/api/user/managed-node-creation";
       const response = await api.post<ManagedCreateResponse>(`${createEndpoint}?server_id=${selectedServer.id}`, payload);
@@ -3722,6 +3734,9 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
           </>
         ) : null}
         {selectedProtocol?.requiresCertificate && draft.protocol !== "chitanda" && !isWSS ? <>{isManagedUUIDProtocol(draft.protocol) ? <Field label="托管证书" hint={tlsMatchHint}><select aria-label="托管证书" value={draft.certificateId} onChange={(event) => chooseTLSCertificate(event.target.value)}><option value="">请选择证书</option>{validCertificates.map((item) => <option value={item.id} key={item.id}>{item.domain}</option>)}</select></Field> : <div className="form-grid">{isAdmin ? <Field label="认证密码"><input value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} /></Field> : null}<Field label="托管证书" hint={tlsMatchHint}><select aria-label="托管证书" value={draft.certificateId} onChange={(event) => chooseTLSCertificate(event.target.value)}><option value="">请选择证书</option>{validCertificates.map((item) => <option value={item.id} key={item.id}>{item.domain}</option>)}</select></Field></div>}<Field label="TLS SNI"><input value={draft.domain} onChange={(event) => updateTLSDomain(event.target.value)} placeholder="edge.example.com" /></Field><Toggle checked={draft.skipCertVerify} onChange={(skipCertVerify) => setDraft({ ...draft, skipCertVerify })} label="客户端跳过证书校验" /></> : null}
+        {isAdmin && !isTunnel && !isWireGuard ? (
+          <OutboundPolicyEditor value={outboundPolicy} onChange={setOutboundPolicy} disabled={working} />
+        ) : null}
         {isAdmin && !isTunnel ? <div className="managed-publish-panel"><Toggle checked={draft.publish && canPublish} disabled={!canPublish} onChange={(publish) => setDraft({ ...draft, publish })} label="创建后发布到用户自助目录" />{draft.publish && canPublish ? <Field label="目录排序" hint="数值越小越靠前"><input type="number" min="0" value={draft.sortOrder} onChange={(event) => setDraft({ ...draft, sortOrder: event.target.value })} /></Field> : <small>{canPublish ? "稍后也可以在节点编辑中发布。" : publishDisabledReason}</small>}</div> : null}
       </section> : <section className="managed-wizard-step">
         <div className="managed-step-heading"><span><ShieldCheck size={19} /></span><div><h3>确认创建</h3><p>创建会写入远程 Xray，并在控制端生成对应节点。</p></div></div>

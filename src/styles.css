@@ -1,26 +1,26 @@
 :root {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-  color: #211916;
-  background: #fffdfb;
+  color: #1e293b;
+  background: #eef2f6;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --bg: #fffdfb;
+  --bg: #eef2f6;
   --surface: #ffffff;
   --surface-raised: #ffffff;
-  --surface-muted: #fbf3ef;
-  --surface-hover: #fff7f3;
-  --text: #211916;
-  --text-soft: #765e54;
-  --text-faint: #9a8780;
-  --border: #e2d7d2;
-  --border-strong: #cfbdb6;
+  --surface-muted: #e8eef5;
+  --surface-hover: #f3f7fb;
+  --text: #1e293b;
+  --text-soft: #475569;
+  --text-faint: #64748b;
+  --border: #d4dde6;
+  --border-strong: #b8c7d6;
   --accent: #dc7653;
   --accent-strong: #c65d3c;
   --accent-soft: #fcebe4;
   --accent-contrast: #140f0d;
   --accent-strong-contrast: #0a0807;
   --accent-readable: #9b3f27;
-  --text-inverse: #fffdfb;
+  --text-inverse: #ffffff;
   --green: #17754b;
   --green-soft: #e4f3ea;
   --amber: #9a6511;
@@ -29,11 +29,30 @@
   --red-soft: #fae8e9;
   --blue: #346f97;
   --blue-soft: #e8f0f6;
-  --shadow: 4px 4px 0 #cbc6c3;
+  --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.04);
   --sidebar: #ffffff;
-  --sidebar-soft: #fff3ed;
-  --sidebar-text: #211916;
-  --sidebar-muted: #80685e;
+  --sidebar-soft: #e8eef5;
+  --sidebar-text: #1e293b;
+  --sidebar-muted: #64748b;
+}
+
+:root[data-theme="light"] {
+  color: #1e293b;
+  background: #eef2f6;
+  --bg: #eef2f6;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #e8eef5;
+  --surface-hover: #f3f7fb;
+  --text: #1e293b;
+  --text-soft: #475569;
+  --text-faint: #64748b;
+  --border: #d4dde6;
+  --border-strong: #b8c7d6;
+  --sidebar: #ffffff;
+  --sidebar-soft: #e8eef5;
+  --sidebar-text: #1e293b;
+  --sidebar-muted: #64748b;
 }
 
 :root[data-theme="dark"] {
@@ -843,20 +862,20 @@ tbody tr:hover { background: var(--surface-hover); }
 
 /* MMX-060: independently align Arcway with the upstream v0.3.4 runtime UI. */
 :root {
-  --bg: #fdfdfc;
-  --surface: #fdfdfc;
+  --bg: #eef2f6;
+  --surface: #ffffff;
   --surface-raised: #ffffff;
-  --surface-muted: #fff7f3;
-  --surface-hover: #fff4ee;
-  --text: #271610;
-  --text-soft: #765b50;
-  --text-faint: #9b8277;
-  --border: rgb(137 110 96 / 38%);
-  --border-strong: rgb(137 110 96 / 64%);
+  --surface-muted: #e8eef5;
+  --surface-hover: #f3f7fb;
+  --text: #1e293b;
+  --text-soft: #475569;
+  --text-faint: #64748b;
+  --border: #d4dde6;
+  --border-strong: #b8c7d6;
   --accent: #d97757;
   --accent-strong: #bd5d3f;
   --accent-soft: #fce9e1;
-  --shadow: 4px 4px 0 rgb(0 0 0 / 22%);
+  --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.04);
 }
 
 :root[data-theme="dark"] {
@@ -1159,18 +1178,18 @@ td { min-height: 62px; }
 
 /* Flat is Arcway's formal modern theme. Pixel and anime keep the upstream-inspired rules above. */
 :root[data-style-theme="flat"] {
-  color: #18211d;
-  background: #f4f7f6;
-  --bg: #f4f7f6;
+  color: #1e293b;
+  background: #eef2f6;
+  --bg: #eef2f6;
   --surface: #ffffff;
   --surface-raised: #ffffff;
-  --surface-muted: #eef3f1;
-  --surface-hover: #e8f1ee;
-  --text: #18211d;
-  --text-soft: #5f6c67;
-  --text-faint: #66716c;
-  --border: #d6dfdb;
-  --border-strong: #b8c5c0;
+  --surface-muted: #e8eef5;
+  --surface-hover: #f3f7fb;
+  --text: #1e293b;
+  --text-soft: #475569;
+  --text-faint: #64748b;
+  --border: #d4dde6;
+  --border-strong: #b8c7d6;
   --accent: #b84c32;
   --accent-strong: #963923;
   --accent-soft: #fff0eb;
@@ -1186,11 +1205,11 @@ td { min-height: 62px; }
   --blue: #236e96;
   --blue-soft: #e9f2f8;
   --sidebar: #ffffff;
-  --sidebar-soft: #eef3f1;
-  --sidebar-text: #18211d;
-  --sidebar-muted: #66716c;
-  --shadow: 0 1px 2px rgb(18 35 29 / 7%), 0 8px 24px rgb(18 35 29 / 6%);
-  --shadow-low: 0 1px 2px rgb(18 35 29 / 8%);
+  --sidebar-soft: #e8eef5;
+  --sidebar-text: #1e293b;
+  --sidebar-muted: #64748b;
+  --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.04);
+  --shadow-low: 0 1px 2px rgba(15, 23, 42, 0.05);
   --app-header-height: 64px;
 }
 

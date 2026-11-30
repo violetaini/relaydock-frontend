@@ -1,17 +1,17 @@
 /* Arcway formal theme: structured, dense operations UI. */
 :root[data-style-theme="flat"] {
-  color: #18201c;
-  background: #edf2f0;
-  --bg: #edf2f0;
+  color: #1e293b;
+  background: #eef2f6;
+  --bg: #eef2f6;
   --surface: #ffffff;
   --surface-raised: #ffffff;
-  --surface-muted: #f2f5f4;
-  --surface-hover: #eaf1ee;
-  --text: #18201c;
-  --text-soft: #596761;
-  --text-faint: #7b8882;
-  --border: #d6dfdb;
-  --border-strong: #b9c6c0;
+  --surface-muted: #e8eef5;
+  --surface-hover: #f3f7fb;
+  --text: #1e293b;
+  --text-soft: #475569;
+  --text-faint: #64748b;
+  --border: #d4dde6;
+  --border-strong: #b8c7d6;
   --accent: #c75135;
   --accent-strong: #a43e27;
   --accent-soft: #fff0eb;
@@ -26,14 +26,14 @@
   --red-soft: #fbeaec;
   --blue: #2d6f98;
   --blue-soft: #e9f3f9;
-  --chrome: #202622;
-  --chrome-raised: #2a312d;
-  --chrome-border: #3a433e;
-  --chrome-text: #f5f8f6;
-  --chrome-soft: #b9c4bf;
-  --shadow: 0 1px 2px rgb(24 42 34 / 8%), 0 10px 26px rgb(24 42 34 / 7%);
-  --shadow-low: 0 1px 3px rgb(24 42 34 / 10%), 0 4px 12px rgb(24 42 34 / 5%);
-  --shadow-high: 0 20px 50px rgb(10 24 18 / 22%);
+  --chrome: #ffffff;
+  --chrome-raised: #f8fafc;
+  --chrome-border: #d4dde6;
+  --chrome-text: #1e293b;
+  --chrome-soft: #475569;
+  --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.04);
+  --shadow-low: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-high: 0 12px 36px rgba(15, 23, 42, 0.12);
 }
 
 :root[data-theme="dark"][data-style-theme="flat"] {
@@ -1334,22 +1334,38 @@
 /* Upstream-compatible light canvas. Keep Arcway's extra workflows, but use the
    same warm, framed visual language so pages feel like one product. */
 :root[data-style-theme="flat"] {
-  --bg: #fffdfb;
-  --surface: #fffefd;
-  --surface-raised: #fffefd;
-  --surface-muted: #fbf5f1;
-  --surface-hover: #fff6f1;
-  --text: #2a1b17;
-  --text-soft: #7b5d52;
-  --text-faint: #9b8278;
-  --border: #e2d1c9;
-  --border-strong: #ceb8af;
+  --bg: #eef2f6;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #e8eef5;
+  --surface-hover: #f3f7fb;
+  --text: #1e293b;
+  --text-soft: #475569;
+  --text-faint: #64748b;
+  --border: #d4dde6;
+  --border-strong: #b8c7d6;
   --accent: #de7858;
   --accent-strong: #c96043;
   --accent-soft: #fbe4dc;
-  --shadow-low: 3px 3px 0 rgb(157 148 143 / 48%);
-  --shadow: 4px 4px 0 rgb(157 148 143 / 52%);
-  --shadow-high: 7px 7px 0 rgb(72 58 52 / 26%);
+  --shadow-low: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.04);
+  --shadow-high: 0 12px 36px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme="light"][data-style-theme="flat"] {
+  --bg: #eef2f6;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #e8eef5;
+  --surface-hover: #f3f7fb;
+  --text: #1e293b;
+  --text-soft: #475569;
+  --text-faint: #64748b;
+  --border: #d4dde6;
+  --border-strong: #b8c7d6;
+  --accent: #de7858;
+  --accent-strong: #c96043;
+  --accent-soft: #fbe4dc;
 }
 
 :root[data-style-theme="flat"] body,

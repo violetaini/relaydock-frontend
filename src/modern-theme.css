@@ -1491,6 +1491,13 @@
     box-shadow: 4px 4px 0 rgb(101 79 70 / 34%);
     transition: color .14s ease, background-color .14s ease, border-color .14s ease, box-shadow .14s ease, transform .14s ease;
   }
+  .console-layout.layout-top .sidebar-nav .nav-item {
+    justify-content: center;
+    text-align: center;
+  }
+  .console-layout.layout-top .sidebar-nav .nav-item-spinner {
+    margin-inline-start: 0;
+  }
   :root[data-style-theme="flat"] .console-layout.layout-top .nav-item:hover {
     transform: translate(-2px, -2px);
     box-shadow: 6px 6px 0 rgb(101 79 70 / 38%);

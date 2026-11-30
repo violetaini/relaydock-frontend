@@ -35,7 +35,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-soft);
 }
 
@@ -44,14 +44,14 @@
   align-items: center;
   gap: 4px;
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .package-resources .package-meta-count,
 .package-resources strong {
   color: var(--accent-readable);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .page-packages .package-stack,
@@ -84,7 +84,7 @@
   padding: 24px 16px;
   text-align: center;
   color: var(--text-soft);
-  font-size: 13px;
+  font-size: 14.5px;
 }
 
 .package-entitlement-list > div {
@@ -107,7 +107,7 @@
 }
 .package-bidirectional-badge {
   margin-left: 8px;
-  font-size: 11px;
+  font-size: 12px;
   padding: 1px 7px;
   font-weight: 600;
   vertical-align: middle;
@@ -121,7 +121,7 @@
 .package-protocol-summary > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .package-protocol-summary svg { flex: 0 0 auto; transition: transform 160ms ease; }
 .package-protocol-summary[aria-expanded="true"] svg { transform: rotate(180deg); }
-.package-protocol-disclosure small { color: var(--text-soft); font-size: 11px; }
+.package-protocol-disclosure small { color: var(--text-soft); font-size: 12.5px; }
 .package-protocol-content { padding: 4px 7px 8px; border-top: 1px solid var(--border); }
 .package-protocol-all, .package-protocol-group-head, .package-protocol-options label { display: flex; align-items: center; gap: 7px; }
 .package-protocol-all, .package-protocol-group-head { padding: 6px 7px; }
@@ -178,7 +178,7 @@
 }
 
 .package-module-summary h2 {
-  font-size: 15px;
+  font-size: 16.5px;
   font-weight: 600;
   margin: 0;
   display: inline-flex;
@@ -187,7 +187,7 @@
 }
 
 .package-module-summary small {
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--text-soft);
 }
 
@@ -232,7 +232,7 @@
 }
 
 .package-cn-block-toggle small {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-soft);
   line-height: 1.45;
 }
@@ -258,12 +258,12 @@
 }
 
 .package-outbound-box-head strong {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
 }
 
 .package-outbound-box-head small {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-soft);
 }
 
@@ -295,7 +295,7 @@
 }
 
 .package-outbound-rule-card-head strong {
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--accent-readable);
 }
@@ -319,7 +319,7 @@
 }
 
 .package-outbound-scope-head strong {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
@@ -336,7 +336,7 @@
   border-radius: 6px;
   background: var(--surface-muted);
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
@@ -368,7 +368,7 @@
 }
 
 .package-outbound-scope-group small {
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--text-soft);
 }
 

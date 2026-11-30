@@ -32,8 +32,8 @@
   flex: 1;
 }
 
-.account-panel-title h2 { font-size: 14px; }
-.account-panel-title p { margin-top: 3px; color: var(--text-soft); font-size: 12px; }
+.account-panel-title h2 { font-size: 16.5px; }
+.account-panel-title p { margin-top: 3px; color: var(--text-soft); font-size: 13.5px; }
 .account-panel-trailing { flex: none; }
 
 .account-loading {
@@ -171,14 +171,14 @@
 
 .account-identity-name strong {
   overflow: hidden;
-  font-size: 14px;
+  font-size: 15.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .account-identity-name small {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--text-soft);
 }
 
@@ -287,8 +287,8 @@
 }
 
 .account-effective-code > span { min-width: 0; flex: 1; display: flex; flex-direction: column; }
-.account-effective-code small { font-size: 12px; }
-.account-effective-code code { margin-top: 5px; overflow-wrap: anywhere; font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; }
+.account-effective-code small { font-size: 13px; }
+.account-effective-code code { margin-top: 5px; overflow-wrap: anywhere; font-family: "SFMono-Regular", Consolas, monospace; font-size: 13.5px; }
 .account-effective-code .icon-button { border-color: var(--border); background: var(--surface); }
 
 .account-token-create {
@@ -323,10 +323,10 @@
 
 .account-token-main,
 .account-token-used { min-width: 0; display: flex; flex-direction: column; }
-.account-token-main strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.account-token-main small { margin-top: 4px; display: flex; align-items: center; gap: 4px; font-size: 9px; }
-.account-token-used small { font-size: 9px; }
-.account-token-used strong { margin-top: 4px; font-size: 12px; font-weight: 650; }
+.account-token-main strong { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.account-token-main small { margin-top: 4px; display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.account-token-used small { font-size: 12px; }
+.account-token-used strong { margin-top: 4px; font-size: 14px; font-weight: 650; }
 
 .account-one-time-warning {
   padding: 13px 14px;
@@ -338,8 +338,8 @@
 }
 .account-one-time-warning svg { flex: 0 0 auto; color: var(--amber); }
 .account-one-time-warning span { min-width: 0; }
-.account-one-time-warning strong { font-size: 12px; }
-.account-one-time-warning p { margin-top: 4px; color: var(--text-soft); font-size: 11px; line-height: 1.55; }
+.account-one-time-warning strong { font-size: 14px; }
+.account-one-time-warning p { margin-top: 4px; color: var(--text-soft); font-size: 13px; line-height: 1.55; }
 
 .account-secret-box {
   min-height: 76px;
@@ -350,7 +350,7 @@
   border: 2px solid var(--border-strong);
   background: var(--surface-muted);
 }
-.account-secret-box code { min-width: 0; flex: 1; overflow-wrap: anywhere; user-select: all; font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; line-height: 1.65; }
+.account-secret-box code { min-width: 0; flex: 1; overflow-wrap: anywhere; user-select: all; font-family: "SFMono-Regular", Consolas, monospace; font-size: 13.5px; line-height: 1.65; }
 .account-secret-box .icon-button { border-color: var(--border); background: var(--surface); }
 .account-secret-ack { min-height: 42px; padding: 10px 12px; border: 2px solid var(--border); color: var(--text); background: var(--surface); }
 

@@ -28,7 +28,7 @@
 .ops-invite-heading small {
   display: block;
   margin-top: 5px;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .ops-danger-card {
@@ -74,14 +74,14 @@
 .ops-file-check strong {
   overflow: hidden;
   color: var(--text);
-  font-size: 12px;
+  font-size: 13.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ops-file-check small {
   margin-top: 3px;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .ops-debug-surface {
@@ -129,12 +129,12 @@
 
 .ops-bot-context strong {
   color: var(--text);
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .ops-bot-context small {
   color: var(--text-soft);
-  font-size: 10px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
@@ -159,12 +159,12 @@
 
 .ops-debug-meta small {
   margin-bottom: 7px;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .ops-debug-meta strong {
   overflow: hidden;
-  font-size: 12px;
+  font-size: 13.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -190,12 +190,12 @@
 
 .ops-download-ready strong {
   color: var(--text);
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .ops-download-ready small {
   margin-top: 3px;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .ops-log-toolbar,
@@ -241,7 +241,7 @@
   background: var(--surface-muted);
   border: 1px solid var(--border-strong);
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -370,7 +370,7 @@
     min-height: 300px;
     margin-inline: 12px;
     padding: 12px;
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .invite-table,
@@ -419,7 +419,7 @@
     display: block;
     margin-bottom: 5px;
     color: var(--text-faint);
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
   }
 

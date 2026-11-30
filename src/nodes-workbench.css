@@ -56,7 +56,7 @@
   gap: 8px;
   color: var(--text-soft);
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 700;
 }
 
@@ -86,7 +86,7 @@
 .nw-duplicate-groups legend {
   padding: 0 6px;
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 700;
 }
 
@@ -120,7 +120,7 @@
 
 .nw-duplicate-groups label small {
   color: var(--text-soft);
-  font-size: 11px;
+  font-size: 12.5px;
 }
 
 .nw-tool-menu,
@@ -166,7 +166,7 @@
   color: var(--text);
   padding: 7px 9px;
   text-align: left;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 650;
   cursor: pointer;
 }
@@ -189,7 +189,7 @@
   gap: 7px;
   border-top: 1px solid var(--border);
   color: var(--text-soft);
-  font-size: 10px;
+  font-size: 12.5px;
   line-height: 1.35;
 }
 
@@ -212,7 +212,7 @@
   gap: 6px;
   color: var(--text-soft);
   padding: 5px 11px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
   border-radius: var(--radius-sm, 4px);
   cursor: pointer;
@@ -305,7 +305,7 @@
   align-items: center;
   gap: 8px;
   color: var(--text-soft);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .nw-order-toolbar > span svg {
@@ -331,7 +331,7 @@
 .nw-batchbar strong {
   margin-right: 8px;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .nw-batchbar .icon-button:last-child {
@@ -432,7 +432,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .nw-node-primary small,
@@ -444,7 +444,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   margin-top: 3px;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .nw-node-tags {
@@ -462,7 +462,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: SFMono-Regular, Consolas, monospace;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .nw-result-button,
@@ -485,7 +485,7 @@
   justify-content: center;
   gap: 5px;
   padding: 4px 8px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -514,7 +514,7 @@
   white-space: nowrap;
   margin-top: 4px;
   font-family: SFMono-Regular, Consolas, monospace;
-  font-size: 9px;
+  font-size: 11.5px;
 }
 
 .nw-traffic-cell {
@@ -525,7 +525,7 @@
 }
 
 .nw-traffic-cell strong {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text);
   line-height: 1.2;
@@ -533,7 +533,7 @@
 
 .nw-traffic-cell small,
 .nw-traffic-cell .cell-note {
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--text-soft);
   line-height: 1.2;
 }
@@ -542,7 +542,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -657,7 +657,7 @@
   resize: vertical;
   tab-size: 2;
   font-family: SFMono-Regular, Consolas, monospace;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.55;
 }
 
@@ -675,7 +675,7 @@
   gap: 9px;
   color: var(--text-soft);
   padding: 9px 12px;
-  font-size: 11px;
+  font-size: 13.5px;
   line-height: 1.5;
 }
 
@@ -712,7 +712,7 @@
   align-items: center;
   gap: 8px;
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .managed-stepper li:not(:last-child)::after {
@@ -795,13 +795,13 @@
 }
 
 .managed-step-heading h3 {
-  font-size: 15px;
+  font-size: 17px;
 }
 
 .managed-step-heading p {
   margin-top: 3px;
   color: var(--text-soft);
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -857,7 +857,7 @@
   color: var(--text-soft);
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .managed-server-icon {
@@ -894,7 +894,7 @@
 
 .managed-protocol-grid > button strong {
   align-self: end;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .managed-protocol-grid > button small {
@@ -930,7 +930,7 @@
 .managed-key-state small {
   margin-top: 2px;
   color: var(--text-soft);
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .managed-key-state {
@@ -962,7 +962,7 @@
 
 .managed-publish-panel > small {
   color: var(--text-soft);
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.5;
   text-align: right;
   max-width: 410px;
@@ -993,7 +993,7 @@
 
 .managed-review dt {
   color: var(--text-faint);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -1002,7 +1002,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -1046,7 +1046,7 @@
 .nw-ip-list legend {
   color: var(--text-soft);
   padding: 0 5px;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 750;
 }
 
@@ -1081,7 +1081,7 @@
 .nw-ip-list code {
   overflow-wrap: anywhere;
   font-family: SFMono-Regular, Consolas, monospace;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .nw-region-grid {
@@ -1116,7 +1116,7 @@
 }
 
 .nw-region-grid button small {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -1138,7 +1138,7 @@
   gap: 7px;
   color: var(--text-soft);
   padding: 6px 12px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 750;
   cursor: pointer;
 }
@@ -1176,7 +1176,7 @@
 .nw-secret-heading small {
   color: var(--text-faint);
   margin-top: 3px;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .nw-preview-list {
@@ -1211,7 +1211,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   margin-top: 3px;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .nw-rename-tools {
@@ -1240,7 +1240,7 @@
   gap: 5px;
   color: var(--accent-readable);
   padding: 3px 6px 3px 8px;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
 }
 
@@ -1261,7 +1261,7 @@
   background: transparent;
   flex: 1;
   color: var(--text);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .nw-tag-choices {
@@ -1280,7 +1280,7 @@
   color: var(--text-soft);
   margin-top: 3px;
   padding-top: 12px;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .nw-dialog-status > span,
@@ -1307,7 +1307,7 @@
   gap: 7px;
   background: transparent;
   color: var(--text-soft);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 750;
 }
 
@@ -1427,7 +1427,7 @@
   color: var(--text-faint);
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 9px;
+  font-size: 11.5px;
 }
 
 .nw-line-metrics strong {
@@ -1436,7 +1436,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .nw-line-implementation,
@@ -1510,7 +1510,7 @@
   color: var(--text-faint);
   margin-left: auto;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .nw-list-toolbar > .field,
@@ -1582,7 +1582,7 @@
 }
 
 .nw-tester-credential-panel .field-label {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .nw-tester-credential-panel .nw-secret-heading strong {
@@ -1590,7 +1590,7 @@
 }
 
 .nw-tester-credential-panel .nw-secret-heading small {
-  font-size: 12px;
+  font-size: 13.5px;
   line-height: 1.4;
 }
 
@@ -1603,7 +1603,7 @@
   min-width: 0;
   border-right: 0;
   font-family: SFMono-Regular, Consolas, monospace;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .nw-copy-field .icon-button {
@@ -1726,7 +1726,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   margin-top: 3px;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .nw-uri-filters > .search-box {
@@ -1742,7 +1742,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: SFMono-Regular, Consolas, monospace;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .nw-editor-panel {
@@ -1798,13 +1798,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 14.5px;
 }
 
 .nw-subscription-list article header small {
   color: var(--text-faint);
   margin-top: 4px;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .nw-sub-url {
@@ -1829,7 +1829,7 @@
 
 .nw-sub-facts small {
   color: var(--text-faint);
-  font-size: 8px;
+  font-size: 11px;
 }
 
 .nw-sub-facts strong {
@@ -1837,7 +1837,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   margin-top: 3px;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .nw-progress {
@@ -1898,7 +1898,7 @@
 .nw-temp-summary small {
   align-self: start;
   color: var(--text-faint);
-  font-size: 8px;
+  font-size: 11.5px;
 }
 
 .nw-temp-node-list {
@@ -1916,7 +1916,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 9px;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 650;
 }
 
@@ -2193,7 +2193,7 @@
 .nw-user-views { width: fit-content; margin: -12px 0 20px; }
 .nw-user-views button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
 .nw-managed-offer { padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: center; gap: 9px 16px; border: 1px solid var(--border); background: var(--surface-muted); }
-.nw-managed-offer > small { grid-column: 1 / -1; font-size: 10px; }
+.nw-managed-offer > small { grid-column: 1 / -1; font-size: 12.5px; }
 
 @media (max-width: 560px) {
   .nw-user-views { width: 100%; }
@@ -2221,7 +2221,7 @@
   border: none;
   background: transparent;
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -2251,7 +2251,7 @@
 
 .nw-server-table th {
   padding: 10px 14px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-soft);
   font-weight: 600;
   border-bottom: 1px solid var(--border);
@@ -2261,7 +2261,7 @@
 .nw-server-table td {
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
-  font-size: 13px;
+  font-size: 14px;
   vertical-align: middle;
 }
 
@@ -2378,13 +2378,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 15px;
+  font-size: 16.5px;
   color: var(--text);
 }
 
 .nw-server-drilldown-title small {
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .nw-server-drilldown-actions {
@@ -2452,7 +2452,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--text);
   line-height: 1.3;
@@ -2493,7 +2493,7 @@
 .nw-server-table .service-name-button small {
   display: block;
   color: var(--text-soft);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 400;
   line-height: 1.3;
   overflow: hidden;
@@ -2519,7 +2519,7 @@
   white-space: nowrap;
   color: var(--text-faint);
   margin-top: 3px;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .nw-marquee-track {
@@ -2553,7 +2553,7 @@
 .nw-forward-config{border:1px solid var(--border);border-radius:10px;padding:14px}
 .nw-forward-config summary{cursor:pointer;color:var(--text);font-weight:500}
 .nw-forward-config p{color:var(--muted);line-height:1.6}
-.nw-forward-config pre{max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font-mono,monospace);font-size:12px}
+.nw-forward-config pre{max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font-mono,monospace);font-size:13.5px}
 
 .nw-ip-slider-container {
   display: flex;
@@ -2603,7 +2603,7 @@
   border-radius: 8px;
   cursor: pointer;
   color: var(--text-soft);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   transition: color 0.15s ease;
   min-height: 48px;
@@ -2623,11 +2623,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 14.5px;
   line-height: 1.2;
 }
 .nw-ip-slider-sub {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: normal;
   opacity: 0.85;
   white-space: nowrap;
@@ -2636,7 +2636,7 @@
   max-width: 100%;
 }
 .nw-ip-slider-badge {
-  font-size: 10px;
+  font-size: 12px;
   padding: 1px 5px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.15);
@@ -2663,12 +2663,12 @@
 }
 
 .nw-outbound-policy-head strong {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
 }
 
 .nw-outbound-policy-head small {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-soft);
 }
 
@@ -2705,12 +2705,12 @@
 }
 
 .nw-outbound-presets button span {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
 .nw-outbound-presets button small {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-soft);
 }
 
@@ -2721,7 +2721,7 @@
 
 .nw-outbound-custom summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--text-soft);
   user-select: none;
 }
@@ -2755,7 +2755,7 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .nw-outbound-rule-builder {

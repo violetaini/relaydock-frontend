@@ -74,7 +74,7 @@
 }
 
 .mmw-brand-tag {
-  font-size: 0.72rem;
+  font-size: 0.84rem;
   font-weight: 600;
   padding: 0.15rem 0.45rem;
   border-radius: 4px;
@@ -95,7 +95,7 @@
   align-items: center;
   gap: 0.4rem;
   padding: 0.45rem 0.85rem;
-  font-size: 0.82rem;
+  font-size: 0.92rem;
   font-weight: 500;
   border-radius: 8px;
   border: 1px solid rgba(56, 189, 248, 0.3);
@@ -131,7 +131,7 @@
   border-radius: 50%;
   background: linear-gradient(135deg, #38bdf8 0%, #818cf8 100%);
   color: #0c1017;
-  font-size: 0.78rem;
+  font-size: 0.88rem;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -156,13 +156,13 @@
 }
 
 .mmw-user-name {
-  font-size: 0.82rem;
+  font-size: 0.92rem;
   font-weight: 600;
   color: var(--text-primary, #f1f5f9);
 }
 
 .mmw-user-role {
-  font-size: 0.68rem;
+  font-size: 0.8rem;
   color: var(--text-secondary, #94a3b8);
 }
 
@@ -248,7 +248,7 @@
 }
 
 .mmw-stat-title {
-  font-size: 0.88rem;
+  font-size: 0.98rem;
   font-weight: 600;
   color: var(--text-secondary, #94a3b8);
 }
@@ -292,7 +292,7 @@
 }
 
 .mmw-stat-desc {
-  font-size: 0.78rem;
+  font-size: 0.88rem;
   color: var(--text-tertiary, #64748b);
 }
 
@@ -361,7 +361,7 @@
 }
 
 .mmw-plan-badge {
-  font-size: 0.75rem;
+  font-size: 0.85rem;
   font-weight: 600;
   padding: 0.2rem 0.55rem;
   border-radius: 6px;
@@ -371,7 +371,7 @@
 }
 
 .mmw-plan-desc {
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   color: var(--text-secondary, #94a3b8);
   margin: 0;
 }
@@ -380,7 +380,7 @@
   display: flex;
   align-items: center;
   gap: 1.25rem;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--text-secondary, #94a3b8);
   margin-top: 0.25rem;
   flex-wrap: wrap;
@@ -396,7 +396,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  font-size: 0.82rem;
+  font-size: 0.92rem;
   padding: 0.45rem 0.85rem;
 }
 
@@ -454,7 +454,7 @@
 }
 
 .mmw-sub-qr-text {
-  font-size: 0.65rem;
+  font-size: 0.78rem;
   font-weight: 600;
 }
 
@@ -473,13 +473,13 @@
 }
 
 .mmw-sub-title {
-  font-size: 0.95rem;
+  font-size: 1.05rem;
   font-weight: 700;
   color: var(--text-primary, #f8fafc);
 }
 
 .mmw-sub-pill {
-  font-size: 0.7rem;
+  font-size: 0.82rem;
   padding: 0.1rem 0.45rem;
   border-radius: 4px;
   background: rgba(56, 189, 248, 0.12);
@@ -511,7 +511,7 @@
 
 .mmw-sub-url-box code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.82rem;
+  font-size: 0.92rem;
   color: var(--text-secondary, #94a3b8);
   white-space: nowrap;
   overflow: hidden;
@@ -523,7 +523,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  font-size: 0.75rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: #38bdf8;
   margin-left: 0.75rem;
@@ -551,7 +551,7 @@
   background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
   color: #ffffff;
   border: none;
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
@@ -608,7 +608,7 @@
 }
 
 .mmw-dropdown-header {
-  font-size: 0.72rem;
+  font-size: 0.82rem;
   font-weight: 600;
   color: var(--text-tertiary, #64748b);
   padding: 0.35rem 0.65rem;
@@ -625,7 +625,7 @@
   background: transparent;
   border: none;
   color: var(--text-primary, #f1f5f9);
-  font-size: 0.82rem;
+  font-size: 0.92rem;
   cursor: pointer;
   text-align: left;
   transition: background 0.15s ease;
@@ -651,7 +651,7 @@
 }
 
 .mmw-client-badge {
-  font-size: 0.68rem;
+  font-size: 0.8rem;
   padding: 0.1rem 0.35rem;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.08);
@@ -671,7 +671,7 @@
   border: 1px solid rgba(239, 68, 68, 0.3);
   background: rgba(239, 68, 68, 0.08);
   color: #ef4444;
-  font-size: 0.82rem;
+  font-size: 0.92rem;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -697,7 +697,7 @@
 }
 
 .mmw-import-label {
-  font-size: 0.82rem;
+  font-size: 0.92rem;
   font-weight: 600;
   color: var(--text-secondary, #94a3b8);
 }
@@ -715,7 +715,7 @@
   gap: 0.45rem;
   padding: 0.45rem 0.85rem;
   border-radius: 8px;
-  font-size: 0.82rem;
+  font-size: 0.92rem;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
@@ -753,7 +753,7 @@
 }
 
 .chip-badge {
-  font-size: 0.65rem;
+  font-size: 0.78rem;
   padding: 0.08rem 0.35rem;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.15);
@@ -781,7 +781,7 @@
   background: transparent;
   border: 1px solid transparent;
   color: var(--text-secondary, #94a3b8);
-  font-size: 0.9rem;
+  font-size: 0.98rem;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -834,7 +834,7 @@
   border: none;
   outline: none;
   color: var(--text-primary, #f1f5f9);
-  font-size: 0.82rem;
+  font-size: 0.92rem;
   width: 100%;
 }
 
@@ -855,7 +855,7 @@
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
   color: var(--text-secondary, #94a3b8);
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -887,7 +887,7 @@
   background: rgba(34, 197, 94, 0.15);
   color: #22c55e;
   border: 1px solid rgba(34, 197, 94, 0.3);
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -1011,7 +1011,7 @@
 }
 
 .mmw-node-name {
-  font-size: 0.92rem;
+  font-size: 1rem;
   font-weight: 600;
   color: var(--text-primary, #f8fafc);
   white-space: nowrap;
@@ -1020,7 +1020,7 @@
 }
 
 .mmw-node-proto {
-  font-size: 0.68rem;
+  font-size: 0.8rem;
   font-weight: 700;
   padding: 0.15rem 0.45rem;
   border-radius: 4px;
@@ -1045,7 +1045,7 @@
 }
 
 .mmw-node-tag-pill {
-  font-size: 0.7rem;
+  font-size: 0.82rem;
   padding: 0.1rem 0.45rem;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.05);
@@ -1057,7 +1057,7 @@
 }
 
 .mmw-latency-pill {
-  font-size: 0.75rem;
+  font-size: 0.86rem;
   font-weight: 600;
   padding: 0.2rem 0.55rem;
   border-radius: 6px;
@@ -1120,7 +1120,7 @@
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.06);
   color: var(--text-secondary, #94a3b8);
-  font-size: 0.78rem;
+  font-size: 0.88rem;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -1148,12 +1148,12 @@
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  font-size: 0.85rem;
+  font-size: 0.95rem;
 }
 
 .mmw-node-table th {
   padding: 0.85rem 1rem;
-  font-size: 0.75rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--text-secondary, #94a3b8);
   text-transform: uppercase;
@@ -1200,7 +1200,7 @@
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.08);
   color: var(--text-secondary, #94a3b8);
-  font-size: 0.78rem;
+  font-size: 0.88rem;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -1252,7 +1252,7 @@
 }
 
 .mmw-guide-rec {
-  font-size: 0.7rem;
+  font-size: 0.82rem;
   font-weight: 600;
   padding: 0.15rem 0.45rem;
   border-radius: 4px;
@@ -1266,7 +1266,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   line-height: 1.55;
   color: var(--text-secondary, #94a3b8);
 }
@@ -1319,7 +1319,7 @@
 
 .mmw-qr-url-box code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.78rem;
+  font-size: 0.88rem;
   color: var(--text-secondary, #94a3b8);
   white-space: nowrap;
   overflow: hidden;
@@ -1328,7 +1328,7 @@
 }
 
 .mmw-qr-tip {
-  font-size: 0.75rem;
+  font-size: 0.86rem;
   color: var(--text-tertiary, #64748b);
   margin: 0;
   text-align: center;

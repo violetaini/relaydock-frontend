@@ -91,19 +91,19 @@
 
 :root[data-style-theme="flat"] .page-header h1 {
   color: var(--text);
-  font-size: 27px;
+  font-size: 29px;
   font-weight: 750;
 }
 
 :root[data-style-theme="flat"] .page-header p {
   max-width: 760px;
   color: var(--text-soft);
-  font-size: 13px;
+  font-size: 14.5px;
 }
 
 :root[data-style-theme="flat"] .eyebrow {
   color: var(--accent);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -133,7 +133,7 @@
 
 :root[data-style-theme="flat"] .surface-heading h2 {
   color: var(--text);
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 720;
 }
 
@@ -145,6 +145,7 @@
   display: block;
   margin-top: 3px;
   color: var(--text-soft);
+  font-size: 14px;
 }
 
 :root[data-style-theme="flat"] .button {
@@ -210,7 +211,7 @@
   color: var(--text-soft);
   background: var(--surface);
   box-shadow: var(--shadow-low);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 680;
   white-space: nowrap;
 }
@@ -362,7 +363,7 @@
 
 :root[data-style-theme="flat"] .chart-total {
   color: var(--text);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
@@ -386,7 +387,7 @@
   border-radius: 4px;
   color: var(--text-soft);
   background: transparent;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 680;
 }
 
@@ -493,11 +494,11 @@
 }
 
 :root[data-style-theme="flat"] .dashboard-health-item small {
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 :root[data-style-theme="flat"] .dashboard-health-item strong {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 760;
 }
 
@@ -546,7 +547,7 @@
   height: 44px;
   color: var(--text-soft);
   background: var(--surface-muted);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 720;
 }
 
@@ -1249,7 +1250,7 @@
   :root[data-style-theme="flat"] .page-content {
     padding: 32px 24px 52px;
   }
-  :root[data-style-theme="flat"] .page-header h1 { font-size: 30px; line-height: 1.2; }
+  :root[data-style-theme="flat"] .page-header h1 { font-size: 32px; line-height: 1.2; }
 
   :root[data-style-theme="flat"] .metric {
     min-height: 130px;
@@ -1260,8 +1261,8 @@
   :root[data-style-theme="flat"] .metric > strong { margin-top: 12px; font-size: 30px; }
   :root[data-style-theme="flat"] .speed-summary { font-size: 18px; }
   :root[data-style-theme="flat"] .metric-grid { gap: 16px; margin-bottom: 30px; }
-  :root[data-style-theme="flat"] .surface-heading h2 { font-size: 16px; }
-  :root[data-style-theme="flat"] .surface-heading small { font-size: 12px; }
+  :root[data-style-theme="flat"] .surface-heading h2 { font-size: 17.5px; }
+  :root[data-style-theme="flat"] .surface-heading small { font-size: 14px; }
   :root[data-style-theme="flat"] .dashboard-chart,
   :root[data-style-theme="flat"] .dashboard-chart.is-empty { min-height: 390px; margin-bottom: 32px; }
   :root[data-style-theme="flat"] .dashboard-chart.is-empty .empty-state { min-height: 320px; }
@@ -1379,7 +1380,7 @@
 @media (min-width: 1041px) {
   :root[data-style-theme="flat"] .page-content { --page-content-base-width: 1360px; }
   :root[data-style-theme="flat"] .page-dashboard { --page-content-base-width: 1152px; }
-  :root[data-style-theme="flat"] .page-header h1 { font-size: 30px; }
+  :root[data-style-theme="flat"] .page-header h1 { font-size: 32px; }
   :root[data-style-theme="flat"] .console-layout.layout-top .sidebar {
     color: var(--text);
     background: var(--surface);

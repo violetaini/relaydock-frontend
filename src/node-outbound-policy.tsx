@@ -10,6 +10,7 @@ export interface OutboundCustomRule {
 
 export interface OutboundPolicy {
   google_ipv4?: boolean;
+  google_warp?: boolean;
   block_cn_ip?: boolean;
   force_ipv4?: boolean;
   openai_ipv4?: boolean;
@@ -23,6 +24,7 @@ export function hasOutboundPolicy(policy?: OutboundPolicy | null): boolean {
   if (!policy) return false;
   return Boolean(
     policy.google_ipv4 ||
+      policy.google_warp ||
       policy.block_cn_ip ||
       policy.force_ipv4 ||
       policy.openai_ipv4 ||
@@ -35,6 +37,7 @@ export function hasOutboundPolicy(policy?: OutboundPolicy | null): boolean {
 
 const PRESET_TOGGLES: Array<{ key: keyof Omit<OutboundPolicy, "custom_rules">; label: string; hint: string }> = [
   { key: "google_ipv4", label: "谷歌走 IPv4", hint: "geosite:google → IPv4" },
+  { key: "google_warp", label: "谷歌套 WARP", hint: "geosite:google → warp" },
   { key: "block_cn_ip", label: "屏蔽 CN IP", hint: "geoip:cn → blocked" },
   { key: "force_ipv4", label: "全局强制 IPv4", hint: "所有流量 → IPv4" },
   { key: "openai_ipv4", label: "OpenAI 走 IPv4", hint: "geosite:openai → IPv4" },
@@ -47,10 +50,14 @@ export function OutboundPolicyEditor({
   value,
   onChange,
   disabled = false,
+  title = "快捷出站要求",
+  description = "仅对当前节点（inboundTag）生效，不影响同服务器其他节点",
 }: {
   value: OutboundPolicy;
   onChange: (next: OutboundPolicy) => void;
   disabled?: boolean;
+  title?: string;
+  description?: string;
 }) {
   const [ruleType, setRuleType] = useState<"domain" | "ip">("domain");
   const [ruleValues, setRuleValues] = useState("");
@@ -93,10 +100,10 @@ export function OutboundPolicyEditor({
   };
 
   return (
-    <div className="nw-outbound-policy" role="group" aria-label="节点出站策略">
+    <div className="nw-outbound-policy" role="group" aria-label={title}>
       <div className="nw-outbound-policy-head">
-        <strong>快捷出站要求</strong>
-        <small>仅对当前节点（inboundTag）生效，不影响同服务器其他节点</small>
+        <strong>{title}</strong>
+        <small>{description}</small>
       </div>
       <div className="nw-outbound-presets">
         {PRESET_TOGGLES.map((item) => {

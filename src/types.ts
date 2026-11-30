@@ -116,6 +116,8 @@ export interface UserItem {
   node_traffic_reset_period?: NodeTrafficResetPeriod;
 }
 
+import type { OutboundPolicy } from "./node-outbound-policy";
+
 export type NodeTrafficResetPeriod = "monthly" | "quarterly" | "yearly";
 
 export interface PackageItem {
@@ -150,6 +152,10 @@ export interface PackageItem {
   auto_speed_rules?: AutoSpeedLimitRule[];
   template_filename?: string;
   block_cn_ip?: boolean;
+  outbound_policy?: OutboundPolicy;
+  outbound_scope_mode?: "all" | "selected";
+  outbound_node_ids?: number[];
+  outbound_server_ids?: number[];
   created_at?: string;
   updated_at?: string;
 }

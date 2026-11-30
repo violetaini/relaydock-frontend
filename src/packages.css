@@ -236,3 +236,83 @@
   color: var(--text-soft);
   line-height: 1.45;
 }
+
+.package-outbound-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.package-outbound-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.package-outbound-scope-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.package-outbound-scope-head strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.package-outbound-scope-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.package-outbound-scope-tabs button,
+.package-outbound-scope-chips button {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.package-outbound-scope-tabs button[aria-pressed="true"],
+.package-outbound-scope-chips button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-readable);
+  font-weight: 600;
+}
+
+.package-outbound-scope-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.package-outbound-scope-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.package-outbound-scope-group small {
+  font-size: 11px;
+  color: var(--text-soft);
+}
+
+.package-outbound-scope-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

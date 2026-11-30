@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { isPackageNodeEligible } from "./managed-node-presets";
+import { OutboundPolicyEditor, hasOutboundPolicy, type OutboundPolicy } from "./node-outbound-policy";
 import type {
   ForwardingBillingMode,
   NodeItem,
@@ -57,7 +58,6 @@ import {
   PageHeader,
   Spinner,
   Surface,
-  Toggle,
 } from "./ui";
 import "./packages.css";
 
@@ -113,7 +113,10 @@ interface PackageFormState {
   subscribeSpeedLimits: Record<string, string>;
   subscribeDeviceLimits: Record<string, string>;
   templateFilename: string;
-  blockCNIP: boolean;
+  outboundPolicy: OutboundPolicy;
+  outboundScopeMode: "all" | "selected";
+  outboundNodeIds: number[];
+  outboundServerIds: number[];
   nodeMultipliers: Record<string, string>;
   nodeTrafficLimits: Record<string, string>;
   nodeSpeedLimits: Record<string, string>;
@@ -161,7 +164,10 @@ function initialPackageForm(item: PackageItem | undefined, tunnels: TunnelTempla
     subscribeSpeedLimits: Object.fromEntries(Object.entries(item?.subscribe_speed_limits ?? {}).map(([key, value]) => [key, String(value)])),
     subscribeDeviceLimits: Object.fromEntries(Object.entries(item?.subscribe_device_limits ?? {}).map(([key, value]) => [key, String(value)])),
     templateFilename: item?.template_filename ?? "",
-    blockCNIP: Boolean(item?.block_cn_ip),
+    outboundPolicy: item?.outbound_policy ?? (item?.block_cn_ip ? { block_cn_ip: true } : {}),
+    outboundScopeMode: item?.outbound_scope_mode === "selected" ? "selected" : "all",
+    outboundNodeIds: [...(item?.outbound_node_ids ?? [])],
+    outboundServerIds: [...(item?.outbound_server_ids ?? [])],
     nodeMultipliers: Object.fromEntries(Object.entries(item?.node_multipliers ?? {}).map(([key, value]) => [key, String(value)])),
     nodeTrafficLimits: Object.fromEntries(Object.entries(item?.node_traffic_limits ?? {}).map(([key, value]) => [key, String(value)])),
     nodeSpeedLimits: Object.fromEntries(Object.entries(item?.node_speed_limits ?? {}).map(([key, value]) => [key, String(value)])),
@@ -212,7 +218,11 @@ function packagePayload(form: PackageFormState, original?: PackageItem): Record<
     auto_speed_rules: [],
     traffic_mode: form.trafficMode,
     template_filename: form.templateFilename,
-    block_cn_ip: form.blockCNIP,
+    block_cn_ip: Boolean(form.outboundPolicy.block_cn_ip),
+    outbound_policy: form.outboundPolicy,
+    outbound_scope_mode: form.outboundScopeMode,
+    outbound_node_ids: form.outboundNodeIds,
+    outbound_server_ids: form.outboundServerIds,
     server_grants: form.serverGrants,
     forwarding_grants: form.forwardingGrants.map((grant) => ({
       ...grant,
@@ -807,15 +817,106 @@ function PackageEditorDialog({ item, nodes, servers, tunnels, onClose, onComplet
           </select>
         </Field>
 
-        <div className="package-cn-block-toggle">
-          <Toggle
-            checked={form.blockCNIP}
-            onChange={(blockCNIP) => setForm({ ...form, blockCNIP })}
-            label="屏蔽 CN IP（仅对当前套餐用户生效）"
+        <div className="package-outbound-box">
+          <OutboundPolicyEditor
+            value={form.outboundPolicy}
+            onChange={(outboundPolicy) => setForm({ ...form, outboundPolicy })}
+            disabled={working}
+            title="套餐全局出站策略"
+            description="仅对当前套餐用户及通过套餐服务器名额自建的节点生效，不影响同节点其他套餐用户；保存后自动同步"
           />
-          <small>
-            开启后，该套餐关联节点的套餐用户流量与用户通过该套餐服务器名额自建的节点均自动屏蔽中国大陆 IP（geoip:cn → blocked），不影响同节点其他套餐或独立授权用户；保存后自动同步生效。
-          </small>
+          {hasOutboundPolicy(form.outboundPolicy) ? (
+            <div className="package-outbound-scope">
+              <div className="package-outbound-scope-head">
+                <strong>生效范围</strong>
+                <div className="package-outbound-scope-tabs" role="group" aria-label="出站策略生效范围">
+                  <button
+                    type="button"
+                    aria-pressed={form.outboundScopeMode !== "selected"}
+                    onClick={() => setForm({ ...form, outboundScopeMode: "all" })}
+                  >
+                    全部关联节点与授权服务器（默认）
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={form.outboundScopeMode === "selected"}
+                    onClick={() => {
+                      const hasExisting = form.outboundNodeIds.length > 0 || form.outboundServerIds.length > 0;
+                      setForm({
+                        ...form,
+                        outboundScopeMode: "selected",
+                        outboundNodeIds: hasExisting ? form.outboundNodeIds : [...form.nodes],
+                        outboundServerIds: hasExisting ? form.outboundServerIds : form.serverGrants.map((grant) => grant.server_id),
+                      });
+                    }}
+                  >
+                    指定生效目标（点击排除/勾选）
+                  </button>
+                </div>
+              </div>
+              {form.outboundScopeMode === "selected" ? (
+                <div className="package-outbound-scope-targets">
+                  {form.nodes.length > 0 ? (
+                    <div className="package-outbound-scope-group">
+                      <small>关联节点（{form.outboundNodeIds.filter((id) => form.nodes.includes(id)).length} / {form.nodes.length} 生效）</small>
+                      <div className="package-outbound-scope-chips">
+                        {form.nodes.map((nodeID) => {
+                          const node = nodes.find((item) => item.id === nodeID);
+                          const active = form.outboundNodeIds.includes(nodeID);
+                          return (
+                            <button
+                              key={nodeID}
+                              type="button"
+                              aria-pressed={active}
+                              className={active ? "is-active" : undefined}
+                              onClick={() => setForm({
+                                ...form,
+                                outboundNodeIds: active
+                                  ? form.outboundNodeIds.filter((id) => id !== nodeID)
+                                  : [...form.outboundNodeIds, nodeID],
+                              })}
+                            >
+                              {node ? node.node_name : `节点 #${nodeID}`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+                  {form.serverGrants.length > 0 ? (
+                    <div className="package-outbound-scope-group">
+                      <small>授权服务器（{form.outboundServerIds.filter((id) => form.serverGrants.some((g) => g.server_id === id)).length} / {form.serverGrants.length} 生效）</small>
+                      <div className="package-outbound-scope-chips">
+                        {form.serverGrants.map((grant) => {
+                          const server = servers.find((item) => item.id === grant.server_id);
+                          const active = form.outboundServerIds.includes(grant.server_id);
+                          return (
+                            <button
+                              key={grant.server_id}
+                              type="button"
+                              aria-pressed={active}
+                              className={active ? "is-active" : undefined}
+                              onClick={() => setForm({
+                                ...form,
+                                outboundServerIds: active
+                                  ? form.outboundServerIds.filter((id) => id !== grant.server_id)
+                                  : [...form.outboundServerIds, grant.server_id],
+                              })}
+                            >
+                              {server ? server.name : `服务器 #${grant.server_id}`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+                  {form.nodes.length === 0 && form.serverGrants.length === 0 ? (
+                    <small className="muted">请先在下方勾选关联节点或授权服务器。</small>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <details className="package-module-accordion">

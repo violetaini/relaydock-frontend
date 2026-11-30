@@ -25,6 +25,7 @@ import type {
   NodeTrafficResetPeriod,
   PackageForwardingGrant,
   PackageItem,
+  PackageOutboundRule,
   PackageServerGrant,
   RemoteServer,
   ServerListResponse,
@@ -113,10 +114,7 @@ interface PackageFormState {
   subscribeSpeedLimits: Record<string, string>;
   subscribeDeviceLimits: Record<string, string>;
   templateFilename: string;
-  outboundPolicy: OutboundPolicy;
-  outboundScopeMode: "all" | "selected";
-  outboundNodeIds: number[];
-  outboundServerIds: number[];
+  outboundPolicies: PackageOutboundRule[];
   nodeMultipliers: Record<string, string>;
   nodeTrafficLimits: Record<string, string>;
   nodeSpeedLimits: Record<string, string>;
@@ -164,10 +162,29 @@ function initialPackageForm(item: PackageItem | undefined, tunnels: TunnelTempla
     subscribeSpeedLimits: Object.fromEntries(Object.entries(item?.subscribe_speed_limits ?? {}).map(([key, value]) => [key, String(value)])),
     subscribeDeviceLimits: Object.fromEntries(Object.entries(item?.subscribe_device_limits ?? {}).map(([key, value]) => [key, String(value)])),
     templateFilename: item?.template_filename ?? "",
-    outboundPolicy: item?.outbound_policy ?? (item?.block_cn_ip ? { block_cn_ip: true } : {}),
-    outboundScopeMode: item?.outbound_scope_mode === "selected" ? "selected" : "all",
-    outboundNodeIds: [...(item?.outbound_node_ids ?? [])],
-    outboundServerIds: [...(item?.outbound_server_ids ?? [])],
+    outboundPolicies: (() => {
+      if (item?.outbound_policies?.length) {
+        return item.outbound_policies.map((rule, index) => ({
+          id: rule.id || `rule-${index + 1}`,
+          name: rule.name,
+          policy: rule.policy ?? {},
+          scope_mode: rule.scope_mode === "selected" ? "selected" : "all",
+          node_ids: [...(rule.node_ids ?? [])],
+          server_ids: [...(rule.server_ids ?? [])],
+        }));
+      }
+      const legacyPolicy = item?.outbound_policy ?? (item?.block_cn_ip ? { block_cn_ip: true } : undefined);
+      if (legacyPolicy && hasOutboundPolicy(legacyPolicy)) {
+        return [{
+          id: "rule-1",
+          policy: legacyPolicy,
+          scope_mode: item?.outbound_scope_mode === "selected" ? "selected" : "all",
+          node_ids: [...(item?.outbound_node_ids ?? [])],
+          server_ids: [...(item?.outbound_server_ids ?? [])],
+        }];
+      }
+      return [{ id: "rule-1", policy: {}, scope_mode: "all", node_ids: [], server_ids: [] }];
+    })(),
     nodeMultipliers: Object.fromEntries(Object.entries(item?.node_multipliers ?? {}).map(([key, value]) => [key, String(value)])),
     nodeTrafficLimits: Object.fromEntries(Object.entries(item?.node_traffic_limits ?? {}).map(([key, value]) => [key, String(value)])),
     nodeSpeedLimits: Object.fromEntries(Object.entries(item?.node_speed_limits ?? {}).map(([key, value]) => [key, String(value)])),
@@ -191,6 +208,7 @@ function packagePayload(form: PackageFormState, original?: PackageItem): Record<
       .filter(([id, value]) => allowed.has(id) && value !== "")
       .map(([id, value]) => [id, Number(value)]),
   );
+  const activePolicies = form.outboundPolicies.filter((rule) => hasOutboundPolicy(rule.policy));
   const payload: Record<string, unknown> = {
     name: form.name.trim(),
     description: form.description.trim(),
@@ -218,11 +236,12 @@ function packagePayload(form: PackageFormState, original?: PackageItem): Record<
     auto_speed_rules: [],
     traffic_mode: form.trafficMode,
     template_filename: form.templateFilename,
-    block_cn_ip: Boolean(form.outboundPolicy.block_cn_ip),
-    outbound_policy: form.outboundPolicy,
-    outbound_scope_mode: form.outboundScopeMode,
-    outbound_node_ids: form.outboundNodeIds,
-    outbound_server_ids: form.outboundServerIds,
+    block_cn_ip: activePolicies.some((rule) => Boolean(rule.policy.block_cn_ip)),
+    outbound_policy: activePolicies[0]?.policy ?? {},
+    outbound_scope_mode: activePolicies[0]?.scope_mode ?? "all",
+    outbound_node_ids: activePolicies[0]?.node_ids ?? [],
+    outbound_server_ids: activePolicies[0]?.server_ids ?? [],
+    outbound_policies: activePolicies,
     server_grants: form.serverGrants,
     forwarding_grants: form.forwardingGrants.map((grant) => ({
       ...grant,
@@ -818,105 +837,162 @@ function PackageEditorDialog({ item, nodes, servers, tunnels, onClose, onComplet
         </Field>
 
         <div className="package-outbound-box">
-          <OutboundPolicyEditor
-            value={form.outboundPolicy}
-            onChange={(outboundPolicy) => setForm({ ...form, outboundPolicy })}
-            disabled={working}
-            title="套餐全局出站策略"
-            description="仅对当前套餐用户及通过套餐服务器名额自建的节点生效，不影响同节点其他套餐用户；保存后自动同步"
-          />
-          {hasOutboundPolicy(form.outboundPolicy) ? (
-            <div className="package-outbound-scope">
-              <div className="package-outbound-scope-head">
-                <strong>生效范围</strong>
-                <div className="package-outbound-scope-tabs" role="group" aria-label="出站策略生效范围">
-                  <button
-                    type="button"
-                    aria-pressed={form.outboundScopeMode !== "selected"}
-                    onClick={() => setForm({ ...form, outboundScopeMode: "all" })}
-                  >
-                    全部关联节点与授权服务器（默认）
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={form.outboundScopeMode === "selected"}
-                    onClick={() => {
-                      const hasExisting = form.outboundNodeIds.length > 0 || form.outboundServerIds.length > 0;
-                      setForm({
-                        ...form,
-                        outboundScopeMode: "selected",
-                        outboundNodeIds: hasExisting ? form.outboundNodeIds : [...form.nodes],
-                        outboundServerIds: hasExisting ? form.outboundServerIds : form.serverGrants.map((grant) => grant.server_id),
-                      });
-                    }}
-                  >
-                    指定生效目标（点击排除/勾选）
-                  </button>
-                </div>
-              </div>
-              {form.outboundScopeMode === "selected" ? (
-                <div className="package-outbound-scope-targets">
-                  {form.nodes.length > 0 ? (
-                    <div className="package-outbound-scope-group">
-                      <small>关联节点（{form.outboundNodeIds.filter((id) => form.nodes.includes(id)).length} / {form.nodes.length} 生效）</small>
-                      <div className="package-outbound-scope-chips">
-                        {form.nodes.map((nodeID) => {
-                          const node = nodes.find((item) => item.id === nodeID);
-                          const active = form.outboundNodeIds.includes(nodeID);
-                          return (
-                            <button
-                              key={nodeID}
-                              type="button"
-                              aria-pressed={active}
-                              className={active ? "is-active" : undefined}
-                              onClick={() => setForm({
-                                ...form,
-                                outboundNodeIds: active
-                                  ? form.outboundNodeIds.filter((id) => id !== nodeID)
-                                  : [...form.outboundNodeIds, nodeID],
-                              })}
-                            >
-                              {node ? node.node_name : `节点 #${nodeID}`}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ) : null}
-                  {form.serverGrants.length > 0 ? (
-                    <div className="package-outbound-scope-group">
-                      <small>授权服务器（{form.outboundServerIds.filter((id) => form.serverGrants.some((g) => g.server_id === id)).length} / {form.serverGrants.length} 生效）</small>
-                      <div className="package-outbound-scope-chips">
-                        {form.serverGrants.map((grant) => {
-                          const server = servers.find((item) => item.id === grant.server_id);
-                          const active = form.outboundServerIds.includes(grant.server_id);
-                          return (
-                            <button
-                              key={grant.server_id}
-                              type="button"
-                              aria-pressed={active}
-                              className={active ? "is-active" : undefined}
-                              onClick={() => setForm({
-                                ...form,
-                                outboundServerIds: active
-                                  ? form.outboundServerIds.filter((id) => id !== grant.server_id)
-                                  : [...form.outboundServerIds, grant.server_id],
-                              })}
-                            >
-                              {server ? server.name : `服务器 #${grant.server_id}`}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ) : null}
-                  {form.nodes.length === 0 && form.serverGrants.length === 0 ? (
-                    <small className="muted">请先在下方勾选关联节点或授权服务器。</small>
-                  ) : null}
-                </div>
-              ) : null}
+          <div className="package-outbound-box-head">
+            <div>
+              <strong>套餐出站策略组（支持多组策略分别指定生效节点与服务器）</strong>
+              <small>每组策略仅对当前套餐用户及对应自建节点生效，互不干扰；保存后自动热同步</small>
             </div>
-          ) : null}
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={working}
+              onClick={() => setForm({
+                ...form,
+                outboundPolicies: [
+                  ...form.outboundPolicies,
+                  {
+                    id: `rule-${Date.now()}`,
+                    policy: {},
+                    scope_mode: "all",
+                    node_ids: [],
+                    server_ids: [],
+                  },
+                ],
+              })}
+            >
+              <Plus size={15} />
+              添加策略组
+            </Button>
+          </div>
+
+          {form.outboundPolicies.map((rule, ruleIdx) => {
+            const updateRule = (patch: Partial<PackageOutboundRule>) => {
+              setForm({
+                ...form,
+                outboundPolicies: form.outboundPolicies.map((itemRule, idx) => (idx === ruleIdx ? { ...itemRule, ...patch } : itemRule)),
+              });
+            };
+            const ruleNodeIDs = rule.node_ids ?? [];
+            const ruleServerIDs = rule.server_ids ?? [];
+            return (
+              <div key={rule.id || ruleIdx} className="package-outbound-rule-card">
+                <div className="package-outbound-rule-card-head">
+                  <strong>策略组 #{ruleIdx + 1}</strong>
+                  {form.outboundPolicies.length > 1 ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={working}
+                      aria-label={`删除策略组 ${ruleIdx + 1}`}
+                      onClick={() => setForm({
+                        ...form,
+                        outboundPolicies: form.outboundPolicies.filter((_, idx) => idx !== ruleIdx),
+                      })}
+                    >
+                      <Trash2 size={14} />
+                      移除策略组
+                    </Button>
+                  ) : null}
+                </div>
+                <OutboundPolicyEditor
+                  value={rule.policy}
+                  onChange={(policy) => updateRule({ policy })}
+                  disabled={working}
+                  title="出站规则"
+                  description="勾选预设或添加自定义规则"
+                />
+                {hasOutboundPolicy(rule.policy) ? (
+                  <div className="package-outbound-scope">
+                    <div className="package-outbound-scope-head">
+                      <strong>生效范围</strong>
+                      <div className="package-outbound-scope-tabs" role="group" aria-label={`策略组 ${ruleIdx + 1} 生效范围`}>
+                        <button
+                          type="button"
+                          aria-pressed={rule.scope_mode !== "selected"}
+                          onClick={() => updateRule({ scope_mode: "all" })}
+                        >
+                          全部关联节点与授权服务器（默认）
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={rule.scope_mode === "selected"}
+                          onClick={() => {
+                            const hasExisting = ruleNodeIDs.length > 0 || ruleServerIDs.length > 0;
+                            updateRule({
+                              scope_mode: "selected",
+                              node_ids: hasExisting ? ruleNodeIDs : [...form.nodes],
+                              server_ids: hasExisting ? ruleServerIDs : form.serverGrants.map((grant) => grant.server_id),
+                            });
+                          }}
+                        >
+                          指定生效目标（点击排除/勾选）
+                        </button>
+                      </div>
+                    </div>
+                    {rule.scope_mode === "selected" ? (
+                      <div className="package-outbound-scope-targets">
+                        {form.nodes.length > 0 ? (
+                          <div className="package-outbound-scope-group">
+                            <small>关联节点（{ruleNodeIDs.filter((id) => form.nodes.includes(id)).length} / {form.nodes.length} 生效）</small>
+                            <div className="package-outbound-scope-chips">
+                              {form.nodes.map((nodeID) => {
+                                const node = nodes.find((item) => item.id === nodeID);
+                                const active = ruleNodeIDs.includes(nodeID);
+                                return (
+                                  <button
+                                    key={nodeID}
+                                    type="button"
+                                    aria-pressed={active}
+                                    className={active ? "is-active" : undefined}
+                                    onClick={() => updateRule({
+                                      node_ids: active
+                                        ? ruleNodeIDs.filter((id) => id !== nodeID)
+                                        : [...ruleNodeIDs, nodeID],
+                                    })}
+                                  >
+                                    {node ? node.node_name : `节点 #${nodeID}`}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ) : null}
+                        {form.serverGrants.length > 0 ? (
+                          <div className="package-outbound-scope-group">
+                            <small>授权服务器（{ruleServerIDs.filter((id) => form.serverGrants.some((g) => g.server_id === id)).length} / {form.serverGrants.length} 生效）</small>
+                            <div className="package-outbound-scope-chips">
+                              {form.serverGrants.map((grant) => {
+                                const server = servers.find((item) => item.id === grant.server_id);
+                                const active = ruleServerIDs.includes(grant.server_id);
+                                return (
+                                  <button
+                                    key={grant.server_id}
+                                    type="button"
+                                    aria-pressed={active}
+                                    className={active ? "is-active" : undefined}
+                                    onClick={() => updateRule({
+                                      server_ids: active
+                                        ? ruleServerIDs.filter((id) => id !== grant.server_id)
+                                        : [...ruleServerIDs, grant.server_id],
+                                    })}
+                                  >
+                                    {server ? server.name : `服务器 #${grant.server_id}`}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ) : null}
+                        {form.nodes.length === 0 && form.serverGrants.length === 0 ? (
+                          <small className="muted">请先在下方勾选关联节点或授权服务器。</small>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
 
         <details className="package-module-accordion">

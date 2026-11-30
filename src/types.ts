@@ -118,6 +118,15 @@ export interface UserItem {
 
 import type { OutboundPolicy } from "./node-outbound-policy";
 
+export interface PackageOutboundRule {
+  id: string;
+  name?: string;
+  policy: OutboundPolicy;
+  scope_mode: "all" | "selected";
+  node_ids?: number[];
+  server_ids?: number[];
+}
+
 export type NodeTrafficResetPeriod = "monthly" | "quarterly" | "yearly";
 
 export interface PackageItem {
@@ -156,6 +165,7 @@ export interface PackageItem {
   outbound_scope_mode?: "all" | "selected";
   outbound_node_ids?: number[];
   outbound_server_ids?: number[];
+  outbound_policies?: PackageOutboundRule[];
   created_at?: string;
   updated_at?: string;
 }

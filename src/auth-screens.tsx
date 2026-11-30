@@ -355,6 +355,7 @@ export function PublicProbeScreen({
     setTheme(next);
     if (typeof document !== "undefined") {
       document.documentElement.dataset.theme = next;
+      document.documentElement.style.colorScheme = next;
     }
     if (typeof localStorage !== "undefined") {
       localStorage.setItem("arcway-theme", next);
@@ -364,6 +365,7 @@ export function PublicProbeScreen({
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.dataset.theme = theme;
+      document.documentElement.style.colorScheme = theme;
     }
   }, [theme]);
 

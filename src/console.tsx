@@ -378,6 +378,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
       const resolved = resolveThemeMode(themeMode, media.matches);
       setTheme(resolved);
       document.documentElement.dataset.theme = resolved;
+      document.documentElement.style.colorScheme = resolved;
     };
     apply();
     if (themeMode !== "system") return;

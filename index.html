@@ -34,6 +34,7 @@
         const saved = localStorage.getItem("arcway-theme");
         const dark = saved !== "light";
         document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
         const serverStyle = document.documentElement.dataset.serverTheme;
         document.documentElement.dataset.styleTheme = ["flat", "pixel", "anime"].includes(serverStyle) ? serverStyle : "flat";
         const savedFont = localStorage.getItem("arcway-font-preset");

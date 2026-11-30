@@ -1,5 +1,6 @@
 /* Arcway formal theme: structured, dense operations UI. */
 :root[data-style-theme="flat"] {
+  color-scheme: light;
   color: #1e293b;
   background: #eef2f6;
   --bg: #eef2f6;
@@ -37,6 +38,7 @@
 }
 
 :root[data-theme="dark"][data-style-theme="flat"] {
+  color-scheme: dark;
   color: #edf3f0;
   background: #111613;
   --bg: #111613;

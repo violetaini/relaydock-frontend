@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Download, FileClock, FileText, Play, RefreshCw, Search, ShieldCheck, Square, Upload } from "lucide-react";
+import { Download, Eye, EyeOff, FileArchive, FileClock, FileText, Play, RefreshCw, Search, ShieldCheck, Square, Upload, UploadCloud, X } from "lucide-react";
 import { api, getToken, request } from "./api";
 import { Badge, Button, ConfirmDialog, ErrorState, Field, IconButton, Spinner, Surface, formatBytes } from "./ui";
 import "./operations-panels.css";
@@ -106,13 +106,17 @@ export function BackupPanel({ notify }: { notify: Notify }) {
   const [restoreError, setRestoreError] = useState("");
   const [restoreWorking, setRestoreWorking] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [showRestorePass, setShowRestorePass] = useState(false);
+  const [showDownloadPass, setShowDownloadPass] = useState(false);
+  const [showConfirmPass, setShowConfirmPass] = useState(false);
   const restoreInput = useRef<HTMLInputElement>(null);
 
   const createBackup = async (event: FormEvent) => {
     event.preventDefault();
     setDownloadError("");
-    if (downloadPassphrase.length < 8) return setDownloadError("备份口令至少需要 8 位");
-    if (downloadPassphrase !== downloadConfirm) return setDownloadError("两次输入的备份口令不一致");
+    if (downloadPassphrase.length < 8) return setDownloadError("备份加密密码至少需要 8 位");
+    if (downloadPassphrase !== downloadConfirm) return setDownloadError("两次输入的备份加密密码不一致");
     setDownloadWorking(true);
     try {
       const filename = await downloadAuthenticated("/api/admin/backup/download", "arcway-backup.zip.enc", { "X-Backup-Passphrase": downloadPassphrase }, "POST");
@@ -145,7 +149,7 @@ export function BackupPanel({ notify }: { notify: Notify }) {
     try {
       const validated = await validateBackupFile(restoreFile);
       setRestoreKind(validated);
-      if (validated.encrypted && !restorePassphrase) return setRestoreError("加密备份需要输入原备份口令");
+      if (validated.encrypted && !restorePassphrase) return setRestoreError("加密备份需要输入原备份密码");
       setConfirmRestore(true);
     } catch (reason) {
       setRestoreError(operationError(reason, "备份文件校验失败"));
@@ -179,26 +183,186 @@ export function BackupPanel({ notify }: { notify: Notify }) {
     <div className="ops-stack">
       <div className="ops-two-column">
         <Surface className="ops-card">
-          <div className="surface-heading"><div><h2><Download size={17} />数据备份</h2><small>数据、订阅文件会使用现场口令加密</small></div></div>
+          <div className="surface-heading">
+            <div>
+              <h2><Download size={18} />数据备份</h2>
+              <small>将当前节点、规则与订阅数据打包并使用加密密码保护</small>
+            </div>
+          </div>
           <form className="ops-form" onSubmit={createBackup}>
             {downloadError ? <ErrorState message={downloadError} /> : null}
-            <Field label="备份加密口令" hint="至少 8 位；口令不会保存，恢复时必须再次提供"><input type="password" minLength={8} autoComplete="new-password" value={downloadPassphrase} onChange={(event) => setDownloadPassphrase(event.target.value)} /></Field>
-            <Field label="确认备份口令"><input type="password" minLength={8} autoComplete="new-password" value={downloadConfirm} onChange={(event) => setDownloadConfirm(event.target.value)} /></Field>
-            <div className="ops-card-actions"><Button type="submit" disabled={downloadWorking}>{downloadWorking ? <Spinner label="正在创建并加密" /> : <><Download size={16} />下载加密备份</>}</Button></div>
+            <Field
+              label="备份加密口令（设置密码）"
+              hint="至少 8 位；密码仅用于本地与传输加密，服务端不保存，恢复时必须再次提供"
+            >
+              <div className="ops-password-wrap">
+                <input
+                  type={showDownloadPass ? "text" : "password"}
+                  minLength={8}
+                  autoComplete="new-password"
+                  placeholder="设置 8 位以上加密密码..."
+                  value={downloadPassphrase}
+                  onChange={(event) => setDownloadPassphrase(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="ops-password-toggle"
+                  tabIndex={-1}
+                  aria-label={showDownloadPass ? "隐藏密码" : "显示密码"}
+                  onClick={() => setShowDownloadPass(!showDownloadPass)}
+                >
+                  {showDownloadPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </Field>
+            <Field label="确认备份口令（确认密码）">
+              <div className="ops-password-wrap">
+                <input
+                  type={showConfirmPass ? "text" : "password"}
+                  minLength={8}
+                  autoComplete="new-password"
+                  placeholder="请再次输入加密密码..."
+                  value={downloadConfirm}
+                  onChange={(event) => setDownloadConfirm(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="ops-password-toggle"
+                  tabIndex={-1}
+                  aria-label={showConfirmPass ? "隐藏密码" : "显示密码"}
+                  onClick={() => setShowConfirmPass(!showConfirmPass)}
+                >
+                  {showConfirmPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </Field>
+            <div className="ops-card-actions">
+              <Button type="submit" disabled={downloadWorking}>
+                {downloadWorking ? <Spinner label="正在创建并加密" /> : <><Download size={16} />下载加密备份</>}
+              </Button>
+            </div>
           </form>
         </Surface>
+
         <Surface className="ops-card ops-danger-card">
-          <div className="surface-heading"><div><h2><Upload size={17} />恢复备份</h2><small>备份会先校验并暂存；重启 Arcway 服务后才会替换当前数据</small></div></div>
+          <div className="surface-heading">
+            <div>
+              <h2><Upload size={18} />恢复备份</h2>
+              <small>上传已导出的备份文件，校验解密后暂存并在重启服务后替换数据</small>
+            </div>
+          </div>
           <form className="ops-form" onSubmit={requestRestore}>
             {restoreError ? <ErrorState message={restoreError} /> : null}
-            <Field label="备份文件" hint="新版最大 257 MB，旧版加密备份最大 64 MB；支持 .zip.enc 和旧版 .zip"><input ref={restoreInput} type="file" accept=".zip,.enc,.zip.enc" onChange={(event) => void chooseBackup(event.target.files?.[0] ?? null)} /></Field>
-            {restoreFile && restoreKind ? <div className="ops-file-check"><ShieldCheck size={17} /><span><strong>{restoreFile.name}</strong><small>{restoreKind.description} · {formatBytes(restoreFile.size)}</small></span></div> : null}
-            <Field label="原备份口令" hint={restoreKind?.encrypted ? "此文件已加密，必须填写" : "旧版明文 ZIP 可留空"}><input type="password" autoComplete="off" value={restorePassphrase} onChange={(event) => setRestorePassphrase(event.target.value)} /></Field>
-            <div className="ops-card-actions"><Button type="submit" variant="danger" disabled={restoreWorking || !restoreFile}>{restoreWorking ? <Spinner label="正在暂存" /> : <><Upload size={16} />校验并暂存</>}</Button></div>
+            <Field
+              label="备份文件"
+              hint="支持新版分块加密备份（.zip.enc，最大 257 MB）及兼容旧版备份（.zip，最大 64 MB）"
+            >
+              <input
+                ref={restoreInput}
+                type="file"
+                accept=".zip,.enc,.zip.enc"
+                className="ops-file-hidden-input"
+                onChange={(event) => void chooseBackup(event.target.files?.[0] ?? null)}
+              />
+              {!restoreFile ? (
+                <div
+                  className={`ops-upload-dropzone ${isDragOver ? "is-dragover" : ""}`}
+                  onClick={() => restoreInput.current?.click()}
+                  onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
+                  onDragLeave={() => setIsDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDragOver(false);
+                    const file = e.dataTransfer.files?.[0] ?? null;
+                    if (file) void chooseBackup(file);
+                  }}
+                >
+                  <div className="ops-upload-icon-wrap">
+                    <UploadCloud size={26} />
+                  </div>
+                  <div className="ops-upload-text">
+                    <strong>点击或将备份文件拖拽至此处</strong>
+                    <span>仅支持 .zip.enc 与 .zip 格式文件</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="ops-file-selected-box">
+                  <div className="ops-file-selected-icon">
+                    <FileArchive size={24} />
+                  </div>
+                  <div className="ops-file-selected-info">
+                    <div className="ops-file-selected-title" title={restoreFile.name}>
+                      <strong>{restoreFile.name}</strong>
+                      {restoreKind?.encrypted ? (
+                        <span className="badge badge-accent">已加密</span>
+                      ) : (
+                        <span className="badge badge-muted">未加密明文</span>
+                      )}
+                    </div>
+                    <div className="ops-file-selected-meta">
+                      <span>{restoreKind ? restoreKind.description : "正在解析格式..."}</span>
+                      <span className="ops-file-selected-dot">•</span>
+                      <span>{formatBytes(restoreFile.size)}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="button button-sm button-secondary ops-file-change-btn"
+                    onClick={() => {
+                      setRestoreFile(null);
+                      setRestoreKind(null);
+                      if (restoreInput.current) restoreInput.current.value = "";
+                    }}
+                  >
+                    <X size={14} /> 更换文件
+                  </button>
+                </div>
+              )}
+            </Field>
+
+            <Field
+              label="原备份口令（解密密码）"
+              hint={restoreKind?.encrypted ? "此备份文件已加密，必须填写解密密码" : "旧版明文 ZIP 备份无需解密密码，可留空"}
+            >
+              <div className="ops-password-wrap">
+                <input
+                  type={showRestorePass ? "text" : "password"}
+                  autoComplete="off"
+                  placeholder={restoreKind?.encrypted ? "请输入备份文件的解密密码..." : "旧版明文 ZIP 可留空..."}
+                  value={restorePassphrase}
+                  onChange={(event) => setRestorePassphrase(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="ops-password-toggle"
+                  tabIndex={-1}
+                  aria-label={showRestorePass ? "隐藏密码" : "显示密码"}
+                  onClick={() => setShowRestorePass(!showRestorePass)}
+                >
+                  {showRestorePass ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </Field>
+
+            <div className="ops-card-actions">
+              <Button type="submit" variant="danger" disabled={restoreWorking || !restoreFile}>
+                {restoreWorking ? <Spinner label="正在暂存" /> : <><Upload size={16} />校验并暂存</>}
+              </Button>
+            </div>
           </form>
         </Surface>
       </div>
-      {confirmRestore && restoreFile ? <ConfirmDialog title="暂存数据备份" description={`将先校验并暂存“${restoreFile.name}”（${formatBytes(restoreFile.size)}），当前运行中的数据不会立即改变。重启 Arcway 服务后才会原子替换 data 和 subscribes，请在重启后核对节点、用户和订阅。`} confirmLabel="校验并暂存" working={restoreWorking} onCancel={() => setConfirmRestore(false)} onConfirm={() => void restore()} /> : null}
+
+      {confirmRestore && restoreFile ? (
+        <ConfirmDialog
+          title="暂存数据备份"
+          description={`将先校验并暂存“${restoreFile.name}”（${formatBytes(restoreFile.size)}），当前运行中的数据不会立即改变。重启 Arcway 服务后才会原子替换 data 和 subscribes，请在重启后核对节点、用户和订阅。`}
+          confirmLabel="校验并暂存"
+          working={restoreWorking}
+          onCancel={() => setConfirmRestore(false)}
+          onConfirm={() => void restore()}
+        />
+      ) : null}
     </div>
   );
 }

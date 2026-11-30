@@ -80,6 +80,7 @@ interface PackageListResponse extends ApiEnvelope {
 }
 
 interface MutationResponse extends ApiEnvelope {
+  outbound_policy_warning?: string;
   id?: number;
   warnings?: string[];
   unbound_users?: number;
@@ -777,9 +778,13 @@ function PackageEditorDialog({ item, nodes, servers, tunnels, onClose, onComplet
     try {
       const payload = packagePayload(form, item);
       const response = item
-        ? await api.post<MutationResponse>("/api/admin/packages/update", payload)
+        ? await api.post<MutationResponse>("/api/admin/packages/update", payload, { timeoutMs: 90000 })
         : await api.post<MutationResponse>("/api/admin/packages/create", payload);
       assertSuccessful(response, item ? "更新套餐失败" : "创建套餐失败");
+      if (response.outbound_policy_warning) {
+        setError(response.outbound_policy_warning);
+        return;
+      }
       onComplete(item ? "套餐已更新，节点关联正在同步" : "套餐已创建");
     } catch (reason) {
       setError(errorMessage(reason, item ? "更新套餐失败" : "创建套餐失败"));

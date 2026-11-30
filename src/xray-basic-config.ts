@@ -140,8 +140,10 @@ function blockTag(config: XrayConfigObject): string {
   const anyBlackhole = items.find((item) => item.protocol === "blackhole" && outboundTag(item));
   if (exact) return outboundTag(exact);
   if (anyBlackhole) return outboundTag(anyBlackhole);
-  const referenced = routingRules(config).find((rule) => ["blocked", "block"].includes(String(rule.outboundTag || "")));
-  return referenced ? String(referenced.outboundTag) : "blocked";
+  const used = new Set(items.map(outboundTag));
+  let candidate = "blocked";
+  for (let index = 1; used.has(candidate); index++) candidate = "relaydock-blocked-" + index;
+  return candidate;
 }
 
 function ensureOutbound(config: XrayConfigObject, tag: string, protocol: string, settings: XrayConfigObject): XrayConfigObject {
@@ -184,7 +186,7 @@ function readRuleValues(config: XrayConfigObject, tag: string, field: "ip" | "do
   return [...new Set(values)];
 }
 
-function writeRuleValues(config: XrayConfigObject, tag: string, field: "ip" | "domain" | "protocol", values: string[]): void {
+function writeRuleValues(config: XrayConfigObject, tag: string, field: "ip" | "domain" | "protocol", values: string[], prioritize = false): void {
   const nextValues = normalizedValues(values);
   const rules = routingRules(config);
   const matchingIndexes = rules.flatMap((rule, index) => isSimpleRule(rule, tag, field) ? [index] : []);
@@ -193,6 +195,13 @@ function writeRuleValues(config: XrayConfigObject, tag: string, field: "ip" | "d
     return;
   }
   const nextRule: XrayConfigObject = { type: "field", outboundTag: tag, [field]: nextValues };
+  if (prioritize) {
+    const kept = rules.filter((_, index) => !matchingIndexes.includes(index));
+    const firstTrafficRule = kept.findIndex((rule) => rule.outboundTag !== "api");
+    kept.splice(firstTrafficRule < 0 ? kept.length : firstTrafficRule, 0, nextRule);
+    objectSection(config, "routing").rules = kept;
+    return;
+  }
   if (matchingIndexes.length === 0) {
     rules.push(nextRule);
     objectSection(config, "routing").rules = rules;
@@ -286,7 +295,9 @@ export function setXrayBasicRule(config: XrayConfigObject, kind: XrayBasicRuleKi
   if ((kind === "directIPs" || kind === "directDomains") && values.length > 0) ensureDirectOutbound(config);
   if (kind === "ipv4Domains" && values.length > 0) ensureIPv4Outbound(config);
   const target = ruleTarget(config, kind);
-  writeRuleValues(config, target.tag, target.field, values);
+  const blocksCN = kind === "blockedIPs" && values.includes("geoip:cn");
+  writeRuleValues(config, target.tag, target.field, values, blocksCN);
+  if (blocksCN) setXrayRoutingStrategy(config, "IPOnDemand");
 }
 
 export function applyXrayBasicDefaults(config: XrayConfigObject): void {

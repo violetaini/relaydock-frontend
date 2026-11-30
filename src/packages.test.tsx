@@ -102,7 +102,7 @@ describe("package management", () => {
         tunnel_id: 7,
         billing_mode_override: "upload",
       })],
-    })));
+    }), { timeoutMs: 90000 }));
     expect(notify).toHaveBeenCalledWith("套餐已更新，节点关联正在同步");
   });
 
@@ -129,7 +129,7 @@ describe("package management", () => {
         tunnel_id: 7,
         billing_mode_override: "download",
       })],
-    })));
+    }), { timeoutMs: 90000 }));
   });
 
   it("persists a protocol/profile restriction on a package server grant", async () => {
@@ -153,7 +153,7 @@ describe("package management", () => {
         allowed_protocols: ["vless"],
         allowed_protocol_profiles: ["vless-ws"],
       })],
-    })));
+    }), { timeoutMs: 90000 }));
   });
 
   it("keeps user assignment out of the package workbench", async () => {
@@ -182,7 +182,7 @@ describe("package management", () => {
       node_traffic_limits: { "1": 25, "2": 30 },
       node_speed_limits: { "1": 55, "2": 60 },
       template_filename: "default.yaml",
-    })));
+    }), { timeoutMs: 90000 }));
   });
 
   it("keeps package actions available in the compact list view", async () => {
@@ -232,7 +232,7 @@ describe("package management", () => {
         tunnel_id: 7,
         per_forward_speed_mbps: 35,
       })],
-    })));
+    }), { timeoutMs: 90000 }));
   });
 
   it("does not delete a package before the confirmation action", async () => {
@@ -311,7 +311,7 @@ describe("package management", () => {
     // Save package
     fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
 
-    await waitFor(() => expect(postSpy).toHaveBeenCalledWith("/api/admin/packages/update", expect.any(Object)));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledWith("/api/admin/packages/update", expect.any(Object), { timeoutMs: 90000 }));
     const updateCall = postSpy.mock.calls.find(([url]) => url === "/api/admin/packages/update");
     expect(updateCall).toBeDefined();
     const payload = updateCall![1] as { forwarding_grants: Array<{ tunnel_id: number }> };
@@ -389,6 +389,7 @@ describe("package management", () => {
         expect.objectContaining({
           subscribe_file_ids: [101],
         }),
+        { timeoutMs: 90000 },
       );
     });
   });
@@ -425,7 +426,7 @@ describe("package management", () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/packages/update", expect.objectContaining({
       id: 9,
       template_filename: "__raw__",
-    })));
+    }), { timeoutMs: 90000 }));
   });
 
   it("configures subscribe_module_traffic_limit_gb and per-subscription traffic controls with hierarchy validation", async () => {
@@ -474,6 +475,6 @@ describe("package management", () => {
       subscribe_traffic_limits: { "101": 80 },
       subscribe_speed_limits: { "101": 50 },
       subscribe_device_limits: { "101": 4 },
-    })));
+    }), { timeoutMs: 90000 }));
   });
 });

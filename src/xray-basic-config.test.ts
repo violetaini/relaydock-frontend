@@ -94,6 +94,26 @@ describe("Xray basic configuration model", () => {
     expect((config.routing as XrayConfigObject).rules).toEqual([]);
   });
 
+  it("places the CN block before catch-all routing and avoids a conflicting outbound tag", () => {
+    const config: XrayConfigObject = {
+      outbounds: [{ tag: "blocked", protocol: "freedom" }],
+      routing: { rules: [{ outboundTag: "api" }, { network: "tcp,udp", outboundTag: "blocked" }] },
+    };
+
+    setXrayBasicRule(config, "blockedIPs", ["geoip:cn"]);
+    expect(config.outbounds).toContainEqual(expect.objectContaining({ tag: "relaydock-blocked-1", protocol: "blackhole" }));
+    expect(config.routing).toEqual({
+      domainStrategy: "IPOnDemand",
+      rules: [
+        { outboundTag: "api" },
+        { type: "field", outboundTag: "relaydock-blocked-1", ip: ["geoip:cn"] },
+        { network: "tcp,udp", outboundTag: "blocked" },
+      ],
+    });
+    setXrayBasicRule(config, "blockedIPs", []);
+    expect(readXrayBasicSettings(config).blockedIPs).toEqual([]);
+  });
+
   it("restores only the basic defaults and preserves database-owned and advanced sections", () => {
     const config = baseConfig();
     const inbounds = JSON.stringify(config.inbounds);

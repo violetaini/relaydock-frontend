@@ -396,6 +396,7 @@ interface RealityDomainProbe {
 }
 
 interface ManagedCreateResponse {
+  outbound_policy_warning?: string;
   success?: boolean;
   error?: string;
   message?: string;
@@ -2810,8 +2811,9 @@ export function NodeEditor({ node, forwardTarget, availableNodes = [], available
         chain_proxy_node_id: node?.chain_proxy_node_id ?? null,
         ...(node?.original_server && node?.inbound_tag && !tunnelNode ? { outbound_policy: outboundPolicy } : {}),
       };
-      if (node) await api.put(`/api/admin/nodes/${node.id}`, payload);
-      else await api.post("/api/admin/nodes", payload);
+      const result = node
+        ? await api.put<{ outbound_policy_warning?: string }>(`/api/admin/nodes/${node.id}`, payload)
+        : await api.post<{ outbound_policy_warning?: string }>("/api/admin/nodes", payload);
 
       const shouldSelfService = Boolean(
         node &&
@@ -2832,6 +2834,10 @@ export function NodeEditor({ node, forwardTarget, availableNodes = [], available
           enabled: true,
           sort_order: 0,
         });
+      }
+      if (result.outbound_policy_warning) {
+        setError(result.outbound_policy_warning);
+        return;
       }
       onComplete(node ? "节点已更新" : "节点已创建");
     } catch (reason) {
@@ -3468,6 +3474,10 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
       if (isTunnel && (response.runtime_warning?.trim() || response.warning?.trim())) throw new Error(response.runtime_warning?.trim() || response.message?.trim() || response.warning?.trim() || "任意门转发创建失败");
       const nodeID = response.node_id ?? response.node?.id;
       if (!nodeID) throw new Error(response.message || "节点创建完成但控制端未返回节点记录");
+      if (response.outbound_policy_warning) {
+        onComplete(response.outbound_policy_warning, "error");
+        return;
+      }
       if (willPublish) {
         try {
           await api.post("/api/admin/managed-node-offers", {

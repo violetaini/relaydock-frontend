@@ -20,21 +20,54 @@ export function serverConnected(server: RemoteServer) {
 
 type AttentionItem = { key: string | number; name: string; detail?: string; open: () => void };
 
-function AttentionGroup({ icon, label, count, items, openList }: { icon: ReactNode; label: string; count?: number; items: AttentionItem[]; openList: () => void }) {
-  const [expanded, setExpanded] = useState(false);
-  const showItems = expanded && items.length > 0;
-  return <div className="home-attention-group">
-    <div className="home-attention-row">
-      <button type="button" className="home-link" onClick={openList}>
-        <span className={`home-icon ${count ? "is-warn" : "is-neutral"}`}>{icon}</span>
-        <strong>{label}</strong><span className="home-attention-number">{count ?? "—"}<ArrowRight size={15} /></span>
+function AttentionRow({
+  icon,
+  label,
+  count,
+  items,
+  openList,
+  emptyText,
+}: {
+  icon: ReactNode;
+  label: string;
+  count?: number;
+  items: AttentionItem[];
+  openList: () => void;
+  emptyText: string;
+}) {
+  const num = count ?? 0;
+  const hasIssues = num > 0;
+
+  let subtitle = emptyText;
+  if (hasIssues) {
+    if (items.length > 0) {
+      const first = items[0];
+      const more = num > 1 ? ` 等 ${num} 项` : "";
+      subtitle = first.detail ? `${first.name}${more} · ${first.detail}` : `${first.name}${more}`;
+    } else {
+      subtitle = `共 ${num} 项待处理`;
+    }
+  }
+
+  return (
+    <div className={`home-attention-item ${hasIssues ? "has-issues" : "is-healthy"}`}>
+      <button type="button" className="home-attention-link" onClick={openList}>
+        <span className={`home-icon ${hasIssues ? "is-warn" : "is-neutral"}`}>{icon}</span>
+        <div className="home-attention-info">
+          <div className="home-attention-header">
+            <strong>{label}</strong>
+          </div>
+          <small className="home-attention-sub">{subtitle}</small>
+        </div>
+        <div className="home-attention-trailing">
+          <span className={`home-attention-badge ${hasIssues ? "badge-warn" : "badge-zero"}`}>
+            {count ?? "—"}
+          </span>
+          <ArrowRight size={15} className="home-attention-arrow" />
+        </div>
       </button>
-      {items.length > 1 && <IconButton label={showItems ? `收起${label}` : `展开${label}`} aria-expanded={showItems} onClick={() => setExpanded(!expanded)}><ChevronDown size={16}/></IconButton>}
     </div>
-    {items.length > 0 && <ul className="home-attention-names">
-      {(showItems ? items : items.slice(0, 1)).map((item) => <li key={item.key}><button type="button" onClick={item.open}><span>{item.name}</span>{item.detail && <small>{item.detail}</small>}<ArrowRight size={13} /></button></li>)}
-    </ul>}
-  </div>;
+  );
 }
 
 export function AdminAttention({ directory, servers, navigate }: { directory: AdminDirectory | null; servers: RemoteServer[] | null; navigate: HomeNavigate }) {
@@ -47,11 +80,11 @@ export function AdminAttention({ directory, servers, navigate }: { directory: Ad
   return <Surface className="home-card home-operations">
     <div className="home-card-heading"><h2><CircleAlert size={19} />需要处理</h2></div>
     <div className="home-operation-list">
-      <AttentionGroup icon={<CalendarClock size={17} />} label="待续期用户" count={dashboard?.renewal} items={users("renewal")} openList={() => navigate("users", { userSegment: "renewal" })} />
-      <AttentionGroup icon={<Gauge size={17} />} label="额度已用尽" count={dashboard?.exhausted} items={users("exhausted")} openList={() => navigate("users", { userSegment: "exhausted" })} />
-      <AttentionGroup icon={<ShieldAlert size={17} />} label="授权下发异常" count={dashboard?.sync_issues} items={users("sync_issues")} openList={() => navigate("users", { userSegment: "sync_issues" })} />
-      <AttentionGroup icon={<Server size={17} />} label="离线服务器" count={offline?.length} items={serverItems(offline)} openList={() => navigate("servers", { focus: "offline" })} />
-      <AttentionGroup icon={<Activity size={17} />} label="Xray 未运行" count={xray?.length} items={serverItems(xray, "xray")} openList={() => navigate("servers", { focus: "xray" })} />
+      <AttentionRow icon={<CalendarClock size={17} />} label="待续期用户" count={dashboard?.renewal} items={users("renewal")} openList={() => navigate("users", { userSegment: "renewal" })} emptyText="暂无待续期用户" />
+      <AttentionRow icon={<Gauge size={17} />} label="额度已用尽" count={dashboard?.exhausted} items={users("exhausted")} openList={() => navigate("users", { userSegment: "exhausted" })} emptyText="所有用户额度正常" />
+      <AttentionRow icon={<ShieldAlert size={17} />} label="授权下发异常" count={dashboard?.sync_issues} items={users("sync_issues")} openList={() => navigate("users", { userSegment: "sync_issues" })} emptyText="所有节点授权正常" />
+      <AttentionRow icon={<Server size={17} />} label="离线服务器" count={offline?.length} items={serverItems(offline)} openList={() => navigate("servers", { focus: "offline" })} emptyText="所有服务器在线运行" />
+      <AttentionRow icon={<Activity size={17} />} label="Xray 未运行" count={xray?.length} items={serverItems(xray, "xray")} openList={() => navigate("servers", { focus: "xray" })} emptyText="所有核心服务运行正常" />
     </div>
   </Surface>;
 }

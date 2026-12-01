@@ -1219,4 +1219,48 @@ describe("administrator tunnel composition", () => {
     // 第二跳对应的父级节点显示 Bestvm TW
     expect(hopEntries[1].closest(".fm-flow-node-meta")).toHaveTextContent("Bestvm TW");
   });
+
+  it("batch-deletes all selected manual tunnel grants with confirmation", async () => {
+    const manualGrantA = {
+      id: "grant_1",
+      username: "alice",
+      tunnel_id: 7,
+      source_type: "manual",
+      state: "active",
+      effective_state: "active",
+    };
+    const manualGrantB = {
+      id: "grant_2",
+      username: "bob",
+      tunnel_id: 7,
+      source_type: "manual",
+      state: "active",
+      effective_state: "active",
+    };
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/remote-servers") return { servers: [] } as T;
+      if (path === "/api/admin/tunnel-templates") return { templates: [tunnel] } as T;
+      if (path === "/api/admin/users") return { users: [{ username: "alice", role: "user" }, { username: "bob", role: "user" }] } as T;
+      if (path === "/api/admin/forwards") return { forwards: [] } as T;
+      if (path === "/api/admin/users/alice/tunnel-grants") return { grants: [manualGrantA] } as T;
+      if (path === "/api/admin/users/bob/tunnel-grants") return { grants: [manualGrantB] } as T;
+      return {} as T;
+    });
+    const del = vi.spyOn(api, "delete").mockResolvedValue({ success: true });
+    const notify = vi.fn();
+
+    render(<ForwardingManagement isAdmin currentUsername="admin" notify={notify} />);
+
+    fireEvent.click(await screen.findByRole("tab", { name: /用户授权/ }));
+    const selectAll = await screen.findByLabelText("全选授权");
+    fireEvent.click(selectAll);
+    fireEvent.click(await screen.findByRole("button", { name: /批量删除/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "批量撤销 2 份隧道授权" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "确认批量撤权" }));
+
+    await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
+    expect(del).toHaveBeenNthCalledWith(1, "/api/admin/users/alice/tunnel-grants/grant_1", undefined, expect.objectContaining({ idempotencyKey: expect.any(String) }));
+    expect(del).toHaveBeenNthCalledWith(2, "/api/admin/users/bob/tunnel-grants/grant_2", undefined, expect.objectContaining({ idempotencyKey: expect.any(String) }));
+  });
 });

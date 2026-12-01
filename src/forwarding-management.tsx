@@ -1078,6 +1078,17 @@ function AdminForwarding({ notify, currentUsername = "admin" }: { notify: Notify
       description: `仅可删除没有关联转发的授权。若要立即停用 ${grant.username} 的“${tunnelName(grant, templates)}”，请先使用暂停操作；如仍有关联转发，请先清理后再删除。`,
       confirmLabel: "确认撤权",
       run: async () => { await api.delete(`/api/admin/users/${encodeURIComponent(grant.username)}/tunnel-grants/${encodeURIComponent(resourceID(grant))}`, undefined, { idempotencyKey: idempotencyKey() }); notify("隧道授权已撤销"); },
+    })} onBatchDelete={(targets, clearSelection) => setConfirm({
+      title: `批量撤销 ${targets.length} 份隧道授权`,
+      description: "将依次删除所选非套餐来源的授权；仅可删除没有关联转发的授权，删除成功后自动清空勾选。",
+      confirmLabel: "确认批量撤权",
+      run: async () => {
+        for (const grant of targets) {
+          await api.delete(`/api/admin/users/${encodeURIComponent(grant.username)}/tunnel-grants/${encodeURIComponent(resourceID(grant))}`, undefined, { idempotencyKey: idempotencyKey() });
+        }
+        clearSelection();
+        notify(`已撤销 ${targets.length} 份隧道授权`);
+      },
     })} /> : null}
     {!loading && tab === "my-forwards" ? (
       <>
@@ -1359,6 +1370,7 @@ function GrantPanel({
   onEdit,
   onAction,
   onDelete,
+  onBatchDelete,
 }: {
   grants: TunnelGrant[];
   templates: TunnelTemplate[];
@@ -1366,6 +1378,7 @@ function GrantPanel({
   onEdit: (grant: TunnelGrant) => void;
   onAction: (grant: TunnelGrant, action: "suspend" | "resume") => Promise<void>;
   onDelete: (grant: TunnelGrant) => void;
+  onBatchDelete?: (grants: TunnelGrant[], clearSelection: () => void) => void;
 }) {
   const [workingID, setWorkingID] = useState<ResourceID | null>(null);
   const [batchWorking, setBatchWorking] = useState(false);
@@ -1442,13 +1455,14 @@ function GrantPanel({
     }
   };
 
-  const batchDelete = async () => {
+  const batchDelete = () => {
     const targets = visibleGrants.filter((g) => selectedKeys.has(grantKey(g)) && g.source_type !== "package");
     if (!targets.length) return;
-    for (const g of targets) {
-      onDelete(g);
+    if (onBatchDelete) {
+      onBatchDelete(targets, () => setSelectedKeys(new Set()));
+      return;
     }
-    setSelectedKeys(new Set());
+    onDelete(targets[0]);
   };
 
   return (

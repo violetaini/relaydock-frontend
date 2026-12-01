@@ -814,8 +814,13 @@ describe("settings workbench", () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/system-settings/api-token/regenerate"));
     expect(await screen.findByText("token-new-456")).toBeInTheDocument();
 
+    expect(screen.getByLabelText("转发管理")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("转发管理"));
     fireEvent.click(screen.getByRole("button", { name: "保存用户权限" }));
-    await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/system-settings/user-permissions", expect.any(Object)));
+    await waitFor(() => expect(put).toHaveBeenCalledWith(
+      "/api/admin/system-settings/user-permissions",
+      expect.objectContaining({ pages: expect.arrayContaining(["forwarding"]) }),
+    ));
     expect(notify).toHaveBeenCalledWith("普通用户权限已更新");
   });
 

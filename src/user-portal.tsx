@@ -378,7 +378,7 @@ export function UserPortal({
   const testSingleNode = async (nodeId: number) => {
     setLatencies((prev) => ({ ...prev, [nodeId]: { latency: 0, loading: true } }));
     try {
-      const res = await api.post<{ success: boolean; latency: number; error?: string }>("/api/admin/tcping", {
+      const res = await api.post<{ success: boolean; latency: number; error?: string }>("/api/user/tcping", {
         node_id: nodeId,
         timeout: 5000,
       });
@@ -413,7 +413,7 @@ export function UserPortal({
     try {
       const targets = nodes.map((n) => ({ node_id: n.id, timeout: 5000 }));
       const results = await api.post<{ success: boolean; latency: number; error?: string }[]>(
-        "/api/admin/tcping/batch",
+        "/api/user/tcping/batch",
         targets
       );
       setLatencies((prev) => {

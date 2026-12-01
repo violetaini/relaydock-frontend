@@ -208,7 +208,8 @@ describe("settings workbench", () => {
 
     await openSettingsGroup("Telegram Bot");
     expect(await screen.findByText("运行中")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /打开 Telegram Bot/ })).toHaveAttribute("href", "https://t.me/example_bot");
+    expect(screen.getByRole("link", { name: /Telegram Bot/ })).toHaveAttribute("href", "https://t.me/example_bot");
+    expect(screen.queryByRole("link", { name: /打开 Telegram Bot/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Mini App/ })).not.toBeInTheDocument();
     const adminIDInput = screen.getByRole("textbox", { name: /^管理员 Telegram ID/ });
     expect(screen.getByText("123456789", { exact: true })).toBeInTheDocument();

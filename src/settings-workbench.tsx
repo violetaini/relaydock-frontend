@@ -1380,7 +1380,6 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         <SettingSection icon={<Bot size={19} />} title="Bot 与 Mini App" description="保存后主控会按新配置启动或重启 Bot">
           <div className="tgbot-status-row">
             <div><span>运行状态</span><Badge tone={tgBot.running ? "good" : tgBot.enabled ? "warn" : "neutral"}>{tgBot.running ? "运行中" : tgBot.enabled ? "未运行" : "未启用"}</Badge></div>
-            {tgBot.bot_url ? <a href={tgBot.bot_url} target="_blank" rel="noreferrer">打开 Telegram Bot<ExternalLink size={15} /></a> : null}
           </div>
           <Toggle checked={tgBot.enabled} onChange={(enabled) => setTGBot({ ...tgBot, enabled })} label="启用 Telegram 用户 Bot" />
           <Field label="Bot Token" hint="从 BotFather 获取；已保存的 Token 会以掩码显示，可原样保存"><input type="password" autoComplete="new-password" value={tgBot.bot_token} onChange={(event) => setTGBot({ ...tgBot, bot_token: event.target.value })} placeholder="123456789:AA..." /></Field>

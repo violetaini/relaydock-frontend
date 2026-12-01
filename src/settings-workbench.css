@@ -56,8 +56,6 @@
 .tgbot-status-row { min-height: 46px; padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--border); background: var(--surface-muted); }
 .tgbot-status-row > div { display: flex; align-items: center; gap: 9px; }
 .tgbot-status-row > div > span { color: var(--text-soft); font-size: 13px; }
-.tgbot-status-row > a { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-size: 14px; font-weight: 700; text-decoration: none; }
-.tgbot-status-row > a:hover { text-decoration: underline; }
 .tgbot-id-input { min-height: 42px; padding: 5px 7px; display: flex; align-items: center; flex-wrap: wrap; gap: 5px; border: 1px solid var(--border-strong); background: var(--surface-muted); }
 .tgbot-id-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .tgbot-id-input > span { min-height: 27px; max-width: 100%; padding: 3px 4px 3px 8px; display: inline-flex; align-items: center; gap: 5px; color: var(--text); border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border)); border-radius: 5px; background: var(--accent-soft); font-size: 13px; font-weight: 680; font-variant-numeric: tabular-nums; }
@@ -66,6 +64,7 @@
 .tgbot-id-input input { min-width: 160px; height: 28px; padding: 0 4px; flex: 1; border: 0; outline: 0; background: transparent; box-shadow: none; font-size: 13.5px; }
 .tgbot-preview-note { margin: -6px 0 0; color: var(--text-soft); font-size: 13px; line-height: 1.5; }
 .tgbot-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.tgbot-links > a:only-child { grid-column: 1 / -1; }
 .tgbot-links > a { min-width: 0; min-height: 58px; padding: 10px 12px; display: flex; align-items: center; gap: 9px; color: var(--text); border: 1px solid var(--border); background: var(--surface-muted); text-decoration: none; }
 .tgbot-links > a:hover { border-color: var(--accent); background: var(--accent-soft); }
 .tgbot-links > a > svg { flex: 0 0 auto; color: var(--accent); }

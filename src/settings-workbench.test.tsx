@@ -818,4 +818,55 @@ describe("settings workbench", () => {
     await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/system-settings/user-permissions", expect.any(Object)));
     expect(notify).toHaveBeenCalledWith("普通用户权限已更新");
   });
+
+  it("supports sharing the user Mini App TG Bot and configuring SMTP or third-party email channels", async () => {
+    mockCompleteSettings({
+      "/api/admin/system-settings/tgbot": {
+        enabled: true,
+        bot_token: "****9999",
+        admin_tg_ids: [123456789],
+        webapp_dev_preview: false,
+        running: true,
+        bot_url: "https://t.me/shared_bot",
+      },
+      "/api/admin/notify-config": {
+        notify_enabled: true,
+        telegram_use_user_bot: false,
+        telegram_bot_token: "",
+        telegram_chat_id: "123456789",
+        email_enabled: false,
+        email_provider: "smtp",
+        smtp_security: "starttls",
+        smtp_port: 587,
+      },
+    });
+    const put = vi.spyOn(api, "put").mockResolvedValue({ status: "ok" });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ status: "ok" });
+    const notify = vi.fn();
+    render(<SettingsWorkbenchPage notify={notify} />);
+
+    await openSettingsGroup("通知");
+    const shareSwitch = await screen.findByRole("switch", { name: /共用用户自助 Bot/ });
+    fireEvent.click(shareSwitch);
+    expect(screen.queryByLabelText("通知 Bot Token")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("switch", { name: "启用邮件通知" }));
+    fireEvent.change(screen.getByLabelText("发送方式 / 服务商"), { target: { value: "resend" } });
+    fireEvent.change(screen.getByLabelText("发件人邮箱"), { target: { value: "noreply@example.com" } });
+    fireEvent.change(screen.getByLabelText("接收通知邮箱", { exact: false }), { target: { value: "admin@example.com" } });
+    fireEvent.change(screen.getByLabelText("Resend API Key"), { target: { value: "re_test_key" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "保存通知设置" }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/notify-config", expect.objectContaining({
+      telegram_use_user_bot: true,
+      email_enabled: true,
+      email_provider: "resend",
+      email_from_address: "noreply@example.com",
+      email_to: "admin@example.com",
+      email_api_key: "re_test_key",
+    })));
+
+    fireEvent.click(screen.getByRole("button", { name: "发送测试邮件" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/notify-config/test", { channel: "email" }));
+  });
 });

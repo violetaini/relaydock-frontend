@@ -18,6 +18,7 @@ import {
   Layers,
   Link2,
   LockKeyhole,
+  Mail,
   Network,
   Palette,
   RefreshCw,
@@ -443,8 +444,24 @@ interface PermissionSettings {
 
 interface NotificationSettings {
   notify_enabled: boolean;
+  telegram_use_user_bot?: boolean;
   telegram_bot_token: string;
   telegram_chat_id: string;
+  email_enabled?: boolean;
+  email_provider?: "smtp" | "resend" | "sendgrid" | "mailgun" | "webhook";
+  email_from_name?: string;
+  email_from_address?: string;
+  email_to?: string;
+  smtp_host?: string;
+  smtp_port?: number;
+  smtp_security?: "tls" | "starttls" | "none";
+  smtp_username?: string;
+  smtp_password?: string;
+  smtp_skip_tls_verify?: boolean;
+  email_api_key?: string;
+  email_api_endpoint?: string;
+  mailgun_domain?: string;
+  mailgun_region?: "us" | "eu";
   notify_login: boolean;
   notify_subscribe_fetch: boolean;
   notify_daily_traffic: boolean;
@@ -516,7 +533,11 @@ const defaultPermissions: PermissionSettings = {
 };
 
 const defaultNotify: NotificationSettings = {
-  notify_enabled: false, telegram_bot_token: "", telegram_chat_id: "", notify_login: false,
+  notify_enabled: false, telegram_use_user_bot: false, telegram_bot_token: "", telegram_chat_id: "",
+  email_enabled: false, email_provider: "smtp", email_from_name: "", email_from_address: "", email_to: "",
+  smtp_host: "", smtp_port: 587, smtp_security: "starttls", smtp_username: "", smtp_password: "",
+  smtp_skip_tls_verify: false, email_api_key: "", email_api_endpoint: "", mailgun_domain: "", mailgun_region: "us",
+  notify_login: false,
   notify_subscribe_fetch: false, notify_daily_traffic: false, notify_server_offline: true,
   notify_server_online: true, notify_traffic_threshold: false, notify_daily_traffic_time: "09:00",
   notify_traffic_threshold_percent: 90, notify_traffic_threshold_80: false, notify_over_limit: true,
@@ -1419,7 +1440,90 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
       </form>
 
       <form id="settings-notifications" className="settings-settings-group" role="tabpanel" aria-labelledby={settingsTabID("settings-notifications")} hidden={activeGroup !== "settings-notifications"} tabIndex={0} onSubmit={saveNotifications}>
-        <SettingSection icon={<Send size={19} />} title="Telegram 管理通知" description="向固定 Chat ID 推送系统事件，与用户自助 Bot 相互独立"><Toggle checked={notifications.notify_enabled} onChange={(notify_enabled) => setNotifications({ ...notifications, notify_enabled })} label="启用 Telegram 管理通知" /><Field label="通知 Bot Token"><input type="password" autoComplete="new-password" value={notifications.telegram_bot_token} onChange={(e) => setNotifications({ ...notifications, telegram_bot_token: e.target.value })} /></Field><Field label="接收 Chat ID"><input value={notifications.telegram_chat_id} onChange={(e) => setNotifications({ ...notifications, telegram_chat_id: e.target.value })} /></Field><Button type="button" variant="secondary" onClick={() => void save("notify-test", () => api.post("/api/admin/notify-config/test"), "测试通知已发送")} disabled={saving.size > 0 || loadFailures.length > 0}>{saving.has("notify-test") ? <Spinner label="正在发送" /> : <><Send size={16} />发送测试</>}</Button></SettingSection>
+        <SettingSection icon={<Send size={19} />} title="Telegram 管理通知" description="向固定 Chat ID 推送系统事件，支持独立 Bot 或共用用户自助 Bot">
+          <Toggle checked={notifications.notify_enabled} onChange={(notify_enabled) => setNotifications({ ...notifications, notify_enabled })} label="启用 Telegram 管理通知" />
+          <Toggle checked={Boolean(notifications.telegram_use_user_bot)} onChange={(telegram_use_user_bot) => setNotifications({ ...notifications, telegram_use_user_bot })} label="共用用户自助 Bot（Mini App TG Bot）" />
+          {notifications.telegram_use_user_bot ? (
+            <p className="tgbot-preview-note">{tgBot.bot_token ? "已关联「Telegram Bot」中的用户自助 Bot Token，保存通知设置后即可直接使用。" : "尚未在「Telegram Bot」中配置 Bot Token，请先前往填写并保存。"}</p>
+          ) : (
+            <Field label="通知 Bot Token"><input type="password" autoComplete="new-password" value={notifications.telegram_bot_token} onChange={(e) => setNotifications({ ...notifications, telegram_bot_token: e.target.value })} /></Field>
+          )}
+          <Field label="接收 Chat ID"><input value={notifications.telegram_chat_id} onChange={(e) => setNotifications({ ...notifications, telegram_chat_id: e.target.value })} /></Field>
+          <Button type="button" variant="secondary" onClick={() => void save("notify-test", () => api.post("/api/admin/notify-config/test", { channel: "telegram" }), "测试通知已发送")} disabled={saving.size > 0 || loadFailures.length > 0}>{saving.has("notify-test") ? <Spinner label="正在发送" /> : <><Send size={16} />发送测试</>}</Button>
+        </SettingSection>
+        <SettingSection icon={<Mail size={19} />} title="邮件通知" description="支持自建邮箱 / 通用 SMTP（SSL、STARTTLS、25 端口）及第三方邮件 API（Resend、SendGrid、Mailgun、Webhook）">
+          <Toggle checked={Boolean(notifications.email_enabled)} onChange={(email_enabled) => setNotifications({ ...notifications, email_enabled })} label="启用邮件通知" />
+          <Field label="发送方式 / 服务商">
+            <select
+              value={notifications.email_provider || "smtp"}
+              onChange={(e) => setNotifications({ ...notifications, email_provider: e.target.value as NotificationSettings["email_provider"] })}
+            >
+              <option value="smtp">自建邮箱 / 通用 SMTP（SSL / STARTTLS / 25 端口）</option>
+              <option value="resend">第三方 API — Resend</option>
+              <option value="sendgrid">第三方 API — SendGrid</option>
+              <option value="mailgun">第三方 API — Mailgun</option>
+              <option value="webhook">自定义 HTTP 邮件接口（Webhook）</option>
+            </select>
+          </Field>
+          <div className="settings-fields-grid">
+            <Field label="发件人名称"><input value={notifications.email_from_name || ""} onChange={(e) => setNotifications({ ...notifications, email_from_name: e.target.value })} placeholder="RelayDock" /></Field>
+            <Field label="发件人邮箱"><input type="email" value={notifications.email_from_address || ""} onChange={(e) => setNotifications({ ...notifications, email_from_address: e.target.value })} placeholder="noreply@example.com" /></Field>
+          </div>
+          <Field label="接收通知邮箱" hint="多个收件人请用英文逗号分隔"><input value={notifications.email_to || ""} onChange={(e) => setNotifications({ ...notifications, email_to: e.target.value })} placeholder="admin@example.com" /></Field>
+          {(notifications.email_provider || "smtp") === "smtp" ? (
+            <>
+              <div className="settings-fields-grid">
+                <Field label="SMTP 传输加密">
+                  <select
+                    value={notifications.smtp_security || "starttls"}
+                    onChange={(e) => {
+                      const nextSec = e.target.value as "tls" | "starttls" | "none";
+                      const curPort = Number(notifications.smtp_port || 0);
+                      const autoPort = nextSec === "tls" ? 465 : nextSec === "none" ? 25 : 587;
+                      const nextPort = !curPort || curPort === 25 || curPort === 465 || curPort === 587 ? autoPort : curPort;
+                      setNotifications({ ...notifications, smtp_security: nextSec, smtp_port: nextPort });
+                    }}
+                  >
+                    <option value="tls">SMTPS（SSL/TLS 直连 · 默认 465）</option>
+                    <option value="starttls">SMTP + STARTTLS（显式加密 · 默认 587）</option>
+                    <option value="none">SMTP 明文（无加密 · 默认 25）</option>
+                  </select>
+                </Field>
+                <Field label="SMTP 服务器地址"><input value={notifications.smtp_host || ""} onChange={(e) => setNotifications({ ...notifications, smtp_host: e.target.value })} placeholder="smtp.example.com" /></Field>
+                <NumberField label="SMTP 端口" min={1} max={65535} value={notifications.smtp_port ?? 587} onChange={(smtp_port) => setNotifications({ ...notifications, smtp_port })} />
+                <Field label="SMTP 用户名"><input value={notifications.smtp_username || ""} onChange={(e) => setNotifications({ ...notifications, smtp_username: e.target.value })} placeholder="noreply@example.com" /></Field>
+              </div>
+              <Field label="SMTP 密码 / 授权码"><input type="password" autoComplete="new-password" value={notifications.smtp_password || ""} onChange={(e) => setNotifications({ ...notifications, smtp_password: e.target.value })} /></Field>
+              <Toggle checked={Boolean(notifications.smtp_skip_tls_verify)} onChange={(smtp_skip_tls_verify) => setNotifications({ ...notifications, smtp_skip_tls_verify })} label="跳过 TLS 证书校验（自建邮箱自签证书时开启）" />
+            </>
+          ) : null}
+          {(notifications.email_provider === "resend" || notifications.email_provider === "sendgrid") ? (
+            <div className="settings-fields-grid">
+              <Field label={notifications.email_provider === "resend" ? "Resend API Key" : "SendGrid API Key"}><input type="password" autoComplete="new-password" value={notifications.email_api_key || ""} onChange={(e) => setNotifications({ ...notifications, email_api_key: e.target.value })} placeholder={notifications.email_provider === "resend" ? "re_..." : "SG...."} /></Field>
+              <Field label="自定义 API 地址（可选）"><input type="url" value={notifications.email_api_endpoint || ""} onChange={(e) => setNotifications({ ...notifications, email_api_endpoint: e.target.value })} placeholder={notifications.email_provider === "resend" ? "https://api.resend.com/emails" : "https://api.sendgrid.com/v3/mail/send"} /></Field>
+            </div>
+          ) : null}
+          {notifications.email_provider === "mailgun" ? (
+            <div className="settings-fields-grid">
+              <Field label="Mailgun API Key"><input type="password" autoComplete="new-password" value={notifications.email_api_key || ""} onChange={(e) => setNotifications({ ...notifications, email_api_key: e.target.value })} /></Field>
+              <Field label="Mailgun 发信域名"><input value={notifications.mailgun_domain || ""} onChange={(e) => setNotifications({ ...notifications, mailgun_domain: e.target.value })} placeholder="mg.example.com" /></Field>
+              <Field label="Mailgun 区域">
+                <select value={notifications.mailgun_region || "us"} onChange={(e) => setNotifications({ ...notifications, mailgun_region: e.target.value as "us" | "eu" })}>
+                  <option value="us">美国区域 (api.mailgun.net)</option>
+                  <option value="eu">欧洲区域 (api.eu.mailgun.net)</option>
+                </select>
+              </Field>
+              <Field label="自定义 API 地址（可选）"><input type="url" value={notifications.email_api_endpoint || ""} onChange={(e) => setNotifications({ ...notifications, email_api_endpoint: e.target.value })} placeholder="留空则按区域自动拼接" /></Field>
+            </div>
+          ) : null}
+          {notifications.email_provider === "webhook" ? (
+            <div className="settings-fields-grid">
+              <Field label="HTTP 接口地址"><input type="url" value={notifications.email_api_endpoint || ""} onChange={(e) => setNotifications({ ...notifications, email_api_endpoint: e.target.value })} placeholder="https://mail.example.com/api/send" /></Field>
+              <Field label="Bearer Token（可选）"><input type="password" autoComplete="new-password" value={notifications.email_api_key || ""} onChange={(e) => setNotifications({ ...notifications, email_api_key: e.target.value })} /></Field>
+            </div>
+          ) : null}
+          <Button type="button" variant="secondary" onClick={() => void save("notify-email-test", () => api.post("/api/admin/notify-config/test", { channel: "email" }), "测试邮件已发送")} disabled={saving.size > 0 || loadFailures.length > 0}>{saving.has("notify-email-test") ? <Spinner label="正在发送" /> : <><Mail size={16} />发送测试邮件</>}</Button>
+        </SettingSection>
         <SettingSection icon={<Bell size={19} />} title="事件通知" description="选择需要推送的管理事件"><div className="settings-check-list event-grid">{[["notify_login", "用户登录"], ["notify_subscribe_fetch", "订阅拉取"], ["notify_server_offline", "服务器离线"], ["notify_server_online", "服务器恢复"], ["notify_over_limit", "流量超限"], ["notify_package_expiring", "套餐即将到期"], ["notify_package_expired", "套餐已到期"], ["notify_user_registered", "用户注册"], ["notify_telegram_bound", "Telegram 绑定"], ["notify_cert_result", "证书操作"], ["notify_agent_long_offline", "Agent 长时离线"], ["notify_device_limit_exceeded", "设备数超限"]].map(([key, label]) => <label className="checkbox-row" key={key}><input type="checkbox" checked={Boolean(notifications[key as keyof NotificationSettings])} onChange={(e) => setNotifications({ ...notifications, [key]: e.target.checked })} /><span>{label}</span></label>)}</div></SettingSection>
         <SettingSection icon={<Gauge size={19} />} title="阈值与日报" description="通知触发条件"><Toggle checked={notifications.notify_daily_traffic} onChange={(notify_daily_traffic) => setNotifications({ ...notifications, notify_daily_traffic })} label="发送每日流量摘要" /><Toggle checked={notifications.notify_traffic_threshold} onChange={(notify_traffic_threshold) => setNotifications({ ...notifications, notify_traffic_threshold })} label="启用自定义流量阈值" /><div className="settings-fields-grid"><Field label="日报时间"><input type="time" value={notifications.notify_daily_traffic_time} onChange={(e) => setNotifications({ ...notifications, notify_daily_traffic_time: e.target.value })} /></Field><NumberField label="流量阈值（%）" min={1} max={100} value={notifications.notify_traffic_threshold_percent} onChange={(value) => setNotifications({ ...notifications, notify_traffic_threshold_percent: value })} /><NumberField label="到期提前（天）" min={1} max={365} value={notifications.notify_package_expiring_days} onChange={(value) => setNotifications({ ...notifications, notify_package_expiring_days: value })} /><NumberField label="Agent 离线（分钟）" min={1} max={1440} value={notifications.notify_agent_long_offline_minutes} onChange={(value) => setNotifications({ ...notifications, notify_agent_long_offline_minutes: value })} /><NumberField label="上下线容忍（秒）" min={0} value={notifications.notify_server_tolerance_seconds} onChange={(value) => setNotifications({ ...notifications, notify_server_tolerance_seconds: value })} /></div></SettingSection>
         <SaveRow label="保存通知设置" saving={saving.has("notifications")} disabled={saving.size > 0 || loadFailures.length > 0} />

@@ -37,6 +37,7 @@ import {
   PageHeader,
   Spinner,
   Surface,
+  Toggle,
 } from "./ui";
 import "./account-workbench.css";
 
@@ -471,16 +472,20 @@ function OAuthIdentitiesPanel({ notify, refreshKey }: { notify: Notify; refreshK
   const [binding, setBinding] = useState<string | null>(null);
   const [unbinding, setUnbinding] = useState<string | null>(null);
   const [confirmUnbind, setConfirmUnbind] = useState<string | null>(null);
+  const [ssoOnlyLogin, setSSOOnlyLogin] = useState(false);
+  const [savingPolicy, setSavingPolicy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [pubRes, identRes] = await Promise.all([
+      const [pubRes, identRes, policyRes] = await Promise.all([
         api.get<{ providers: { id: string; name: string }[] }>("/api/public/oauth/providers").catch(() => ({ providers: [] })),
         api.get<OAuthIdentityItem[]>("/api/user/oauth/identities").catch(() => []),
+        api.get<{ sso_only_login?: boolean }>("/api/user/oauth/login-policy").catch(() => ({ sso_only_login: false })),
       ]);
       setProviders(pubRes?.providers ?? []);
       setIdentities(Array.isArray(identRes) ? identRes : []);
+      setSSOOnlyLogin(Boolean(policyRes?.sso_only_login));
     } finally {
       setLoading(false);
     }
@@ -512,6 +517,20 @@ function OAuthIdentitiesPanel({ notify, refreshKey }: { notify: Notify; refreshK
       notify(err instanceof Error ? err.message : "解除绑定失败", "error");
     } finally {
       setUnbinding(null);
+    }
+  };
+
+  const toggleSSOOnly = async (next: boolean) => {
+    setSavingPolicy(true);
+    try {
+      const res = await api.put<{ sso_only_login?: boolean }>("/api/user/oauth/login-policy", { sso_only_login: next });
+      const applied = res?.sso_only_login ?? next;
+      setSSOOnlyLogin(Boolean(applied));
+      notify(applied ? "已关闭账密登录，仅允许 SSO 等三方登录" : "已恢复账密登录");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "更新登录策略失败", "error");
+    } finally {
+      setSavingPolicy(false);
     }
   };
 
@@ -571,7 +590,7 @@ function OAuthIdentitiesPanel({ notify, refreshKey }: { notify: Notify; refreshK
                       type="button"
                       variant="secondary"
                       onClick={() => setConfirmUnbind(providerId)}
-                      disabled={unbinding === providerId}
+                      disabled={unbinding === providerId || (ssoOnlyLogin && identities.length <= 1)}
                     >
                       {unbinding === providerId ? <Spinner label="正在解绑" /> : "解除绑定"}
                     </Button>
@@ -589,6 +608,21 @@ function OAuthIdentitiesPanel({ notify, refreshKey }: { notify: Notify; refreshK
               </div>
             );
           })}
+          <div className="account-oauth-policy">
+            <Toggle
+              checked={ssoOnlyLogin}
+              disabled={savingPolicy || (!ssoOnlyLogin && identities.length === 0)}
+              onChange={(next) => void toggleSSOOnly(next)}
+              label="关闭账密登录（仅允许 SSO 等三方登录）"
+            />
+            <p className="account-oauth-policy-note">
+              {identities.length === 0
+                ? "请先绑定至少一个第三方快捷登录账号后，再开启此开关。"
+                : ssoOnlyLogin
+                  ? "已开启仅限第三方登录：当前账号已禁用用户名和密码登录，如需解绑最后一个第三方账号请先关闭此开关。"
+                  : "开启后，当前账号将禁用用户名和密码登录，仅允许通过已绑定的第三方快捷登录进入。"}
+            </p>
+          </div>
         </div>
       )}
 

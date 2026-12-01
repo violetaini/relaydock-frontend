@@ -300,4 +300,36 @@ describe("account workbench", () => {
       URL.revokeObjectURL = originalRevokeObjectURL;
     }
   });
+
+  it("allows disabling password login only after binding an SSO identity", async () => {
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/user/profile") return normalProfile as T;
+      if (path === "/api/user/token") return { token: "sub-token" } as T;
+      if (path === "/api/user/api-tokens") return { success: true, tokens: [] } as T;
+      if (path === "/api/user/2fa/status") return { enabled: false } as T;
+      if (path === "/api/public/oauth/providers") return { providers: [{ id: "github", name: "GitHub" }] } as T;
+      if (path === "/api/user/oauth/identities") {
+        return [{ id: 1, provider: "github", oauth_id: "1001", email: "alice@example.com", name: "Alice" }] as T;
+      }
+      if (path === "/api/user/oauth/login-policy") return { sso_only_login: false, bound_count: 1 } as T;
+      throw new Error(`unexpected GET ${path}`);
+    });
+    const put = vi.spyOn(api, "put").mockImplementation(async <T,>(path: string, body?: unknown): Promise<T> => {
+      if (path === "/api/user/oauth/login-policy") {
+        return { sso_only_login: Boolean((body as { sso_only_login?: boolean })?.sso_only_login), bound_count: 1 } as T;
+      }
+      throw new Error(`unexpected PUT ${path}`);
+    });
+    const notify = vi.fn();
+    render(<AccountWorkbenchPage notify={notify} />);
+
+    const ssoSwitch = await screen.findByRole("switch", { name: /关闭账密登录/ });
+    expect(ssoSwitch).toBeEnabled();
+    expect(screen.getByRole("button", { name: "解除绑定" })).toBeEnabled();
+
+    fireEvent.click(ssoSwitch);
+    await waitFor(() => expect(put).toHaveBeenCalledWith("/api/user/oauth/login-policy", { sso_only_login: true }));
+    expect(notify).toHaveBeenCalledWith("已关闭账密登录，仅允许 SSO 等三方登录");
+    expect(screen.getByRole("button", { name: "解除绑定" })).toBeDisabled();
+  });
 });

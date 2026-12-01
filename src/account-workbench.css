@@ -445,6 +445,21 @@
 .account-oauth-action {
   flex-shrink: 0;
 }
+.account-oauth-policy {
+  margin-top: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--surface-muted);
+  display: grid;
+  gap: 6px;
+}
+.account-oauth-policy-note {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--text-soft);
+}
 
 /* 头像裁剪预览弹窗 */
 .avatar-crop-layout {

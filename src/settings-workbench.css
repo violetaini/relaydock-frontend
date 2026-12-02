@@ -24,7 +24,8 @@
 .branding-asset-upload:focus-within { color: var(--text); border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .branding-asset-upload > input { width: 1px; height: 1px; position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .settings-redeem-template { min-height: clamp(200px, 26vh, 300px) !important; resize: vertical; }
-.settings-fields-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
+.settings-fields-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; align-items: start; }
+.settings-fields-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; align-items: start; }
 .settings-check-list { padding: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; border: 1px solid var(--border); background: var(--surface-muted); }
 .settings-check-list .checkbox-row { min-height: 28px; }
 .permission-pages, .event-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -121,7 +122,7 @@
   .settings-group-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .settings-group-nav button { font-size: 12.5px; }
   .settings-workbench-section { padding: 18px; }
-  .settings-fields-grid, .permission-pages, .event-grid { grid-template-columns: 1fr 1fr; }
+  .settings-fields-grid, .settings-fields-grid-2, .permission-pages, .event-grid { grid-template-columns: 1fr 1fr; }
   .settings-check-list { grid-template-columns: 1fr; }
   .probe-server-picker-list { max-height: min(52vh, 390px); }
   .system-update-versions { grid-template-columns: 1fr 1fr; }
@@ -135,7 +136,7 @@
 }
 @media (max-width: 420px) {
   .settings-group-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .settings-fields-grid, .permission-pages, .event-grid, .system-update-versions { grid-template-columns: 1fr; }
+  .settings-fields-grid, .settings-fields-grid-2, .permission-pages, .event-grid, .system-update-versions { grid-template-columns: 1fr; }
   .probe-server-picker-toolbar { align-items: stretch; flex-direction: column; }
   .probe-server-picker-toolbar > .button { width: 100%; }
   .probe-server-picker-footer { align-items: stretch; flex-direction: column; }

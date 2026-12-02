@@ -856,7 +856,18 @@ describe("settings workbench", () => {
     expect(screen.queryByLabelText("通知 Bot Token")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("switch", { name: "启用邮件通知" }));
+
+    expect(screen.getByLabelText("发件人名称").closest(".settings-fields-grid-2")).toContainElement(screen.getByLabelText("发件人邮箱"));
+    expect(screen.getByLabelText("SMTP 用户名").closest(".settings-fields-grid-2")).toContainElement(screen.getByLabelText("SMTP 密码 / 授权码"));
+
+    fireEvent.change(screen.getByLabelText("发送方式 / 服务商"), { target: { value: "mailgun" } });
+    expect(screen.getByLabelText("Mailgun API Key").closest(".settings-fields-grid-2")).toContainElement(screen.getByLabelText("Mailgun 区域"));
+
+    fireEvent.change(screen.getByLabelText("发送方式 / 服务商"), { target: { value: "webhook" } });
+    expect(screen.getByLabelText("HTTP 接口地址").closest(".settings-fields-grid-2")).toContainElement(screen.getByLabelText("Bearer Token（可选）"));
+
     fireEvent.change(screen.getByLabelText("发送方式 / 服务商"), { target: { value: "resend" } });
+    expect(screen.getByLabelText("Resend API Key").closest(".settings-fields-grid-2")).toContainElement(screen.getByLabelText("自定义 API 地址（可选）"));
     fireEvent.change(screen.getByLabelText("发件人邮箱"), { target: { value: "noreply@example.com" } });
     fireEvent.change(screen.getByLabelText("接收通知邮箱", { exact: false }), { target: { value: "admin@example.com" } });
     fireEvent.change(screen.getByLabelText("Resend API Key"), { target: { value: "re_test_key" } });

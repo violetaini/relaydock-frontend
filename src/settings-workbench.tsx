@@ -1453,7 +1453,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
               <option value="webhook">自定义 HTTP 邮件接口（Webhook）</option>
             </select>
           </Field>
-          <div className="settings-fields-grid">
+          <div className="settings-fields-grid-2">
             <Field label="发件人名称"><input value={notifications.email_from_name || ""} onChange={(e) => setNotifications({ ...notifications, email_from_name: e.target.value })} placeholder="RelayDock" /></Field>
             <Field label="发件人邮箱"><input type="email" value={notifications.email_from_address || ""} onChange={(e) => setNotifications({ ...notifications, email_from_address: e.target.value })} placeholder="noreply@example.com" /></Field>
           </div>
@@ -1479,20 +1479,22 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
                 </Field>
                 <Field label="SMTP 服务器地址"><input value={notifications.smtp_host || ""} onChange={(e) => setNotifications({ ...notifications, smtp_host: e.target.value })} placeholder="smtp.example.com" /></Field>
                 <NumberField label="SMTP 端口" min={1} max={65535} value={notifications.smtp_port ?? 587} onChange={(smtp_port) => setNotifications({ ...notifications, smtp_port })} />
-                <Field label="SMTP 用户名"><input value={notifications.smtp_username || ""} onChange={(e) => setNotifications({ ...notifications, smtp_username: e.target.value })} placeholder="noreply@example.com" /></Field>
               </div>
-              <Field label="SMTP 密码 / 授权码"><input type="password" autoComplete="new-password" value={notifications.smtp_password || ""} onChange={(e) => setNotifications({ ...notifications, smtp_password: e.target.value })} /></Field>
+              <div className="settings-fields-grid-2">
+                <Field label="SMTP 用户名"><input value={notifications.smtp_username || ""} onChange={(e) => setNotifications({ ...notifications, smtp_username: e.target.value })} placeholder="noreply@example.com" /></Field>
+                <Field label="SMTP 密码 / 授权码"><input type="password" autoComplete="new-password" value={notifications.smtp_password || ""} onChange={(e) => setNotifications({ ...notifications, smtp_password: e.target.value })} /></Field>
+              </div>
               <Toggle checked={Boolean(notifications.smtp_skip_tls_verify)} onChange={(smtp_skip_tls_verify) => setNotifications({ ...notifications, smtp_skip_tls_verify })} label="跳过 TLS 证书校验（自建邮箱自签证书时开启）" />
             </>
           ) : null}
           {(notifications.email_provider === "resend" || notifications.email_provider === "sendgrid") ? (
-            <div className="settings-fields-grid">
+            <div className="settings-fields-grid-2">
               <Field label={notifications.email_provider === "resend" ? "Resend API Key" : "SendGrid API Key"}><input type="password" autoComplete="new-password" value={notifications.email_api_key || ""} onChange={(e) => setNotifications({ ...notifications, email_api_key: e.target.value })} placeholder={notifications.email_provider === "resend" ? "re_..." : "SG...."} /></Field>
               <Field label="自定义 API 地址（可选）"><input type="url" value={notifications.email_api_endpoint || ""} onChange={(e) => setNotifications({ ...notifications, email_api_endpoint: e.target.value })} placeholder={notifications.email_provider === "resend" ? "https://api.resend.com/emails" : "https://api.sendgrid.com/v3/mail/send"} /></Field>
             </div>
           ) : null}
           {notifications.email_provider === "mailgun" ? (
-            <div className="settings-fields-grid">
+            <div className="settings-fields-grid-2">
               <Field label="Mailgun API Key"><input type="password" autoComplete="new-password" value={notifications.email_api_key || ""} onChange={(e) => setNotifications({ ...notifications, email_api_key: e.target.value })} /></Field>
               <Field label="Mailgun 发信域名"><input value={notifications.mailgun_domain || ""} onChange={(e) => setNotifications({ ...notifications, mailgun_domain: e.target.value })} placeholder="mg.example.com" /></Field>
               <Field label="Mailgun 区域">
@@ -1505,7 +1507,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
             </div>
           ) : null}
           {notifications.email_provider === "webhook" ? (
-            <div className="settings-fields-grid">
+            <div className="settings-fields-grid-2">
               <Field label="HTTP 接口地址"><input type="url" value={notifications.email_api_endpoint || ""} onChange={(e) => setNotifications({ ...notifications, email_api_endpoint: e.target.value })} placeholder="https://mail.example.com/api/send" /></Field>
               <Field label="Bearer Token（可选）"><input type="password" autoComplete="new-password" value={notifications.email_api_key || ""} onChange={(e) => setNotifications({ ...notifications, email_api_key: e.target.value })} /></Field>
             </div>

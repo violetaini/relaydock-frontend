@@ -517,6 +517,7 @@ describe("settings workbench", () => {
     const tablist = await screen.findByRole("tablist", { name: "设置分组" });
     const generalTab = within(tablist).getByRole("tab", { name: "基础" });
     const securityTab = within(tablist).getByRole("tab", { name: "安全" });
+    const pluginTab = within(tablist).getByRole("tab", { name: "插件市场" });
     const permissionsTab = within(tablist).getByRole("tab", { name: "权限" });
     const maintenanceTab = within(tablist).getByRole("tab", { name: "维护" });
     expect(within(tablist).queryByRole("tab", { name: "账户" })).not.toBeInTheDocument();
@@ -536,6 +537,10 @@ describe("settings workbench", () => {
 
     securityTab.focus();
     fireEvent.keyDown(securityTab, { key: "ArrowRight" });
+    expect(pluginTab).toHaveFocus();
+    expect(pluginTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel", { name: "插件市场" })).toBeVisible();
+    fireEvent.keyDown(pluginTab, { key: "ArrowRight" });
     expect(permissionsTab).toHaveFocus();
     expect(permissionsTab).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(permissionsTab, { key: "End" });

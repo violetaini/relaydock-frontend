@@ -1,7 +1,7 @@
 {
   "name": "relaydock-console",
   "private": true,
-  "version": "0.6.55",
+  "version": "0.6.56",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -13,6 +13,9 @@
   },
   "dependencies": {
     "@vitejs/plugin-react": "6.0.3",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-search": "0.16.0",
+    "@xterm/xterm": "6.0.0",
     "country-flag-icons": "1.6.20",
     "js-yaml": "^5.5.0",
     "lucide-react": "1.25.0",

@@ -1,0 +1,54 @@
+.webssh-panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.webssh-header,
+.webssh-header > div,
+.webssh-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.webssh-header {
+  justify-content: space-between;
+}
+
+.webssh-controls {
+  align-items: end;
+}
+
+.webssh-header span,
+.webssh-panel > p {
+  font-size: 0.875rem;
+}
+
+.webssh-panel > p {
+  margin: 0;
+}
+
+.webssh-viewport {
+  min-width: 0;
+  min-height: 0;
+  height: clamp(22rem, 56vh, 50rem);
+  overflow: hidden;
+  padding: 10px;
+  border-radius: 12px;
+  background: #111318;
+}
+
+.webssh-panel:fullscreen {
+  grid-template-rows: auto auto 1fr;
+  overflow: auto;
+  background: #111318;
+  color: #dde2ed;
+}
+
+.webssh-panel:fullscreen .webssh-viewport {
+  height: auto;
+  min-height: 12rem;
+}

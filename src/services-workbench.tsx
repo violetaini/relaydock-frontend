@@ -1061,7 +1061,10 @@ function routingRuleValues(rule: XrayRoutingRule, key: string): string[] {
 }
 
 function parseRoutingValues(value: string): string[] {
-  return value.split(/[\n,]/).map((item) => item.trim()).filter(Boolean);
+  return value
+    .split(/[\n,]/)
+    .map((item) => item.trim().replace(/^(['"])(.*)\1$/, "$2").trim())
+    .filter(Boolean);
 }
 
 const xrayRoutingProtocols = ["http", "tls", "bittorrent", "quic"];

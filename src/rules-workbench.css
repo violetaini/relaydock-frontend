@@ -31,7 +31,7 @@
 .rw-kind-picker button.is-active { color: var(--accent-readable, var(--accent)); background: var(--accent-soft); }
 .rw-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 14px; }
 .rw-toggle-field { min-height: 64px; display: flex; align-items: center; }
-.rw-code-editor { min-height: 290px !important; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px !important; line-height: 1.62 !important; tab-size: 2; }
+.rw-code-editor { padding: 12px 14px; min-height: 290px !important; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px !important; line-height: 1.62 !important; tab-size: 2; }
 .rw-rule-file-editor { min-height: 430px !important; }
 
 /* Merge mode before/after visual guide */

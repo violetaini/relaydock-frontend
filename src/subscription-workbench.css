@@ -281,7 +281,7 @@
 .sm-override-chip input { margin:0; }
 
 
-.sm-search select { max-width:150px;min-width:110px;border:0;background:transparent;color:var(--text);padding:8px;font:inherit; }
+.sm-search select { max-width:150px;min-width:110px;border:0!important;background-color:transparent!important;box-shadow:none!important;color:var(--text);padding:8px 32px 8px 12px;font:inherit; }
 .sm-delivery-panel { display:grid;gap:16px;min-width:0; }
 .sm-delivery-actions { display:flex;flex-wrap:wrap;gap:8px; }
 .sm-delivery-qr { display:grid;justify-items:center;gap:12px; }

@@ -37,7 +37,7 @@
 .probe-server-picker-toolbar { display: flex; align-items: center; gap: 10px; }
 .probe-server-picker-search { min-width: 0; flex: 1 1 auto; min-height: 42px; padding: 0 11px; display: flex; align-items: center; gap: 9px; border: 1px solid var(--border-strong); background: var(--surface-muted); color: var(--text-soft); }
 .probe-server-picker-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
-.probe-server-picker-search input { min-width: 0; width: 100%; min-height: 38px; padding: 0; border: 0; outline: 0; background: transparent; }
+.probe-server-picker-search input { min-width: 0; width: 100%; min-height: 36px !important; padding: 0; border: 0 !important; box-shadow: none !important; outline: 0 !important; background: transparent !important; }
 .probe-server-picker-toolbar > .button { flex: 0 0 auto; min-width: 82px; justify-content: center; }
 .probe-server-picker-list { max-height: min(50vh, 440px); overflow: auto; border: 1px solid var(--border); background: var(--surface-muted); }
 .probe-server-picker-option { min-height: 56px; padding: 9px 12px; display: flex; align-items: center; gap: 11px; border-bottom: 1px solid color-mix(in srgb, var(--border) 78%, transparent); cursor: pointer; }
@@ -62,7 +62,7 @@
 .tgbot-id-input > span { min-height: 27px; max-width: 100%; padding: 3px 4px 3px 8px; display: inline-flex; align-items: center; gap: 5px; color: var(--text); border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border)); border-radius: 5px; background: var(--accent-soft); font-size: 13px; font-weight: 680; font-variant-numeric: tabular-nums; }
 .tgbot-id-input > span button { width: 20px; height: 20px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--text-soft); border: 0; border-radius: 3px; background: transparent; cursor: pointer; }
 .tgbot-id-input > span button:hover { color: var(--red); background: var(--red-soft); }
-.tgbot-id-input input { min-width: 160px; height: 28px; padding: 0 4px; flex: 1; border: 0; outline: 0; background: transparent; box-shadow: none; font-size: 13.5px; }
+.tgbot-id-input input { min-width: 160px; height: 28px; min-height: 28px !important; padding: 0 4px; flex: 1; border: 0 !important; outline: 0 !important; background: transparent !important; box-shadow: none !important; font-size: 13.5px; }
 .tgbot-preview-note { margin: -6px 0 0; color: var(--text-soft); font-size: 13px; line-height: 1.5; }
 .tgbot-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .tgbot-links > a:only-child { grid-column: 1 / -1; }

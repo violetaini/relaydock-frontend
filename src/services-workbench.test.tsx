@@ -2257,4 +2257,34 @@ describe("service management workbench", () => {
     expect(within(dialog).getByLabelText("路由出站 Tag")).toHaveValue("direct");
     expect(notify).not.toHaveBeenCalled();
   });
+
+  it("strips accidental surrounding quotes from pasted routing domain entries", async () => {
+    mockServerReads([onlineServer], {
+      outbounds: [{ tag: "proxy-out", protocol: "vless" }],
+      routing: { rules: [{ type: "field", outboundTag: "proxy-out" }] },
+    });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "管理" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
+    await waitFor(() => expect(within(dialog).getByText("0.3.0")).toBeInTheDocument());
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Xray 设置" }));
+    fireEvent.click(within(dialog).getByRole("tab", { name: "路由规则" }));
+    await within(dialog).findByRole("button", { name: "删除路由规则 1" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "添加规则" }));
+    const ruleDialog = await screen.findByRole("dialog", { name: "添加路由规则" });
+    fireEvent.change(within(ruleDialog).getByRole("textbox", { name: "路由域名" }), { target: { value: '"geosite:openai", "geosite:anthropic"' } });
+    fireEvent.change(within(ruleDialog).getByLabelText("路由出站 Tag"), { target: { value: "proxy-out" } });
+    fireEvent.click(within(ruleDialog).getByRole("button", { name: "创建规则" }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote/routing?server_id=11", {
+      action: "add_rule_hot",
+      rule: {
+        type: "field",
+        domain: ["geosite:openai", "geosite:anthropic"],
+        outboundTag: "proxy-out",
+      },
+    }));
+  });
 });

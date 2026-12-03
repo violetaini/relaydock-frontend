@@ -653,6 +653,7 @@
 }
 
 .nw-code-editor {
+  padding: 12px 14px;
   min-height: 220px;
   resize: vertical;
   tab-size: 2;
@@ -1255,10 +1256,12 @@
 
 .nw-chip-input input {
   min-width: 120px;
-  min-height: 28px;
-  border: 0;
-  outline: 0;
-  background: transparent;
+  min-height: 28px !important;
+  padding: 0 4px;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
   flex: 1;
   color: var(--text);
   font-size: 13px;

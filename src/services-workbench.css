@@ -704,7 +704,7 @@
 
 .xray-settings-shell { min-height: clamp(470px, 64vh, 690px); display: flex; flex-direction: column; gap: 14px; }
 .xray-settings-tabs { display: flex; align-items: center; overflow-x: auto; border: 1px solid var(--border); background: var(--surface-muted); }
-.xray-settings-tabs button { min-height: 40px; padding: 0 14px; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; border-right: 1px solid var(--border); color: var(--text-soft); background: transparent; font-size: 13.5px; font-weight: 650; }
+.xray-settings-tabs button { min-height: 44px; padding: 0 18px; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; border-right: 1px solid var(--border); color: var(--text-soft); background: transparent; font-size: 15px; font-weight: 650; }
 .xray-settings-tabs button:last-child { border-right: 0; }
 .xray-settings-tabs button:hover { color: var(--text); background: var(--surface); }
 .xray-settings-tabs button.is-active { color: var(--accent); background: var(--surface); box-shadow: inset 0 -2px var(--accent); }
@@ -1194,27 +1194,28 @@
 /* Compact, scan-first Xray tables model the 3x-ui configuration workflow. */
 .xray3-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-muted); }
 .xray3-table { width: 100%; min-width: 940px; border-collapse: collapse; table-layout: fixed; }
-.xray3-table th, .xray3-table td { min-width: 0; padding: 10px 11px; border-bottom: 1px solid var(--border); color: var(--text-soft); font-size: 13px; text-align: left; vertical-align: middle; }
-.xray3-table th { color: var(--text); background: color-mix(in srgb, var(--surface-raised) 76%, var(--surface-muted)); font-size: 13.5px; font-weight: 750; white-space: nowrap; }
+.xray3-table th, .xray3-table td { min-width: 0; padding: 12px 14px; border-bottom: 1px solid var(--border); color: var(--text-soft); font-size: 14px; text-align: left; vertical-align: middle; }
+:root .xray3-table th { color: var(--text); background: color-mix(in srgb, var(--surface-raised) 76%, var(--surface-muted)); font-size: 14.5px; font-weight: 750; white-space: nowrap; }
 .xray3-table tr:last-child td { border-bottom: 0; }
 .xray3-table td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.xray3-table th:first-child, .xray3-table td:first-child { width: 58px; }
-.xray3-table th:last-child, .xray3-table td:last-child { width: 156px; }
+.xray3-table th:first-child, .xray3-table td:first-child { width: 68px; padding-left: 18px; }
+.xray3-table th:last-child, .xray3-table td:last-child { width: 184px; padding-right: 24px; text-align: right; overflow: visible; text-overflow: clip; }
+.xray3-table .badge { font-size: 13px; padding: 3px 10px; min-height: 25px; }
 .xray3-table tbody tr:hover { background: color-mix(in srgb, var(--accent-soft) 28%, transparent); }
-.xray3-cell-stack { min-width: 0; display: inline-flex; flex-direction: column; gap: 2px; vertical-align: top; }
+.xray3-cell-stack { min-width: 0; display: inline-flex; flex-direction: column; gap: 3px; vertical-align: top; }
 .xray3-cell-stack > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.xray3-rule-order { display: inline-flex; align-items: center; gap: 5px; color: var(--text-soft); }
+.xray3-rule-order { display: inline-flex; align-items: center; gap: 6px; color: var(--text-soft); }
 .xray3-rule-order svg { color: var(--text-faint); }
-.xray3-row-actions { display: inline-flex; align-items: center; gap: 2px; }
-.xray3-row-actions .icon-button { width: 28px; height: 28px; }
+.xray3-row-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.xray3-row-actions .icon-button { width: 32px; height: 32px; }
 .xray3-primary { display: block; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
 .xray3-outbound-table { min-width: 780px; }
-.xray3-outbound-table th:first-child, .xray3-outbound-table td:first-child { width: 52px; }
+.xray3-outbound-table th:first-child, .xray3-outbound-table td:first-child { width: 60px; padding-left: 18px; }
 .xray3-outbound-table th:nth-child(2), .xray3-outbound-table td:nth-child(2) { width: 18%; }
 .xray3-outbound-table th:nth-child(3), .xray3-outbound-table td:nth-child(3) { width: 13%; }
 .xray3-outbound-table th:nth-child(5), .xray3-outbound-table td:nth-child(5),
 .xray3-outbound-table th:nth-child(6), .xray3-outbound-table td:nth-child(6) { width: 12%; }
-.xray3-outbound-table th:last-child, .xray3-outbound-table td:last-child { width: 140px; }
+.xray3-outbound-table th:last-child, .xray3-outbound-table td:last-child { width: 172px; padding-right: 24px; text-align: right; overflow: visible; text-overflow: clip; }
 .xray-editor-tabs { display: flex; align-items: center; gap: 18px; border-bottom: 1px solid var(--border); }
 .xray-editor-tabs button { min-height: 36px; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; color: var(--text-soft); background: transparent; font-size: 12px; font-weight: 700; cursor: pointer; }
 .xray-editor-tabs button:hover, .xray-editor-tabs button.is-active { color: var(--accent); border-bottom-color: var(--accent); }

@@ -55,6 +55,8 @@ type DirectoryListingResponse = {
 
 type TerminalState = "idle" | "connecting" | "online";
 
+const MAX_PENDING_OUTPUT_BYTES = 256 * 1024;
+
 const QUICK_COMMANDS: Array<{ label: string; command: string }> = [
   { label: "ls -la", command: "ls -la\n" },
   { label: "df -h", command: "df -h\n" },
@@ -157,8 +159,12 @@ export default function WebSSHPanel({
   const viewport = useRef<HTMLDivElement | null>(null);
   const renderer = useRef<HTMLIFrameElement | null>(null);
   const terminalPort = useRef<MessagePort | null>(null);
+  const rendererReadyRef = useRef(false);
+  const terminalOnline = useRef(false);
+  const pendingOutput = useRef<{ frames: ArrayBuffer[]; bytes: number }>({ frames: [], bytes: 0 });
   const socketRef = useRef<WebSocket | null>(null);
   const sessionAbort = useRef<AbortController | null>(null);
+  const initialFilesRequested = useRef(false);
   const sizeRef = useRef<{ rows: number; cols: number } | null>(null);
   const mounted = useRef(true);
   const onUninstalledRef = useRef(onUninstalled);
@@ -166,7 +172,6 @@ export default function WebSSHPanel({
   const statusRef = useRef(status);
   statusRef.current = status;
   const manualDisconnectRef = useRef(false);
-  const connectingRef = useRef(false);
   const reconnectAttemptRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
@@ -196,7 +201,7 @@ export default function WebSSHPanel({
   useEffect(() => {
     mounted.current = true;
     manualDisconnectRef.current = false;
-    connectingRef.current = false;
+    initialFilesRequested.current = false;
     reconnectAttemptRef.current = 0;
     clearReconnectTimers();
     setDisconnected(false);
@@ -222,7 +227,11 @@ export default function WebSSHPanel({
       clearReconnectTimers();
       request.abort();
       sessionAbort.current?.abort();
+      sessionAbort.current = null;
       socketRef.current?.close();
+      socketRef.current = null;
+      terminalOnline.current = false;
+      pendingOutput.current = { frames: [], bytes: 0 };
       terminalPort.current?.close();
     };
   }, [clearReconnectTimers, path]);
@@ -266,10 +275,13 @@ export default function WebSSHPanel({
   }, [path, status.agent_state, status.enabled, status.files_supported, status.plugin_enabled]);
 
   useEffect(() => {
-    if (filesOpen && status.files_supported && status.ready && !filesLoadedOnce && !filesLoading) {
-      void loadDirectory(currentDir);
+    if (!status.ready || !status.files_supported) {
+      initialFilesRequested.current = false;
+    } else if (filesOpen && !initialFilesRequested.current) {
+      initialFilesRequested.current = true;
+      void loadDirectory();
     }
-  }, [currentDir, filesLoadedOnce, filesLoading, filesOpen, loadDirectory, status.files_supported, status.ready]);
+  }, [filesOpen, loadDirectory, status.files_supported, status.ready]);
 
   const scheduleAutoReconnect = useCallback((reason?: string) => {
     if (!mounted.current || manualDisconnectRef.current || !statusRef.current.ready) {
@@ -294,12 +306,15 @@ export default function WebSSHPanel({
     }, delayMs);
   }, [clearReconnectTimers]);
 
-  function closeSession(reason?: string, options?: { manual?: boolean }) {
+  function closeSession(reason?: string, options?: { manual?: boolean; stopReconnect?: boolean }) {
     socketRef.current = null;
+    terminalOnline.current = false;
+    pendingOutput.current = { frames: [], bytes: 0 };
     if (!mounted.current) return;
     setState("idle");
     terminalPort.current?.postMessage({ type: "status", online: false });
-    if (options?.manual) {
+    if (options?.manual || options?.stopReconnect) {
+      manualDisconnectRef.current = true;
       clearReconnectTimers();
       setDisconnected(true);
       setManualDisconnected(true);
@@ -316,7 +331,7 @@ export default function WebSSHPanel({
   }
 
   function postResize() {
-    if (socketRef.current?.readyState === WebSocket.OPEN && sizeRef.current) {
+    if (terminalOnline.current && socketRef.current?.readyState === WebSocket.OPEN && sizeRef.current) {
       socketRef.current.send(JSON.stringify(sizeRef.current));
     }
   }
@@ -327,17 +342,27 @@ export default function WebSSHPanel({
     terminalPort.current?.close();
     const channel = new MessageChannel();
     terminalPort.current = channel.port1;
+    rendererReadyRef.current = false;
     setRendererReady(false);
     setRendererFailed(false);
     channel.port1.onmessage = (event) => {
+      if (terminalPort.current !== channel.port1) return;
       const data = event.data;
       if (!data || typeof data !== "object") return;
       if (data.type === "ready") {
         if (typeof data.rows === "number" && typeof data.cols === "number") {
           sizeRef.current = { rows: data.rows, cols: data.cols };
         }
+        rendererReadyRef.current = true;
         setRendererReady(true);
         setRendererFailed(false);
+        channel.port1.postMessage({ type: "status", online: terminalOnline.current });
+        for (const buffer of pendingOutput.current.frames) {
+          channel.port1.postMessage({ type: "output", data: buffer }, [buffer]);
+        }
+        pendingOutput.current = { frames: [], bytes: 0 };
+        postResize();
+        if (terminalOnline.current) renderer.current?.focus();
         return;
       }
       if (data.type === "size" && typeof data.rows === "number" && typeof data.cols === "number") {
@@ -345,7 +370,7 @@ export default function WebSSHPanel({
         postResize();
         return;
       }
-      if (data.type === "input" && typeof data.data === "string" && socketRef.current?.readyState === WebSocket.OPEN) {
+      if (data.type === "input" && typeof data.data === "string" && terminalOnline.current && socketRef.current?.readyState === WebSocket.OPEN) {
         socketRef.current.send(new TextEncoder().encode(data.data));
       }
     };
@@ -384,6 +409,8 @@ export default function WebSSHPanel({
     manualDisconnectRef.current = true;
     clearReconnectTimers();
     sessionAbort.current?.abort();
+    sessionAbort.current = null;
+    setSaving(false);
     const sock = socketRef.current;
     socketRef.current = null;
     sock?.close();
@@ -391,15 +418,13 @@ export default function WebSSHPanel({
   }
 
   async function connect() {
-    if (!statusRef.current.ready || !rendererReady || connectingRef.current || state !== "idle") return;
-    connectingRef.current = true;
+    if (!statusRef.current.ready || socketRef.current || sessionAbort.current) return;
     manualDisconnectRef.current = false;
     clearReconnectTimers();
     setManualDisconnected(false);
     setSaving(true);
     setMessage("");
     setState("connecting");
-    sessionAbort.current?.abort();
     const sessionRequest = new AbortController();
     sessionAbort.current = sessionRequest;
     try {
@@ -410,59 +435,78 @@ export default function WebSSHPanel({
       socket.binaryType = "arraybuffer";
       socketRef.current = socket;
       socket.onopen = () => {
-        socket.send(session.ticket);
+        if (socketRef.current === socket) socket.send(session.ticket);
       };
-      socket.onmessage = async (event) => {
+      socket.onmessage = (event) => {
+        if (socketRef.current !== socket) return;
         if (typeof event.data === "string") {
           if (event.data === "ready") {
             openedReady = true;
-            connectingRef.current = false;
+            terminalOnline.current = true;
             reconnectAttemptRef.current = 0;
             clearReconnectTimers();
             setDisconnected(false);
             setManualDisconnected(false);
             setMessage("");
             setState("online");
-            terminalPort.current?.postMessage({ type: "status", online: true });
+            if (rendererReadyRef.current) {
+              terminalPort.current?.postMessage({ type: "status", online: true });
+              renderer.current?.focus();
+            }
             postResize();
-            renderer.current?.focus();
             return;
           }
           if (event.data) setMessage(event.data);
           return;
         }
-        const buffer = event.data instanceof Blob ? await event.data.arrayBuffer() : event.data;
+        const buffer = event.data;
         if (buffer instanceof ArrayBuffer) {
-          terminalPort.current?.postMessage({ type: "output", data: buffer }, [buffer]);
+          const pending = pendingOutput.current;
+          if (rendererReadyRef.current) {
+            terminalPort.current?.postMessage({ type: "output", data: buffer }, [buffer]);
+          } else if (pending.bytes + buffer.byteLength <= MAX_PENDING_OUTPUT_BYTES) {
+            pending.frames.push(buffer);
+            pending.bytes += buffer.byteLength;
+          }
         }
       };
       socket.onclose = (event) => {
         if (socketRef.current !== socket) return;
-        connectingRef.current = false;
+        if (event?.reason === "terminal session replaced") {
+          closeSession("此节点的终端已在另一窗口打开。", { stopReconnect: true });
+          return;
+        }
         closeSession(event?.reason || (!openedReady ? "终端连接已关闭" : "终端连接已断开"));
       };
     } catch (error) {
-      connectingRef.current = false;
       if (!mounted.current || sessionRequest.signal.aborted) return;
       if (error instanceof ApiError && error.status === 404) {
         onUninstalledRef.current?.();
         return;
       }
+      if (error instanceof ApiError && error.status === 429) {
+        closeSession("面板的终端连接已满，请关闭其他节点的终端后重试。", { stopReconnect: true });
+        return;
+      }
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 409)) {
+        closeSession(error.status === 409 ? "此节点已有终端连接。" : "当前登录没有终端权限。", { stopReconnect: true });
+        return;
+      }
       closeSession(statusError(error, "无法建立终端连接"));
     } finally {
-      if (socketRef.current === null) {
-        connectingRef.current = false;
+      if (sessionAbort.current === sessionRequest) {
+        sessionAbort.current = null;
+        if (mounted.current) setSaving(false);
       }
-      if (mounted.current) setSaving(false);
     }
   }
   connectRef.current = connect;
 
   useEffect(() => {
-    if (status.ready && rendererReady && state === "idle" && !manualDisconnectRef.current && reconnectTimerRef.current === null && !disconnected) {
+    if (status.ready && state === "idle" && !manualDisconnectRef.current && reconnectTimerRef.current === null && !disconnected) {
       void connectRef.current();
     }
-  }, [disconnected, rendererReady, state, status.ready]);
+  }, [disconnected, state, status.ready]);
 
   async function fullscreen() {
     const element = viewport.current;
@@ -637,7 +681,7 @@ export default function WebSSHPanel({
               断开连接
             </Button>
           ) : status.ready && state === "idle" && disconnected ? (
-            <Button type="button" className="webssh-primary-action" disabled={saving || !rendererReady} onClick={() => void connect()}>
+            <Button type="button" className="webssh-primary-action" disabled={saving} onClick={() => void connect()}>
               <PlugZap size={15} />
               重新连接
             </Button>
@@ -1100,8 +1144,8 @@ export default function WebSSHPanel({
             />
           </div>
           <div className="webssh-terminal-footer">
-            <span>WS-TLS · 隔离沙箱渲染 · PTY</span>
-            <span>{status.files_supported ? "已开启远程文件浏览与传输 (v1)" : "仅终端模式（升级 Agent 启用文件管理）"}</span>
+            <span>WebSSH · TLS</span>
+            <span>{status.files_supported ? "远程文件管理已开启" : "仅终端模式（升级 Agent 启用文件管理）"}</span>
           </div>
         </div>
       </div>

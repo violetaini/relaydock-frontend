@@ -34,7 +34,7 @@ class Socket {
   bufferedAmount = 0;
   onopen?: () => void;
   onmessage?: (event: { data: string | ArrayBuffer }) => void;
-  onclose?: () => void;
+  onclose?: (event?: { reason: string }) => void;
   send = vi.fn();
   close = vi.fn();
   constructor(public url: string) { Socket.instances.push(this); }
@@ -223,6 +223,72 @@ it("shows disconnected status and automatically reconnects unless manually disco
       await vi.advanceTimersByTimeAsync(5000);
     });
     expect(Socket.instances).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("connects the terminal while the initial file listing and renderer are still loading", async () => {
+  let finishListing: (value: unknown) => void = () => {};
+  get.mockImplementation((url: string) =>
+    url.includes("/files") ? new Promise((resolve) => { finishListing = resolve; }) : Promise.resolve(available),
+  );
+  post.mockResolvedValue({ ticket: "parallel-ticket" });
+  render(<WebSSHPanel serverId={7} serverName="Aliyun HK" initialStatus={available} />);
+
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  expect(get).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files?path=~");
+  const [socket] = Socket.instances;
+  socket.onopen?.();
+  const prompt = new TextEncoder().encode("root@aliyun-hk:~# ").buffer;
+  await act(async () => {
+    socket.onmessage?.({ data: "ready" });
+    socket.onmessage?.({ data: prompt });
+  });
+  expect(RendererChannel.instances).toHaveLength(0);
+  const frame = screen.getByTitle("Aliyun HK 终端") as HTMLIFrameElement;
+  vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  const [renderer] = RendererChannel.instances;
+  await act(async () => {
+    renderer.port1.onmessage({ data: { type: "ready", rows: 30, cols: 120 } });
+  });
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "output", data: prompt }, [prompt]);
+  expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ rows: 30, cols: 120 }));
+
+  await act(async () => {
+    finishListing({ success: true, path: "/root", parent: "/", entries: [] });
+  });
+  expect(screen.getByDisplayValue("/root")).toBeInTheDocument();
+});
+
+it("holds PTY input until ready and does not auto-reconnect over a replacement", async () => {
+  post.mockResolvedValue({ ticket: "replacement-ticket" });
+  render(<WebSSHPanel serverId={7} serverName="BOIL HKT" initialStatus={available} />);
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  const [socket] = Socket.instances;
+  socket.onopen?.();
+  const frame = screen.getByTitle("BOIL HKT 终端") as HTMLIFrameElement;
+  vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  const [renderer] = RendererChannel.instances;
+  await act(async () => {
+    renderer.port1.onmessage({ data: { type: "ready", rows: 30, cols: 120 } });
+    renderer.port1.onmessage({ data: { type: "size", rows: 31, cols: 121 } });
+    renderer.port1.onmessage({ data: { type: "input", data: "whoami\n" } });
+  });
+  expect(socket.send.mock.calls).toEqual([["replacement-ticket"]]);
+  await act(async () => { socket.onmessage?.({ data: "ready" }); });
+  expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ rows: 31, cols: 121 }));
+
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      socket.onclose?.({ reason: "terminal session replaced" });
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(screen.getByText("此节点的终端已在另一窗口打开。")).toBeInTheDocument();
+    expect(Socket.instances).toHaveLength(1);
   } finally {
     vi.useRealTimers();
   }

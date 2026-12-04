@@ -3,23 +3,36 @@ import {
   ArrowRight,
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Clipboard,
   Download,
+  Eraser,
   File as FileIcon,
+  FileArchive,
+  FileCode2,
+  FileImage,
+  FileText,
   Folder,
   FolderOpen,
   FolderPlus,
   Home,
+  Keyboard,
   Link2,
   Maximize2,
+  PanelRightClose,
+  PanelRightOpen,
   Pencil,
   PlugZap,
   RefreshCw,
   Search,
+  Server,
   Terminal,
   TerminalSquare,
   Trash2,
   Upload,
   X,
+  Zap,
 } from "lucide-react";
 import { api, ApiError, getToken } from "./api";
 import { Button } from "./ui";
@@ -112,6 +125,88 @@ function buildBreadcrumbs(dirPath: string): Array<{ label: string; path: string 
   return crumbs;
 }
 
+const MOBILE_VIRTUAL_KEYS: ReadonlyArray<{ label: string; sequence: string; title: string }> = [
+  { label: "Esc", sequence: "\x1b", title: "Escape" },
+  { label: "Tab", sequence: "\t", title: "Tab 补全" },
+  { label: "^C", sequence: "\x03", title: "Ctrl+C 中断" },
+  { label: "^D", sequence: "\x04", title: "Ctrl+D 退出" },
+  { label: "^L", sequence: "\x0c", title: "Ctrl+L 清屏" },
+  { label: "↑", sequence: "\x1b[A", title: "上一条历史" },
+  { label: "↓", sequence: "\x1b[B", title: "下一条历史" },
+  { label: "←", sequence: "\x1b[D", title: "左移" },
+  { label: "→", sequence: "\x1b[C", title: "右移" },
+  { label: "/", sequence: "/", title: "斜杠 /" },
+  { label: "-", sequence: "-", title: "连字符 -" },
+  { label: "|", sequence: "|", title: "管道 |" },
+  { label: "~", sequence: "~", title: "主目录 ~" },
+];
+
+function sendSocketText(socket: WebSocket | null, text: string) {
+  if (!socket || socket.readyState !== WebSocket.OPEN || !text) return;
+  const bytes = new TextEncoder().encode(text);
+  for (let offset = 0; offset < bytes.length; offset += MAX_TERMINAL_FRAME_BYTES) {
+    socket.send(bytes.subarray(offset, offset + MAX_TERMINAL_FRAME_BYTES));
+  }
+}
+
+function applyTerminalModifiers(input: string, ctrlActive: boolean, altActive: boolean): {
+  text: string;
+  usedCtrl: boolean;
+  usedAlt: boolean;
+} {
+  if (input.length !== 1 || (!ctrlActive && !altActive)) {
+    return { text: input, usedCtrl: false, usedAlt: false };
+  }
+  let text = input;
+  let usedCtrl = false;
+  if (ctrlActive) {
+    const code = text.toUpperCase().charCodeAt(0);
+    if (code >= 65 && code <= 90) {
+      text = String.fromCharCode(code - 64);
+      usedCtrl = true;
+    } else if (text === "[") {
+      text = "\x1b";
+      usedCtrl = true;
+    } else if (text === "\\") {
+      text = "\x1c";
+      usedCtrl = true;
+    } else if (text === "]") {
+      text = "\x1d";
+      usedCtrl = true;
+    }
+  }
+  const usedAlt = altActive;
+  if (altActive) text = `\x1b${text}`;
+  return { text, usedCtrl, usedAlt };
+}
+
+type FileKind = "dir" | "link" | "code" | "archive" | "image" | "doc" | "plain";
+
+function classifyFileKind(entry: FileEntry): FileKind {
+  if (entry.is_dir) return "dir";
+  if (entry.is_link) return "link";
+  const lower = entry.name.toLowerCase();
+  if (/\.(zip|tar|gz|tgz|bz2|xz|7z|rar|zst)$/.test(lower)) return "archive";
+  if (/\.(png|jpe?g|gif|svg|webp|ico|bmp)$/.test(lower)) return "image";
+  if (/\.(ya?ml|json|toml|conf|ini|env|sh|bash|zsh|py|go|ts|tsx|js|jsx|service|nginx|caddyfile|dockerfile)$/.test(lower) || lower === "dockerfile" || lower === "makefile") {
+    return "code";
+  }
+  if (/\.(md|txt|log|csv|out|err)$/.test(lower)) return "doc";
+  return "plain";
+}
+
+function renderEntryIcon(entry: FileEntry) {
+  const kind = classifyFileKind(entry);
+  const cls = `webssh-file-icon is-${kind}`;
+  if (kind === "dir") return <Folder size={16} className={cls} />;
+  if (kind === "link") return <Link2 size={16} className={cls} />;
+  if (kind === "archive") return <FileArchive size={16} className={cls} />;
+  if (kind === "image") return <FileImage size={16} className={cls} />;
+  if (kind === "code") return <FileCode2 size={16} className={cls} />;
+  if (kind === "doc") return <FileText size={16} className={cls} />;
+  return <FileIcon size={16} className={cls} />;
+}
+
 function posixShellQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
@@ -132,6 +227,21 @@ export default function WebSSHPanel({
   const [disconnected, setDisconnected] = useState(false);
   const [manualDisconnected, setManualDisconnected] = useState(false);
   const [reconnectIn, setReconnectIn] = useState<number | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? !window.matchMedia("(max-width: 959px)").matches
+      : true,
+  );
+  const [virtualKeysOpen, setVirtualKeysOpen] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 959px), (pointer: coarse)").matches
+      : false,
+  );
+  const [ctrlModifier, setCtrlModifier] = useState(false);
+  const [altModifier, setAltModifier] = useState(false);
+  const [fileFilterOpen, setFileFilterOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
   const [clipboardMessage, setClipboardMessage] = useState("");
@@ -157,6 +267,12 @@ export default function WebSSHPanel({
   const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
 
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const fileFilterInputRef = useRef<HTMLInputElement | null>(null);
+  const ctrlModRef = useRef(false);
+  ctrlModRef.current = ctrlModifier;
+  const altModRef = useRef(false);
+  altModRef.current = altModifier;
   const viewport = useRef<HTMLDivElement | null>(null);
   const renderer = useRef<HTMLIFrameElement | null>(null);
   const terminalPort = useRef<MessagePort | null>(null);
@@ -334,12 +450,14 @@ export default function WebSSHPanel({
   }
 
   async function handleTerminalClipboard(port: MessagePort, selection?: string, copyId?: number) {
-    if (document.activeElement !== renderer.current || navigator.userActivation?.isActive === false) return;
+    const isCopy = selection !== undefined;
+    if (!isCopy && (document.activeElement !== renderer.current || navigator.userActivation?.isActive === false)) return;
+    if (isCopy && (!renderer.current || port !== terminalPort.current)) return;
     const socket = socketRef.current;
-    if (selection === undefined && (!terminalOnline.current || socket?.readyState !== WebSocket.OPEN)) return;
+    if (!isCopy && (!terminalOnline.current || socket?.readyState !== WebSocket.OPEN)) return;
     setClipboardMessage("");
     try {
-      if (selection !== undefined) {
+      if (isCopy) {
         await navigator.clipboard.writeText(selection);
         if (copyId !== undefined && port === terminalPort.current) {
           port.postMessage({ type: "clipboard-copied", id: copyId });
@@ -403,10 +521,10 @@ export default function WebSSHPanel({
         return;
       }
       if (data.type === "input" && typeof data.data === "string" && terminalOnline.current && socketRef.current?.readyState === WebSocket.OPEN) {
-        const bytes = new TextEncoder().encode(data.data);
-        for (let offset = 0; offset < bytes.length; offset += MAX_TERMINAL_FRAME_BYTES) {
-          socketRef.current.send(bytes.subarray(offset, offset + MAX_TERMINAL_FRAME_BYTES));
-        }
+        const { text, usedCtrl, usedAlt } = applyTerminalModifiers(data.data, ctrlModRef.current, altModRef.current);
+        if (usedCtrl) setCtrlModifier(false);
+        if (usedAlt) setAltModifier(false);
+        sendSocketText(socketRef.current, text);
       }
     };
     win.postMessage("relaydock-terminal-v1", "*", [channel.port2]);
@@ -552,8 +670,44 @@ export default function WebSSHPanel({
 
   function sendTerminalCommand(cmd: string) {
     if (state !== "online" || socketRef.current?.readyState !== WebSocket.OPEN) return;
-    socketRef.current.send(new TextEncoder().encode(cmd));
+    sendSocketText(socketRef.current, cmd);
+    terminalPort.current?.postMessage({ type: "focus" });
     renderer.current?.focus();
+  }
+
+  function handleVirtualKeyPress(sequence: string) {
+    if (state !== "online" || socketRef.current?.readyState !== WebSocket.OPEN) return;
+    const { text, usedCtrl, usedAlt } = applyTerminalModifiers(sequence, ctrlModifier, altModifier);
+    if (usedCtrl) setCtrlModifier(false);
+    if (usedAlt) setAltModifier(false);
+    sendSocketText(socketRef.current, text);
+    terminalPort.current?.postMessage({ type: "focus" });
+    renderer.current?.focus();
+  }
+
+  async function pasteClipboardToTerminal() {
+    if (state !== "online" || socketRef.current?.readyState !== WebSocket.OPEN) return;
+    setClipboardMessage("");
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text && terminalPort.current) {
+        terminalPort.current.postMessage({ type: "clipboard-text", data: text });
+        terminalPort.current.postMessage({ type: "focus" });
+        renderer.current?.focus();
+      }
+    } catch {
+      setClipboardMessage("无法读取剪贴板，可用 Ctrl+V 或 ⌘V 粘贴。");
+    }
+  }
+
+  function triggerSearch(direction: "next" | "prev") {
+    if (!search) return;
+    terminalPort.current?.postMessage({
+      type: "find",
+      query: search,
+      direction,
+      caseSensitive: searchCaseSensitive,
+    });
   }
 
   async function createFolder() {
@@ -693,11 +847,25 @@ export default function WebSSHPanel({
             : "未连接";
 
   return (
-    <div className={"webssh-panel" + (filesOpen ? " is-files-open" : "")} ref={viewport}>
+    <div
+      className={"webssh-panel" + (filesOpen ? " is-files-open" : "") + (virtualKeysOpen ? " has-virtual-keys" : "")}
+      ref={viewport}
+      onKeyDown={(event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "f" && state === "online") {
+          event.preventDefault();
+          setSearchOpen(true);
+          window.setTimeout(() => searchInputRef.current?.focus(), 0);
+        } else if (event.key === "Escape" && searchOpen) {
+          setSearchOpen(false);
+          renderer.current?.focus();
+        }
+      }}
+    >
       <div className="webssh-topbar">
         <div className="webssh-identity">
+          <span className={`webssh-status-dot ${statusTone}`} aria-hidden="true" />
           <span className="webssh-icon-box" aria-hidden="true">
-            <TerminalSquare size={18} />
+            <TerminalSquare size={15} />
           </span>
           <div className="webssh-identity-meta">
             <div className="webssh-identity-title">
@@ -712,15 +880,77 @@ export default function WebSSHPanel({
         <div className="webssh-topbar-actions">
           {state === "online" || state === "connecting" ? (
             <Button type="button" variant="secondary" onClick={disconnect}>
-              <X size={15} />
-              断开连接
+              <X size={14} />
+              <span className="webssh-btn-label">断开连接</span>
             </Button>
           ) : status.ready && state === "idle" && disconnected ? (
             <Button type="button" className="webssh-primary-action" disabled={saving} onClick={() => void connect()}>
-              <PlugZap size={15} />
-              重新连接
+              <PlugZap size={14} />
+              <span>重新连接</span>
             </Button>
           ) : null}
+
+          {status.ready ? (
+            <>
+              <button
+                type="button"
+                className={"button button-ghost" + (quickOpen ? " is-active" : "")}
+                aria-expanded={quickOpen}
+                aria-label="快捷指令"
+                title="快捷指令"
+                onClick={() => setQuickOpen((open) => !open)}
+              >
+                <Zap size={14} />
+                <span className="webssh-btn-label-desktop">快捷指令</span>
+              </button>
+              <button
+                type="button"
+                className={"button button-ghost" + (virtualKeysOpen ? " is-active" : "")}
+                aria-expanded={virtualKeysOpen}
+                aria-label="虚拟按键"
+                title="移动端 SSH 虚拟按键栏"
+                onClick={() => setVirtualKeysOpen((open) => !open)}
+              >
+                <Keyboard size={14} />
+                <span className="webssh-btn-label-desktop">按键</span>
+              </button>
+            </>
+          ) : null}
+
+          {state === "online" ? (
+            <>
+              <button
+                type="button"
+                className={"button button-ghost" + (searchOpen ? " is-active" : "")}
+                aria-expanded={searchOpen}
+                aria-label="搜索终端"
+                title="搜索终端 (Ctrl+F)"
+                onClick={() => {
+                  setSearchOpen((open) => {
+                    const next = !open;
+                    if (next) window.setTimeout(() => searchInputRef.current?.focus(), 0);
+                    else renderer.current?.focus();
+                    return next;
+                  });
+                }}
+              >
+                <Search size={14} />
+              </button>
+              <button
+                type="button"
+                className="button button-ghost"
+                aria-label="清空屏幕"
+                title="清空终端屏幕"
+                onClick={() => {
+                  terminalPort.current?.postMessage({ type: "clear" });
+                  renderer.current?.focus();
+                }}
+              >
+                <Eraser size={14} />
+              </button>
+            </>
+          ) : null}
+
           {status.files_supported || filesOpen ? (
             <button
               ref={filesToggleRef}
@@ -730,23 +960,31 @@ export default function WebSSHPanel({
               aria-controls={filesPaneId}
               onClick={() => setFilesOpen((open) => !open)}
             >
-              <FolderOpen size={15} />
-              文件管理
+              <FolderOpen size={14} />
+              <span>文件管理</span>
             </button>
           ) : null}
+
           {state === "online" ? (
-            <Button type="button" variant="ghost" onClick={() => void fullscreen()}>
-              <Maximize2 size={15} />
-              全屏
-            </Button>
+            <button
+              type="button"
+              className="button button-ghost webssh-desktop-only"
+              aria-label="全屏"
+              title="全屏显示"
+              onClick={() => void fullscreen()}
+            >
+              <Maximize2 size={14} />
+              <span className="webssh-btn-label-desktop">全屏</span>
+            </button>
           ) : null}
+
           <Button type="button" variant="secondary" disabled={saving} onClick={() => void changeNodeSetting()}>
             {status.enabled ? "关闭此 Agent 的 WebSSH" : "启用此 Agent 的 WebSSH"}
           </Button>
         </div>
       </div>
 
-      {status.ready ? (
+      {status.ready && quickOpen ? (
         <div className="webssh-toolbar-strip">
           <div className="webssh-quick-cmds">
             <span className="webssh-quick-label">快捷指令</span>
@@ -762,28 +1000,6 @@ export default function WebSSHPanel({
               </button>
             ))}
           </div>
-          {state === "online" ? (
-            <div className="webssh-search-box">
-              <input
-                aria-label="搜索终端"
-                placeholder="搜索终端输出..."
-                maxLength={256}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && search) terminalPort.current?.postMessage({ type: "find", query: search });
-                }}
-              />
-              <Button
-                variant="ghost"
-                aria-label="查找下一个"
-                disabled={!search}
-                onClick={() => terminalPort.current?.postMessage({ type: "find", query: search })}
-              >
-                <Search size={15} />
-              </Button>
-            </div>
-          ) : null}
         </div>
       ) : null}
 
@@ -814,6 +1030,70 @@ export default function WebSSHPanel({
       <div className={`webssh-workbench${filesOpen ? " with-files" : ""}`}>
         <div className="webssh-terminal-shell">
           <div className="webssh-terminal-stage">
+            {searchOpen && state === "online" ? (
+              <div className="webssh-floating-search" role="search" aria-label="终端输出搜索">
+                <input
+                  ref={searchInputRef}
+                  aria-label="搜索终端输出"
+                  placeholder="搜索输出..."
+                  maxLength={256}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      triggerSearch(event.shiftKey ? "prev" : "next");
+                    } else if (event.key === "Escape") {
+                      setSearchOpen(false);
+                      renderer.current?.focus();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className={"webssh-search-icon-btn" + (searchCaseSensitive ? " is-active" : "")}
+                  aria-label="区分大小写"
+                  aria-pressed={searchCaseSensitive}
+                  title="区分大小写"
+                  onClick={() => setSearchCaseSensitive((prev) => !prev)}
+                >
+                  Aa
+                </button>
+                <button
+                  type="button"
+                  className="webssh-search-icon-btn"
+                  aria-label="查找上一个"
+                  title="上一个 (Shift+Enter)"
+                  disabled={!search}
+                  onClick={() => triggerSearch("prev")}
+                >
+                  <ChevronUp size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="webssh-search-icon-btn"
+                  aria-label="查找下一个"
+                  title="下一个 (Enter)"
+                  disabled={!search}
+                  onClick={() => triggerSearch("next")}
+                >
+                  <ChevronDown size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="webssh-search-icon-btn"
+                  aria-label="关闭搜索"
+                  title="关闭 (Esc)"
+                  onClick={() => {
+                    setSearchOpen(false);
+                    renderer.current?.focus();
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ) : null}
+
             <iframe
               ref={renderer}
               className="webssh-viewport"
@@ -823,12 +1103,80 @@ export default function WebSSHPanel({
               hidden={!status.ready && state === "idle"}
               onLoad={connectRenderer}
             />
+
+            {status.files_supported ? (
+              <button
+                type="button"
+                className="webssh-drawer-tab"
+                aria-label={filesOpen ? "收起文件边栏" : "展开文件边栏"}
+                title={filesOpen ? "收起文件浏览器" : "展开文件浏览器"}
+                onClick={() => setFilesOpen((open) => !open)}
+              >
+                {filesOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
+              </button>
+            ) : null}
           </div>
+
+          {virtualKeysOpen && status.ready ? (
+            <div className="webssh-virtual-keys" role="toolbar" aria-label="SSH 虚拟快捷按键">
+              <button
+                type="button"
+                className={"webssh-vkey" + (ctrlModifier ? " is-armed" : "")}
+                aria-pressed={ctrlModifier}
+                disabled={state !== "online"}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setCtrlModifier((prev) => !prev)}
+              >
+                Ctrl
+              </button>
+              <button
+                type="button"
+                className={"webssh-vkey" + (altModifier ? " is-armed" : "")}
+                aria-pressed={altModifier}
+                disabled={state !== "online"}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setAltModifier((prev) => !prev)}
+              >
+                Alt
+              </button>
+              {MOBILE_VIRTUAL_KEYS.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  className="webssh-vkey"
+                  title={item.title}
+                  disabled={state !== "online"}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => handleVirtualKeyPress(item.sequence)}
+                >
+                  {item.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="webssh-vkey is-paste"
+                title="粘贴剪贴板"
+                disabled={state !== "online"}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void pasteClipboardToTerminal()}
+              >
+                <Clipboard size={12} />
+                粘贴
+              </button>
+            </div>
+          ) : null}
+
           <div className="webssh-terminal-footer">
-            <span role="status">{clipboardMessage || "WebSSH · TLS"}</span>
+            <span role="status">
+              {clipboardMessage ||
+                (ctrlModifier || altModifier
+                  ? `已锁定修饰键：${[ctrlModifier ? "Ctrl" : "", altModifier ? "Alt" : ""].filter(Boolean).join(" + ")}`
+                  : "WebSSH · TLS")}
+            </span>
             {!status.files_supported ? <span>升级 Agent 后可使用文件管理</span> : null}
           </div>
         </div>
+
         {filesOpen ? (
           <section
             id={filesPaneId}
@@ -850,7 +1198,10 @@ export default function WebSSHPanel({
           >
             <div className="webssh-files-header">
               <div className="webssh-files-title-row">
-                <strong><FolderOpen size={16} />文件浏览器</strong>
+                <strong>
+                  <Server size={14} />
+                  <span>文件管理</span>
+                </strong>
                 <button
                   type="button"
                   className="webssh-row-icon-btn"
@@ -861,7 +1212,7 @@ export default function WebSSHPanel({
                     filesToggleRef.current?.focus();
                   }}
                 >
-                  <X size={16} />
+                  <PanelRightClose size={15} />
                 </button>
               </div>
 
@@ -876,11 +1227,11 @@ export default function WebSSHPanel({
                   type="button"
                   className="webssh-row-icon-btn"
                   aria-label="上级目录"
-                  title="上级目录"
+                  title="返回上级目录"
                   disabled={!status.ready || !parentDir || filesLoading}
                   onClick={() => void loadDirectory(parentDir)}
                 >
-                  <ArrowUp size={16} />
+                  <ArrowUp size={15} />
                 </button>
                 <div className="webssh-path-field">
                   <input
@@ -893,10 +1244,10 @@ export default function WebSSHPanel({
                     type="submit"
                     className="webssh-row-icon-btn"
                     aria-label="跳转目录"
-                    title="跳转目录"
+                    title="跳转到此路径"
                     disabled={!status.ready || filesLoading || !pathInput.trim()}
                   >
-                    <ArrowRight size={15} />
+                    <ArrowRight size={14} />
                   </button>
                 </div>
                 <button
@@ -907,7 +1258,7 @@ export default function WebSSHPanel({
                   disabled={!status.ready || filesLoading}
                   onClick={() => void loadDirectory(currentDir)}
                 >
-                  <RefreshCw size={15} />
+                  <RefreshCw size={14} className={filesLoading ? "is-spinning" : ""} />
                 </button>
               </form>
 
@@ -929,11 +1280,11 @@ export default function WebSSHPanel({
                   type="button"
                   className="webssh-row-icon-btn"
                   aria-label="主目录"
-                  title="主目录"
+                  title="返回主目录 (~)"
                   disabled={!status.ready || filesLoading}
                   onClick={() => void loadDirectory("~")}
                 >
-                  <Home size={16} />
+                  <Home size={15} />
                 </button>
                 <button
                   type="button"
@@ -947,7 +1298,7 @@ export default function WebSSHPanel({
                     setNewFolderName("");
                   }}
                 >
-                  <FolderPlus size={17} />
+                  <FolderPlus size={15} />
                 </button>
                 <button
                   type="button"
@@ -957,18 +1308,37 @@ export default function WebSSHPanel({
                   disabled={!status.ready || !filesLoadedOnce || filesLoading}
                   onClick={() => uploadInputRef.current?.click()}
                 >
-                  <Upload size={16} />
+                  <Upload size={15} />
                 </button>
+                <span className="webssh-toolbar-divider" aria-hidden="true" />
                 <button
                   type="button"
                   className="webssh-row-icon-btn"
                   aria-label="在终端进入此目录"
-                  title="在终端进入此目录"
+                  title="在终端进入此目录 (cd)"
                   disabled={state !== "online" || !currentDir.startsWith("/") || filesLoading}
                   onClick={() => sendTerminalCommand(`cd ${posixShellQuote(currentDir)}\n`)}
                 >
-                  <Terminal size={16} />
+                  <Terminal size={15} />
                 </button>
+                <button
+                  type="button"
+                  className={"webssh-row-icon-btn" + (fileFilterOpen || fileFilter ? " is-active" : "")}
+                  aria-label="筛选文件"
+                  aria-expanded={fileFilterOpen}
+                  title="筛选当前目录"
+                  onClick={() => {
+                    setFileFilterOpen((prev) => {
+                      const next = !prev;
+                      if (next) window.setTimeout(() => fileFilterInputRef.current?.focus(), 0);
+                      else setFileFilter("");
+                      return next;
+                    });
+                  }}
+                >
+                  <Search size={14} />
+                </button>
+                <span className="webssh-files-count">{entries.length} 项</span>
                 <input
                   ref={uploadInputRef}
                   type="file"
@@ -984,16 +1354,19 @@ export default function WebSSHPanel({
                 />
               </div>
 
-              <label className="webssh-files-filter-row">
-                <Search size={15} aria-hidden="true" />
-                <input
-                  type="search"
-                  aria-label="筛选文件或目录"
-                  value={fileFilter}
-                  onChange={(event) => setFileFilter(event.target.value)}
-                  placeholder="筛选当前目录"
-                />
-              </label>
+              {fileFilterOpen || fileFilter ? (
+                <label className="webssh-files-filter-row">
+                  <Search size={13} aria-hidden="true" />
+                  <input
+                    ref={fileFilterInputRef}
+                    type="search"
+                    aria-label="筛选文件或目录"
+                    value={fileFilter}
+                    onChange={(event) => setFileFilter(event.target.value)}
+                    placeholder="过滤当前目录文件名..."
+                  />
+                </label>
+              ) : null}
             </div>
 
             {creatingFolder ? (
@@ -1097,13 +1470,7 @@ export default function WebSSHPanel({
                                 if (entry.is_dir) void loadDirectory(entry.path);
                               }}
                             >
-                              {entry.is_dir ? (
-                                <Folder size={16} className="webssh-file-icon is-dir" />
-                              ) : entry.is_link ? (
-                                <Link2 size={16} className="webssh-file-icon" />
-                              ) : (
-                                <FileIcon size={16} className="webssh-file-icon" />
-                              )}
+                              {renderEntryIcon(entry)}
                               <div className="webssh-file-name-wrap">
                                 <span className="webssh-file-label">
                                   <span className="webssh-file-name" title={entry.path}>{entry.name}</span>

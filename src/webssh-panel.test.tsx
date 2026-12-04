@@ -349,4 +349,62 @@ it("uses the parent clipboard only from the focused renderer and keeps pasted fr
   });
   expect(renderer.port1.postMessage).not.toHaveBeenCalledWith({ type: "clipboard-copied", id: 17 });
   expect(screen.getByText(/无法写入剪贴板/)).toBeInTheDocument();
+
+  // Sandboxed opaque-origin iframe copy still succeeds and acks clipboard-copied when parent userActivation is false
+  vi.stubGlobal("navigator", { clipboard: { readText, writeText }, userActivation: { isActive: false } });
+  await act(async () => {
+    renderer.port1.onmessage({ data: { type: "clipboard-copy", data: "iframe selection", id: 18 } });
+  });
+  expect(writeText).toHaveBeenCalledWith("iframe selection");
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "clipboard-copied", id: 18 });
+  readText.mockClear();
+  await act(async () => {
+    renderer.port1.onmessage({ data: { type: "clipboard-paste" } });
+  });
+  expect(readText).not.toHaveBeenCalled();
+});
+
+it("sends mobile SSH virtual keys, sticky Ctrl modifiers, and floating terminal search commands", async () => {
+  post.mockResolvedValue({ ticket: "keys-ticket" });
+  render(<WebSSHPanel serverId={7} serverName="Mobile Node" initialStatus={available} />);
+
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  const [socket] = Socket.instances;
+  const frame = screen.getByTitle("Mobile Node 终端") as HTMLIFrameElement;
+  vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  const [renderer] = RendererChannel.instances;
+
+  await act(async () => {
+    renderer.port1.onmessage({ data: { type: "ready", rows: 24, cols: 80 } });
+    socket.onopen?.();
+    socket.onmessage?.({ data: "ready" });
+  });
+
+  // Toggle virtual key bar open & tap Esc / sticky Ctrl + c
+  fireEvent.click(screen.getByRole("button", { name: "虚拟按键" }));
+  fireEvent.click(screen.getByRole("button", { name: "Esc" }));
+  expect(socket.send).toHaveBeenLastCalledWith(new Uint8Array([0x1b]));
+
+  const ctrlBtn = screen.getByRole("button", { name: "Ctrl" });
+  fireEvent.click(ctrlBtn);
+  expect(ctrlBtn).toHaveAttribute("aria-pressed", "true");
+  renderer.port1.onmessage({ data: { type: "input", data: "c" } });
+  expect(socket.send).toHaveBeenLastCalledWith(new Uint8Array([0x03]));
+  await waitFor(() => expect(ctrlBtn).toHaveAttribute("aria-pressed", "false"));
+
+  // Floating Komari search bar + case-sensitive find + clear screen
+  fireEvent.click(screen.getByRole("button", { name: "搜索终端" }));
+  const searchInput = screen.getByLabelText("搜索终端输出");
+  fireEvent.change(searchInput, { target: { value: "nginx" } });
+  fireEvent.click(screen.getByRole("button", { name: "区分大小写" }));
+  fireEvent.click(screen.getByRole("button", { name: "查找下一个" }));
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith({
+    type: "find",
+    query: "nginx",
+    direction: "next",
+    caseSensitive: true,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "清空屏幕" }));
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "clear" });
 });

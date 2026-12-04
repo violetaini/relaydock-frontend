@@ -1,22 +1,3 @@
-.plugin-marketplace {
-  max-width: 1200px;
-  margin-inline: auto;
-}
-
-.plugin-marketplace .page-header {
-  flex-direction: row;
-  align-items: center;
-}
-
-.plugin-marketplace .page-header > div:first-child {
-  flex: 1;
-}
-
-.plugin-marketplace .page-header .page-actions {
-  flex: 0 0 auto;
-  width: auto;
-}
-
 .plugin-marketplace-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));

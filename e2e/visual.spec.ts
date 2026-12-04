@@ -969,7 +969,7 @@ for (const [name, width, theme] of [
     await mockAPI(page, traffic, undefined, {
       "/api/admin/plugins": {
         plugins: [
-          { id: "webssh", name: "Agent WebSSH", version: "1.0.0", publisher: "RelayDock", enabled: true, can_manage: true },
+          { id: "webssh", name: "Agent WebSSH", description: "在网页中打开 Agent 终端。", version: "1.0.0", publisher: "RelayDock", enabled: true, installed: true, can_manage: true },
           { id: "example-notify", name: "示例通知插件", description: "推送服务器状态通知。", version: "1.0", publisher: "Fixture", enabled: false, can_manage: false },
           { id: "example-health", name: "示例巡检插件", description: "查看节点巡检结果。", version: "1.0", publisher: "Fixture", enabled: false, can_manage: false },
         ],
@@ -985,6 +985,15 @@ for (const [name, width, theme] of [
     await expect(page.getByRole("heading", { name: "插件市场", exact: true })).toBeVisible();
     const webssh = page.getByRole("button", { name: "Agent WebSSH" });
     await expect(webssh).toBeVisible();
+    const content = await page.locator("main.page-plugins").evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      const left = parseFloat(style.paddingLeft);
+      return { x: bounds.left + left, width: bounds.width - left - parseFloat(style.paddingRight) };
+    });
+    const catalog = await page.getByRole("list", { name: "官方插件" }).boundingBox();
+    expect(catalog?.x).toBeCloseTo(content.x, 0);
+    expect(catalog?.width).toBeCloseTo(content.width, 0);
     await expect(webssh.getByText("在网页中打开 Agent 终端。")).toBeVisible();
     await expect(page.getByRole("button", { name: "全局关闭" })).toHaveCount(0);
     const first = await webssh.boundingBox();

@@ -1,11 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Maximize2, Search, TerminalSquare } from "lucide-react";
-import { Terminal } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
-import { SearchAddon } from "@xterm/addon-search";
 import { api, ApiError } from "./api";
 import { Button, Field } from "./ui";
-import "@xterm/xterm/css/xterm.css";
 import "./webssh-panel.css";
 
 const agentNotReady = {
@@ -24,15 +20,17 @@ export type WebSSHStatus = {
 
 type Connection = "idle" | "connecting" | "online";
 
-export default function WebSSHPanel({ serverId, serverName, initialStatus }: {
+export default function WebSSHPanel({ serverId, serverName, initialStatus, onUninstalled }: {
   serverId: number;
   serverName: string;
   initialStatus: WebSSHStatus;
+  onUninstalled?: () => void;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
-  const terminalHost = useRef<HTMLDivElement>(null);
-  const terminalRef = useRef<Terminal | null>(null);
-  const searchRef = useRef<SearchAddon | null>(null);
+  const renderer = useRef<HTMLIFrameElement>(null);
+  const terminalPort = useRef<MessagePort | null>(null);
+  const unavailable = useRef(onUninstalled);
+  unavailable.current = onUninstalled;
   const socketRef = useRef<WebSocket | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const ready = useRef(false);
@@ -42,6 +40,8 @@ export default function WebSSHPanel({ serverId, serverName, initialStatus }: {
   const [message, setMessage] = useState("");
   const [status, setStatus] = useState(initialStatus);
   const [saving, setSaving] = useState(false);
+  const [rendererReady, setRendererReady] = useState(false);
+  const [rendererFailed, setRendererFailed] = useState(false);
   const path = `/api/admin/plugins/webssh/${serverId}`;
 
   useEffect(() => {
@@ -50,7 +50,9 @@ export default function WebSSHPanel({ serverId, serverName, initialStatus }: {
     const timer = window.setInterval(() => {
       void api.get<WebSSHStatus>(path, { signal: request.signal }).then((updated) => {
         if (!request.signal.aborted) setStatus(updated);
-      }).catch(() => {});
+      }).catch((error) => {
+        if (!request.signal.aborted && error instanceof ApiError && error.status === 404) unavailable.current?.();
+      });
     }, 5000);
     return () => { request.abort(); window.clearInterval(timer); };
   }, [path, saving]);
@@ -68,42 +70,52 @@ export default function WebSSHPanel({ serverId, serverName, initialStatus }: {
     }
   }
 
-  function sendSize() {
-    const socket = socketRef.current;
-    const terminal = terminalRef.current;
-    if (!ready.current || !terminal || socket?.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({ cols: Math.min(terminal.cols, 512), rows: Math.min(terminal.rows, 256) }));
-  }
+  useEffect(() => {
+    if (rendererReady) return;
+    const timeout = window.setTimeout(() => setRendererFailed(true), 8000);
+    return () => window.clearTimeout(timeout);
+  }, [rendererReady]);
 
   useEffect(() => {
-    if (!terminalHost.current) return;
-    const terminal = new Terminal({
-      allowProposedApi: false,
-      disableStdin: true,
-      cursorBlink: true,
-      scrollback: 2000,
-      fontSize: 14,
-      fontFamily: "ui-monospace, Consolas, monospace",
-      theme: { background: "#111318", foreground: "#dde2ed", cursor: "#dde2ed" },
-    });
-    const fit = new FitAddon();
-    const searchAddon = new SearchAddon();
-    terminal.loadAddon(fit);
-    terminal.loadAddon(searchAddon);
-    terminal.open(terminalHost.current);
-    terminalRef.current = terminal;
-    searchRef.current = searchAddon;
-    // Terminal escape sequences cannot open links or access the browser clipboard.
-    const noLinks = terminal.parser.registerOscHandler(8, () => true);
-    const noClipboard = terminal.parser.registerOscHandler(52, () => true);
-    const resize = new ResizeObserver(() => fit.fit());
-    resize.observe(terminalHost.current);
-    const size = terminal.onResize(sendSize);
-    const input = terminal.onData((data) => {
+    return () => {
+      requestRef.current?.abort();
+      const socket = socketRef.current;
+      socketRef.current = null;
+      socket?.close();
+      ready.current = false;
+      terminalPort.current?.close();
+      terminalPort.current = null;
+    };
+  }, []);
+
+  function connectRenderer() {
+    const child = renderer.current?.contentWindow;
+    if (!child) return;
+    if (terminalPort.current) {
+      requestRef.current?.abort();
+      socketRef.current?.close();
+      terminalPort.current.close();
+      setState("idle");
+    }
+    ready.current = false;
+    setRendererReady(false);
+    const { port1, port2 } = new MessageChannel();
+    terminalPort.current = port1;
+    port1.onmessage = ({ data: message }) => {
+      if (terminalPort.current !== port1) return;
+      if (message?.type === "ready") {
+        setRendererReady(true);
+        setRendererFailed(false);
+        return;
+      }
       const socket = socketRef.current;
       if (!ready.current || socket?.readyState !== WebSocket.OPEN) return;
-      const bytes = new TextEncoder().encode(data);
-      if (bytes.length > 32768) {
+      if (message?.type === "size" && Number.isInteger(message.cols) && Number.isInteger(message.rows) && message.cols >= 2 && message.rows >= 2) {
+        socket.send(JSON.stringify({ cols: Math.min(message.cols, 512), rows: Math.min(message.rows, 256) }));
+      }
+      if (message?.type !== "input" || typeof message.data !== "string") return;
+      const bytes = message.data.length <= 32768 ? new TextEncoder().encode(message.data) : null;
+      if (!bytes || bytes.length > 32768) {
         setMessage("单次粘贴最多 32 KB，请分段粘贴。");
         return;
       }
@@ -112,28 +124,15 @@ export default function WebSSHPanel({ serverId, serverName, initialStatus }: {
         return;
       }
       for (let offset = 0; offset < bytes.length; offset += 8192) socket.send(bytes.subarray(offset, offset + 8192));
-    });
-    fit.fit();
-    return () => {
-      requestRef.current?.abort();
-      const socket = socketRef.current;
-      socketRef.current = null;
-      socket?.close();
-      ready.current = false;
-      resize.disconnect();
-      input.dispose();
-      size.dispose();
-      noLinks.dispose();
-      noClipboard.dispose();
-      terminal.dispose();
-      terminalRef.current = null;
-      searchRef.current = null;
     };
-  }, []);
+    // The sandbox has an opaque origin. The port goes only to this window and
+    // carries terminal frames, never login credentials or session tickets.
+    child.postMessage("relaydock-terminal-v1", "*", [port2]);
+  }
 
   async function connect(event: FormEvent) {
     event.preventDefault();
-    if (requestRef.current || socketRef.current || !status.ready || !/^\d{6}$/.test(code)) return;
+    if (requestRef.current || socketRef.current || !rendererReady || !status.ready || !/^\d{6}$/.test(code)) return;
     if (location.protocol !== "https:") {
       setMessage("请通过 HTTPS 打开管理面板。");
       return;
@@ -157,14 +156,9 @@ export default function WebSSHPanel({ serverId, serverName, initialStatus }: {
         if (notice.data === "ready") {
           ready.current = true;
           setState("online");
-          if (terminalRef.current) {
-            terminalRef.current.options.disableStdin = false;
-            terminalRef.current.reset();
-            terminalRef.current.focus();
-          }
-          sendSize();
-        } else if (notice.data instanceof ArrayBuffer) {
-          terminalRef.current?.write(new Uint8Array(notice.data));
+          terminalPort.current?.postMessage({ type: "status", online: true });
+        } else if (notice.data instanceof ArrayBuffer && notice.data.byteLength <= 8192) {
+          terminalPort.current?.postMessage({ type: "output", data: notice.data }, [notice.data]);
         }
       };
       socket.onerror = () => {
@@ -174,7 +168,7 @@ export default function WebSSHPanel({ serverId, serverName, initialStatus }: {
         if (socketRef.current !== socket) return;
         socketRef.current = null;
         ready.current = false;
-        if (terminalRef.current) terminalRef.current.options.disableStdin = true;
+        terminalPort.current?.postMessage({ type: "status", online: false });
         setState("idle");
         setMessage("会话已结束。重新连接需要新的动态码。");
       };
@@ -214,15 +208,19 @@ export default function WebSSHPanel({ serverId, serverName, initialStatus }: {
     {blocked ? <p role="status">{blocked}</p> : null}
     {status.ready && state === "idle" ? <form className="webssh-controls" onSubmit={connect}>
       <Field label="两步验证码"><input aria-label="两步验证码" type="password" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} /></Field>
-      <Button type="submit" disabled={saving || !/^\d{6}$/.test(code)}>连接终端</Button>
+      <Button type="submit" disabled={saving || !rendererReady || !/^\d{6}$/.test(code)}>连接终端</Button>
     </form> : null}
     {state === "online" ? <div className="webssh-controls">
-      <input aria-label="搜索终端" placeholder="搜索终端" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && search) searchRef.current?.findNext(search); }} />
-      <Button variant="ghost" aria-label="查找下一个" disabled={!search} onClick={() => searchRef.current?.findNext(search)}><Search size={16} /></Button>
+      <input aria-label="搜索终端" placeholder="搜索终端" maxLength={256} value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => {
+        if (event.key === "Enter" && search) terminalPort.current?.postMessage({ type: "find", query: search });
+      }} />
+      <Button variant="ghost" aria-label="查找下一个" disabled={!search} onClick={() => terminalPort.current?.postMessage({ type: "find", query: search })}><Search size={16} /></Button>
       <Button variant="ghost" onClick={() => void fullscreen()}><Maximize2 size={16} />全屏</Button>
       <Button variant="secondary" onClick={() => socketRef.current?.close()}>断开</Button>
     </div> : null}
     {message ? <p role="status">{message}</p> : null}
-    <div ref={terminalHost} className="webssh-viewport" hidden={!status.ready && state === "idle"} aria-label={`${serverName} 终端`} />
+    {status.ready && rendererFailed ? <p role="alert">终端组件未能启动，请重新打开终端。</p> : null}
+    <iframe ref={renderer} className="webssh-viewport" sandbox="allow-scripts"
+      src="/api/plugins/webssh/renderer" title={`${serverName} 终端`} hidden={!status.ready && state === "idle"} onLoad={connectRenderer} />
   </div>;
 }

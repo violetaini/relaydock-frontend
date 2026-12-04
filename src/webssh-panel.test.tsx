@@ -3,30 +3,26 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WebSSHPanel, { type WebSSHStatus } from "./webssh-panel";
 
-const { post, put, write } = vi.hoisted(() => ({ post: vi.fn(), put: vi.fn(), write: vi.fn() }));
+const { post, put } = vi.hoisted(() => ({ post: vi.fn(), put: vi.fn() }));
 vi.mock("./api", () => ({ api: { post, put }, ApiError: class extends Error {} }));
-vi.mock("@xterm/xterm", () => ({ Terminal: class {
-  cols = 80;
-  rows = 24;
-  options = { disableStdin: true };
-  parser = { registerOscHandler: () => ({ dispose() {} }) };
-  write = write;
-  loadAddon() {}
-  open() {}
-  onData() { return { dispose() {} }; }
-  onResize() { return { dispose() {} }; }
-  reset() {}
-  focus() {}
-  dispose() {}
-} }));
-vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
-vi.mock("@xterm/addon-search", () => ({ SearchAddon: class {} }));
+
+class RendererChannel {
+  static instances: RendererChannel[] = [];
+  port1 = {
+    onmessage: (_event: { data: unknown }) => {},
+    close: vi.fn(),
+    postMessage: vi.fn(),
+  };
+  port2 = {};
+  constructor() { RendererChannel.instances.push(this); }
+}
 
 class Socket {
   static OPEN = 1;
   static instances: Socket[] = [];
   binaryType = "";
   readyState = Socket.OPEN;
+  bufferedAmount = 0;
   onopen?: () => void;
   onmessage?: (event: { data: string | ArrayBuffer }) => void;
   onclose?: () => void;
@@ -37,11 +33,11 @@ class Socket {
 
 beforeEach(() => {
   vi.stubGlobal("WebSocket", Socket);
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("MessageChannel", RendererChannel);
   Socket.instances = [];
+  RendererChannel.instances = [];
   post.mockReset();
   put.mockReset();
-  write.mockReset();
 });
 
 afterEach(() => {
@@ -54,6 +50,14 @@ const available: WebSSHStatus = { enabled: true, plugin_enabled: true, agent_sta
 it("sends a one-time credential only inside WSS and closes the socket on unmount", async () => {
   post.mockResolvedValue({ ticket: "synthetic-one-time-ticket" });
   const ui = render(<WebSSHPanel serverId={7} serverName="Test Server" initialStatus={available} />);
+  const frame = screen.getByTitle("Test Server 终端") as HTMLIFrameElement;
+  expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+  const transfer = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  const [renderer] = RendererChannel.instances;
+  expect(transfer).toHaveBeenCalledWith("relaydock-terminal-v1", "*", [renderer.port2]);
+  renderer.port1.onmessage({ data: { type: "ready" } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "连接终端" })).toBeDisabled());
   fireEvent.change(screen.getByLabelText("两步验证码"), { target: { value: "123456" } });
   fireEvent.click(screen.getByRole("button", { name: "连接终端" }));
   await waitFor(() => expect(Socket.instances).toHaveLength(1));
@@ -65,8 +69,12 @@ it("sends a one-time credential only inside WSS and closes the socket on unmount
   expect(socket.send).toHaveBeenCalledWith("synthetic-one-time-ticket");
   socket.onmessage?.({ data: "ready" });
   await screen.findByText("已连接");
-  socket.onmessage?.({ data: new Uint8Array([65]).buffer });
-  expect(write).toHaveBeenCalledWith(new Uint8Array([65]));
+  const output = new Uint8Array([65]).buffer;
+  socket.onmessage?.({ data: output });
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "output", data: output }, [output]);
+  renderer.port1.onmessage({ data: { type: "input", data: "a" } });
+  expect(socket.send).toHaveBeenCalledWith(new Uint8Array([97]));
+  expect(renderer.port1.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ ticket: expect.anything() }));
   ui.unmount();
   expect(socket.close).toHaveBeenCalledOnce();
 });

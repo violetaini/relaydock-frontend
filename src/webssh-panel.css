@@ -710,6 +710,50 @@
   font-size: 0.72rem;
 }
 
+/* Desktop Service / Xray / WebSSH modal: expand to near-fullscreen height matching Edit modal */
+@media (min-width: 781px) {
+  .dialog.dialog-extra-wide,
+  .dialog:has(.service-operation-tabs) {
+    height: calc(100vh - 48px);
+    height: calc(100dvh - 48px);
+  }
+
+  .dialog.dialog-extra-wide > .dialog-body,
+  .dialog:has(.service-operation-tabs) > .dialog-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dialog.dialog-extra-wide > .dialog-body > *,
+  .dialog:has(.service-operation-tabs) > .dialog-body > * {
+    flex-shrink: 0;
+  }
+
+  .dialog.dialog-extra-wide #service-panel-webssh,
+  .dialog:has(.service-operation-tabs) #service-panel-webssh {
+    flex: 1;
+    flex-shrink: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #service-panel-webssh > .webssh-panel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #service-panel-webssh .webssh-workbench {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+}
+
 @media (max-width: 959px) {
   .webssh-files-toggle-desktop {
     display: none;

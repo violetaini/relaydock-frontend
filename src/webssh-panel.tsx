@@ -68,12 +68,14 @@ function statusError(error: unknown, fallback: string): string {
 }
 
 function formatWebSSHDetail(detail?: string): string {
-  switch (detail) {
-    case "master_url_not_https":
-      return "Agent 连接的 Master 地址不是 HTTPS，请改为 HTTPS 后重启 Agent";
-    default:
-      return detail ? detail.replace(/_/g, " ") : "";
+  if (!detail) return "";
+  if (detail === "master_url_not_https") {
+    return "Agent 连接的 Master 地址不是 HTTPS，请改为 HTTPS 后重启 Agent";
   }
+  if (detail.startsWith("config_permissions:")) {
+    return `Agent 配置文件权限过宽（${detail}），请升级 Agent 至 v0.4.21+（会自动收紧为 0600）或手动执行 chmod 600`;
+  }
+  return detail.replace(/_/g, " ");
 }
 
 function blockedReason(status: WebSSHStatus, serverName: string): string {

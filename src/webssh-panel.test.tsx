@@ -139,6 +139,11 @@ it("browses folders, creates folders, renames, uploads, downloads and deletes fi
 
   render(<WebSSHPanel serverId={7} serverName="Komari Node" initialStatus={available} />);
 
+  const filesToggle = screen.getByRole("button", { name: "文件管理" });
+  expect(filesToggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("region", { name: "远程文件管理" })).not.toBeInTheDocument();
+  fireEvent.click(filesToggle);
+  expect(filesToggle).toHaveAttribute("aria-expanded", "true");
   expect(await screen.findByText("config.yaml")).toBeInTheDocument();
   expect(screen.getByText("xray")).toBeInTheDocument();
 
@@ -181,6 +186,9 @@ it("browses folders, creates folders, renames, uploads, downloads and deletes fi
     expect(del).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files?path=%2Froot%2Fxray&recursive=1"),
   );
   expect(get).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files?path=~");
+  fireEvent.click(screen.getByRole("button", { name: "收起文件浏览器" }));
+  expect(filesToggle).toHaveAttribute("aria-expanded", "false");
+  expect(filesToggle).toHaveFocus();
 });
 
 it("shows disconnected status and automatically reconnects unless manually disconnected", async () => {
@@ -236,6 +244,8 @@ it("connects the terminal while the initial file listing and renderer are still 
   post.mockResolvedValue({ ticket: "parallel-ticket" });
   render(<WebSSHPanel serverId={7} serverName="Aliyun HK" initialStatus={available} />);
 
+  expect(get).not.toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files?path=~");
+  fireEvent.click(screen.getByRole("button", { name: "文件管理" }));
   await waitFor(() => expect(Socket.instances).toHaveLength(1));
   expect(get).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files?path=~");
   const [socket] = Socket.instances;
@@ -320,10 +330,11 @@ it("uses the parent clipboard only from the focused renderer and keeps pasted fr
   expect(readText).not.toHaveBeenCalled();
   await act(async () => {
     frame.focus();
-    renderer.port1.onmessage({ data: { type: "clipboard-copy", data: "selected" } });
+    renderer.port1.onmessage({ data: { type: "clipboard-copy", data: "selected", id: 16 } });
     renderer.port1.onmessage({ data: { type: "clipboard-paste" } });
   });
   expect(writeText).toHaveBeenCalledWith("selected");
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "clipboard-copied", id: 16 });
   expect(readText).toHaveBeenCalledOnce();
   expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "clipboard-text", data: "a long paste" });
 
@@ -332,4 +343,10 @@ it("uses the parent clipboard only from the focused renderer and keeps pasted fr
   const frames = socket.send.mock.calls.map(([data]) => data as Uint8Array);
   expect(frames.map((data) => data.length)).toEqual([8192, 808]);
   expect(new TextDecoder().decode(new Uint8Array(frames.flatMap((data) => Array.from(data))))).toBe(pasted);
+  writeText.mockRejectedValueOnce(new DOMException("Clipboard permission denied"));
+  await act(async () => {
+    renderer.port1.onmessage({ data: { type: "clipboard-copy", data: "keep selected", id: 17 } });
+  });
+  expect(renderer.port1.postMessage).not.toHaveBeenCalledWith({ type: "clipboard-copied", id: 17 });
+  expect(screen.getByText(/无法写入剪贴板/)).toBeInTheDocument();
 });

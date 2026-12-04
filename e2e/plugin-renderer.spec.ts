@@ -22,7 +22,10 @@ test("installed WebSSH renderer relays terminal I/O from its sandbox", async ({ 
         port1.onmessage = async ({data}) => {
           window.messages.push(data);
           if (document.activeElement !== frame || !navigator.userActivation.isActive) return;
-          if (data.type === "clipboard-copy") await navigator.clipboard.writeText(data.data);
+          if (data.type === "clipboard-copy") {
+            await navigator.clipboard.writeText(data.data);
+            port1.postMessage({ type: "clipboard-copied", id: data.id });
+          }
           if (data.type === "clipboard-paste") {
             port1.postMessage({ type: "clipboard-text", data: await navigator.clipboard.readText() });
           }
@@ -86,8 +89,10 @@ test("installed WebSSH renderer relays terminal I/O from its sandbox", async ({ 
   await page.mouse.down();
   await page.mouse.move(rect.x + 185, rect.y + rect.height / 2, { steps: 12 });
   await page.mouse.up();
+  await expect(screen.locator(".xterm-selection > div")).not.toHaveCount(0);
   await screen.click({ button: "right", position: { x: 32, y: 6 } });
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^relaydock-terminal/);
+  await expect(screen.locator(".xterm-selection > div")).toHaveCount(0);
   const requests = await page.evaluate(() => (window as unknown as ParentPage).messages.map(({ type }) => type));
   expect(requests.filter((type) => type === "clipboard-paste")).toHaveLength(1);
   expect(requests.filter((type) => type === "clipboard-copy")).toHaveLength(1);

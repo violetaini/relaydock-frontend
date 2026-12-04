@@ -1162,6 +1162,68 @@ for (const viewport of [
   { name: "desktop", width: 1440, height: 900, theme: "dark" },
   { name: "mobile", width: 390, height: 844, theme: "light" },
 ]) {
+  test("WebSSH file browser opens on demand on " + viewport.name, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await page.addInitScript((theme) => localStorage.setItem("arcway-theme", theme), viewport.theme);
+    await mockAPI(page, traffic, undefined, {
+      "/api/admin/plugins": { plugins: [{ id: "webssh", installed: true, enabled: true, can_manage: true }] },
+      "/api/admin/plugins/webssh/1": { enabled: true, plugin_enabled: true, agent_state: "ready", ready: true, files_supported: true },
+      "/api/admin/plugins/webssh/1/sessions": { ticket: "visual-webssh-ticket" },
+    });
+    const directory = (path: string, name: string, isDirectory: boolean, size: number) => ({
+      name,
+      path: path + name,
+      is_dir: isDirectory,
+      size,
+      mode: isDirectory ? "drwxr-xr-x" : "-rw-r--r--",
+      mod_time: "2026-12-05 00:12:45",
+    });
+    let fileRequests = 0;
+    await page.route("**/api/admin/plugins/webssh/1/files?*", async (route) => {
+      fileRequests += 1;
+      await route.fulfill({ json: { success: true, path: "/root", parent: "/", entries: [
+        directory("/root/", ".config", true, 4096),
+        directory("/root/", "logs", true, 4096),
+        directory("/root/", "service.conf", false, 2190),
+        { ...directory("/root/", "current", false, 0), is_link: true, link_dest: "releases/v0.6.68" },
+      ] } });
+    });
+    await page.route("**/api/plugins/webssh/renderer", (route) => route.fulfill({
+      contentType: "text/html",
+      body: '<body style="background:#111318;color:#dde2ed;font:14px monospace"><pre>root@edge-hk:~# </pre><script>addEventListener("message", e => e.ports[0]?.postMessage({type:"ready"}));</script></body>',
+    }));
+    await page.routeWebSocket("**/api/plugins/webssh/browser", (socket) => {
+      socket.onMessage((message) => {
+        if (message === "visual-webssh-ticket") socket.send("ready");
+      });
+    });
+    await page.goto("/#/servers");
+    await page.getByRole("button", { name: "进入 Hong Kong Edge SSH" }).click();
+    const toggle = page.getByRole("button", { name: "文件管理" });
+    const terminal = page.getByTitle("Hong Kong Edge 终端");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(terminal).toBeVisible();
+    expect(fileRequests).toBe(0);
+    await terminal.evaluate((element) => element.setAttribute("data-same-session", "true"));
+    await toggle.click();
+    const files = page.getByRole("region", { name: "远程文件管理" });
+    await expect(files.getByText("service.conf")).toBeVisible();
+    await expect(files.getByText("→ releases/v0.6.68")).toBeVisible();
+    if (viewport.name === "desktop") {
+      const termRect = (await terminal.boundingBox())!;
+      const fileRect = (await files.boundingBox())!;
+      expect(termRect.x + termRect.width).toBeLessThan(fileRect.x);
+    } else {
+      await expect(terminal).toBeHidden();
+    }
+    await expectViewportIntegrity(page, "WebSSH " + viewport.name);
+    await page.getByRole("dialog", { name: "Hong Kong Edge" }).screenshot({ path: testInfo.outputPath("webssh-files.png") });
+    await files.getByRole("button", { name: "收起文件浏览器" }).click();
+    await expect(files).toBeHidden();
+    await expect(terminal).toBeVisible();
+    await expect(terminal).toHaveAttribute("data-same-session", "true");
+  });
+
   test(`Xray install terminal remains readable while streaming on ${viewport.name}`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     await page.addInitScript((theme) => localStorage.setItem("arcway-theme", theme), viewport.theme);

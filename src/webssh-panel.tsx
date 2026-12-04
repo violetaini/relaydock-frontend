@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  ArrowRight,
   ArrowUp,
   Check,
   Download,
@@ -90,8 +91,7 @@ function blockedReason(status: WebSSHStatus, serverName: string): string {
   return "";
 }
 
-function formatFileSize(bytes: number, isDir: boolean): string {
-  if (isDir) return "目录";
+function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -139,9 +139,8 @@ export default function WebSSHPanel({
   const [rendererReady, setRendererReady] = useState(false);
   const [rendererFailed, setRendererFailed] = useState(false);
 
-  // Komari split file-explorer state
-  const [filesOpen, setFilesOpen] = useState(Boolean(initialStatus.files_supported));
-  const [mobilePane, setMobilePane] = useState<"terminal" | "files">("terminal");
+  const filesPaneId = useId();
+  const [filesOpen, setFilesOpen] = useState(false);
   const [currentDir, setCurrentDir] = useState("~");
   const [pathInput, setPathInput] = useState("~");
   const [parentDir, setParentDir] = useState("");
@@ -179,6 +178,7 @@ export default function WebSSHPanel({
   const countdownTimerRef = useRef<number | null>(null);
   const connectRef = useRef<() => Promise<void>>(async () => {});
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const filesToggleRef = useRef<HTMLButtonElement | null>(null);
   const path = `/api/admin/plugins/webssh/${serverId}`;
 
   const clearReconnectTimers = useCallback(() => {
@@ -195,9 +195,6 @@ export default function WebSSHPanel({
 
   useEffect(() => {
     setStatus(initialStatus);
-    if (initialStatus.files_supported) {
-      setFilesOpen(true);
-    }
   }, [initialStatus]);
 
   useEffect(() => {
@@ -208,6 +205,7 @@ export default function WebSSHPanel({
     clearReconnectTimers();
     setDisconnected(false);
     setManualDisconnected(false);
+    setFilesOpen(false);
     setFilesLoadedOnce(false);
     setEntries([]);
     setCurrentDir("~");
@@ -217,9 +215,6 @@ export default function WebSSHPanel({
     void api.get<WebSSHStatus>(path, { signal: request.signal }).then((updated) => {
       if (mounted.current && !request.signal.aborted) {
         setStatus(updated);
-        if (updated.files_supported) {
-          setFilesOpen(true);
-        }
       }
     }).catch((error) => {
       if (mounted.current && error instanceof ApiError && error.status === 404) onUninstalledRef.current?.();
@@ -338,7 +333,7 @@ export default function WebSSHPanel({
     }
   }
 
-  async function handleTerminalClipboard(port: MessagePort, selection?: string) {
+  async function handleTerminalClipboard(port: MessagePort, selection?: string, copyId?: number) {
     if (document.activeElement !== renderer.current || navigator.userActivation?.isActive === false) return;
     const socket = socketRef.current;
     if (selection === undefined && (!terminalOnline.current || socket?.readyState !== WebSocket.OPEN)) return;
@@ -346,6 +341,9 @@ export default function WebSSHPanel({
     try {
       if (selection !== undefined) {
         await navigator.clipboard.writeText(selection);
+        if (copyId !== undefined && port === terminalPort.current) {
+          port.postMessage({ type: "clipboard-copied", id: copyId });
+        }
       } else {
         const text = await navigator.clipboard.readText();
         if (text && port === terminalPort.current && terminalOnline.current &&
@@ -397,7 +395,7 @@ export default function WebSSHPanel({
         return;
       }
       if (data.type === "clipboard-copy" && typeof data.data === "string" && data.data) {
-        void handleTerminalClipboard(channel.port1, data.data);
+        void handleTerminalClipboard(channel.port1, data.data, Number.isSafeInteger(data.id) ? data.id : undefined);
         return;
       }
       if (data.type === "clipboard-paste") {
@@ -695,7 +693,7 @@ export default function WebSSHPanel({
             : "未连接";
 
   return (
-    <div className="webssh-panel" ref={viewport}>
+    <div className={"webssh-panel" + (filesOpen ? " is-files-open" : "")} ref={viewport}>
       <div className="webssh-topbar">
         <div className="webssh-identity">
           <span className="webssh-icon-box" aria-hidden="true">
@@ -723,19 +721,19 @@ export default function WebSSHPanel({
               重新连接
             </Button>
           ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            className={`webssh-files-toggle-desktop${filesOpen ? " is-active" : ""}`}
-            onClick={() => {
-              const next = !filesOpen;
-              setFilesOpen(next);
-              if (next) setMobilePane("files");
-            }}
-          >
-            <FolderOpen size={15} />
-            文件管理
-          </Button>
+          {status.files_supported || filesOpen ? (
+            <button
+              ref={filesToggleRef}
+              type="button"
+              className={"button button-ghost" + (filesOpen ? " is-active" : "")}
+              aria-expanded={filesOpen}
+              aria-controls={filesPaneId}
+              onClick={() => setFilesOpen((open) => !open)}
+            >
+              <FolderOpen size={15} />
+              文件管理
+            </button>
+          ) : null}
           {state === "online" ? (
             <Button type="button" variant="ghost" onClick={() => void fullscreen()}>
               <Maximize2 size={15} />
@@ -813,35 +811,31 @@ export default function WebSSHPanel({
         </div>
       ) : null}
 
-      {filesOpen ? (
-        <div className="webssh-mobile-switch" role="tablist" aria-label="终端与文件视图切换">
-          <button
-            type="button"
-            className={mobilePane === "terminal" ? "is-active" : ""}
-            onClick={() => setMobilePane("terminal")}
-          >
-            终端控制台
-          </button>
-          <button
-            type="button"
-            className={mobilePane === "files" ? "is-active" : ""}
-            onClick={() => setMobilePane("files")}
-          >
-            远程文件管理
-          </button>
+      <div className={`webssh-workbench${filesOpen ? " with-files" : ""}`}>
+        <div className="webssh-terminal-shell">
+          <div className="webssh-terminal-stage">
+            <iframe
+              ref={renderer}
+              className="webssh-viewport"
+              sandbox="allow-scripts"
+              src="/api/plugins/webssh/renderer"
+              title={`${serverName} 终端`}
+              hidden={!status.ready && state === "idle"}
+              onLoad={connectRenderer}
+            />
+          </div>
+          <div className="webssh-terminal-footer">
+            <span role="status">{clipboardMessage || "WebSSH · TLS"}</span>
+            {!status.files_supported ? <span>升级 Agent 后可使用文件管理</span> : null}
+          </div>
         </div>
-      ) : null}
-
-      <div
-        className={`webssh-workbench${filesOpen ? " with-files" : ""}`}
-        data-mobile-pane={filesOpen ? mobilePane : "terminal"}
-      >
         {filesOpen ? (
           <section
+            id={filesPaneId}
             aria-label="远程文件管理"
             className={`webssh-files-pane${dragActive ? " is-drag-active" : ""}`}
             onDragOver={(event) => {
-              if (!status.files_supported || !status.ready) return;
+              if (!status.files_supported || !status.ready || !filesLoadedOnce || filesLoading) return;
               event.preventDefault();
               setDragActive(true);
             }}
@@ -849,80 +843,26 @@ export default function WebSSHPanel({
             onDrop={(event) => {
               event.preventDefault();
               setDragActive(false);
-              if (event.dataTransfer?.files?.length) {
+              if (status.files_supported && status.ready && filesLoadedOnce && !filesLoading && event.dataTransfer?.files?.length) {
                 void uploadFiles(event.dataTransfer.files);
               }
             }}
           >
             <div className="webssh-files-header">
               <div className="webssh-files-title-row">
-                <strong>
-                  <FolderOpen size={15} />
-                  文件浏览器
-                </strong>
-                <div className="webssh-files-quick-actions">
-                  <button
-                    type="button"
-                    className="webssh-mini-btn"
-                    title="主目录"
-                    disabled={!status.files_supported || !status.ready || filesLoading}
-                    onClick={() => void loadDirectory("~")}
-                  >
-                    <Home size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="webssh-mini-btn"
-                    title="上级目录"
-                    disabled={!status.files_supported || !status.ready || !parentDir || filesLoading}
-                    onClick={() => parentDir && void loadDirectory(parentDir)}
-                  >
-                    <ArrowUp size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="webssh-mini-btn"
-                    title="刷新目录"
-                    disabled={!status.files_supported || !status.ready || filesLoading}
-                    onClick={() => void loadDirectory(currentDir)}
-                  >
-                    <RefreshCw size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="webssh-mini-btn"
-                    disabled={!status.files_supported || !status.ready}
-                    onClick={() => {
-                      setCreatingFolder((prev) => !prev);
-                      setNewFolderName("");
-                    }}
-                  >
-                    <FolderPlus size={13} />
-                    新建文件夹
-                  </button>
-                  <button
-                    type="button"
-                    className="webssh-mini-btn is-primary"
-                    disabled={!status.files_supported || !status.ready}
-                    onClick={() => uploadInputRef.current?.click()}
-                  >
-                    <Upload size={13} />
-                    上传文件
-                  </button>
-                  <input
-                    ref={uploadInputRef}
-                    type="file"
-                    multiple
-                    aria-label="选择上传文件"
-                    hidden
-                    onChange={(event) => {
-                      if (event.target.files?.length) {
-                        void uploadFiles(event.target.files);
-                      }
-                      event.target.value = "";
-                    }}
-                  />
-                </div>
+                <strong><FolderOpen size={16} />文件浏览器</strong>
+                <button
+                  type="button"
+                  className="webssh-row-icon-btn"
+                  aria-label="收起文件浏览器"
+                  title="收起文件浏览器"
+                  onClick={() => {
+                    setFilesOpen(false);
+                    filesToggleRef.current?.focus();
+                  }}
+                >
+                  <X size={16} />
+                </button>
               </div>
 
               <form
@@ -932,50 +872,128 @@ export default function WebSSHPanel({
                   void loadDirectory(pathInput);
                 }}
               >
-                <input
-                  aria-label="远程目录路径"
-                  value={pathInput}
-                  onChange={(event) => setPathInput(event.target.value)}
-                  placeholder="/root"
-                />
                 <button
-                  type="submit"
-                  className="webssh-mini-btn"
-                  disabled={!status.files_supported || !status.ready || filesLoading}
+                  type="button"
+                  className="webssh-row-icon-btn"
+                  aria-label="上级目录"
+                  title="上级目录"
+                  disabled={!status.ready || !parentDir || filesLoading}
+                  onClick={() => void loadDirectory(parentDir)}
                 >
-                  跳转
+                  <ArrowUp size={16} />
                 </button>
-                {state === "online" && currentDir.startsWith("/") ? (
+                <div className="webssh-path-field">
+                  <input
+                    aria-label="远程目录路径"
+                    value={pathInput}
+                    onChange={(event) => setPathInput(event.target.value)}
+                    placeholder="/root"
+                  />
                   <button
-                    type="button"
-                    className="webssh-mini-btn"
-                    title="在终端进入此目录"
-                    onClick={() => sendTerminalCommand(`cd ${posixShellQuote(currentDir)}\n`)}
+                    type="submit"
+                    className="webssh-row-icon-btn"
+                    aria-label="跳转目录"
+                    title="跳转目录"
+                    disabled={!status.ready || filesLoading || !pathInput.trim()}
                   >
-                    <Terminal size={13} />
+                    <ArrowRight size={15} />
                   </button>
-                ) : null}
+                </div>
+                <button
+                  type="button"
+                  className="webssh-row-icon-btn"
+                  aria-label="刷新目录"
+                  title="刷新目录"
+                  disabled={!status.ready || filesLoading}
+                  onClick={() => void loadDirectory(currentDir)}
+                >
+                  <RefreshCw size={15} />
+                </button>
               </form>
 
-              <div className="webssh-breadcrumbs" aria-label="目录面包屑">
-                {breadcrumbs.map((crumb, idx) => (
-                  <span key={crumb.path}>
-                    {idx > 1 ? "/" : ""}
-                    <button type="button" onClick={() => void loadDirectory(crumb.path)}>
-                      {crumb.label}
-                    </button>
-                  </span>
-                ))}
+              {breadcrumbs.length > 2 ? (
+                <div className="webssh-breadcrumbs" aria-label="目录面包屑">
+                  {breadcrumbs.map((crumb, idx) => (
+                    <span key={crumb.path}>
+                      {idx > 1 ? "/" : ""}
+                      <button type="button" disabled={filesLoading} onClick={() => void loadDirectory(crumb.path)}>
+                        {crumb.label}
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
+              <div className="webssh-files-quick-actions" role="group" aria-label="文件工具">
+                <button
+                  type="button"
+                  className="webssh-row-icon-btn"
+                  aria-label="主目录"
+                  title="主目录"
+                  disabled={!status.ready || filesLoading}
+                  onClick={() => void loadDirectory("~")}
+                >
+                  <Home size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="webssh-row-icon-btn"
+                  aria-label="新建文件夹"
+                  title="新建文件夹"
+                  aria-expanded={creatingFolder}
+                  disabled={!status.ready || !filesLoadedOnce || filesLoading}
+                  onClick={() => {
+                    setCreatingFolder((prev) => !prev);
+                    setNewFolderName("");
+                  }}
+                >
+                  <FolderPlus size={17} />
+                </button>
+                <button
+                  type="button"
+                  className="webssh-row-icon-btn is-upload"
+                  aria-label="上传文件"
+                  title="上传文件"
+                  disabled={!status.ready || !filesLoadedOnce || filesLoading}
+                  onClick={() => uploadInputRef.current?.click()}
+                >
+                  <Upload size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="webssh-row-icon-btn"
+                  aria-label="在终端进入此目录"
+                  title="在终端进入此目录"
+                  disabled={state !== "online" || !currentDir.startsWith("/") || filesLoading}
+                  onClick={() => sendTerminalCommand(`cd ${posixShellQuote(currentDir)}\n`)}
+                >
+                  <Terminal size={16} />
+                </button>
+                <input
+                  ref={uploadInputRef}
+                  type="file"
+                  multiple
+                  aria-label="选择上传文件"
+                  hidden
+                  onChange={(event) => {
+                    if (event.target.files?.length) {
+                      void uploadFiles(event.target.files);
+                    }
+                    event.target.value = "";
+                  }}
+                />
               </div>
 
-              <div className="webssh-files-filter-row">
+              <label className="webssh-files-filter-row">
+                <Search size={15} aria-hidden="true" />
                 <input
+                  type="search"
                   aria-label="筛选文件或目录"
                   value={fileFilter}
                   onChange={(event) => setFileFilter(event.target.value)}
-                  placeholder="筛选当前目录文件或文件夹..."
+                  placeholder="筛选当前目录"
                 />
-              </div>
+              </label>
             </div>
 
             {creatingFolder ? (
@@ -1018,7 +1036,7 @@ export default function WebSSHPanel({
               </div>
             ) : null}
 
-            <div className="webssh-file-list-scroll">
+            <div className="webssh-file-list-scroll" aria-busy={filesLoading}>
               {!status.files_supported ? (
                 <div className="webssh-files-empty">
                   <FolderOpen size={24} />
@@ -1047,10 +1065,10 @@ export default function WebSSHPanel({
                     const isRenaming = renamingPath === entry.path;
                     const isConfirmingDelete = confirmDeletePath === entry.path;
                     return (
-                      <div key={entry.path} className="webssh-file-row">
+                      <div key={entry.path} className={`webssh-file-row${isConfirmingDelete ? " is-confirming" : ""}`}>
                         <div className="webssh-file-main">
                           {isRenaming ? (
-                            <div className="webssh-inline-form" style={{ flex: 1, padding: 0, border: 0, background: "transparent" }}>
+                            <div className="webssh-inline-form is-rename">
                               <input
                                 aria-label="重命名文件"
                                 value={renameValue}
@@ -1087,13 +1105,15 @@ export default function WebSSHPanel({
                                 <FileIcon size={16} className="webssh-file-icon" />
                               )}
                               <div className="webssh-file-name-wrap">
-                                <span className="webssh-file-name" title={entry.path}>
-                                  {entry.name}
-                                  {entry.is_link && entry.link_dest ? ` -> ${entry.link_dest}` : ""}
+                                <span className="webssh-file-label">
+                                  <span className="webssh-file-name" title={entry.path}>{entry.name}</span>
+                                  {entry.is_link && entry.link_dest ? (
+                                    <span className="webssh-file-link-target" title={entry.link_dest}>→ {entry.link_dest}</span>
+                                  ) : null}
                                 </span>
                                 <span className="webssh-file-meta">
                                   <span>{entry.mode}</span>
-                                  <span>{formatFileSize(entry.size, entry.is_dir)}</span>
+                                  {!entry.is_dir ? <span>{formatFileSize(entry.size)}</span> : null}
                                   <span>{entry.mod_time}</span>
                                 </span>
                               </div>
@@ -1167,24 +1187,6 @@ export default function WebSSHPanel({
             </div>
           </section>
         ) : null}
-
-        <div className="webssh-terminal-shell">
-          <div className="webssh-terminal-stage">
-            <iframe
-              ref={renderer}
-              className="webssh-viewport"
-              sandbox="allow-scripts"
-              src="/api/plugins/webssh/renderer"
-              title={`${serverName} 终端`}
-              hidden={!status.ready && state === "idle"}
-              onLoad={connectRenderer}
-            />
-          </div>
-          <div className="webssh-terminal-footer">
-            <span role="status">{clipboardMessage || "WebSSH · TLS"}</span>
-            <span>{status.files_supported ? "远程文件管理已开启" : "仅终端模式（升级 Agent 启用文件管理）"}</span>
-          </div>
-        </div>
       </div>
     </div>
   );

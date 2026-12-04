@@ -1,4 +1,4 @@
-/* Komari-inspired SSH Terminal & Remote File Manager Workbench */
+/* SSH terminal and file browser */
 .webssh-panel {
   display: grid;
   gap: 10px;
@@ -290,11 +290,6 @@
   background: color-mix(in srgb, #10b981 9%, var(--surface));
 }
 
-/* Mobile view switcher (only on narrow screens when files pane is open) */
-.webssh-mobile-switch {
-  display: none;
-}
-
 .webssh-workbench {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -309,22 +304,32 @@
 }
 
 .webssh-workbench.with-files {
-  grid-template-columns: minmax(340px, 415px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 31%, 460px);
 }
 
-/* File Manager Pane (Komari SFTP drawer style) */
+/* Remote file browser */
 .webssh-files-pane {
+  --file-line: color-mix(in srgb, var(--line) 85%, transparent);
+  --file-hover: color-mix(in srgb, var(--ink) 7%, var(--surface));
+  --file-field: color-mix(in srgb, var(--bg) 67%, var(--surface));
+  --file-accent: #119a7b;
   position: relative;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
   border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
-  background: var(--surface);
+  border: 1px solid var(--file-line);
+  background: color-mix(in srgb, var(--surface) 91%, var(--bg));
   overflow: hidden;
+  font-family: system-ui, sans-serif;
 }
 
 .webssh-panel:fullscreen .webssh-files-pane {
+  --file-line: #303741;
+  --file-hover: #232c36;
+  --file-field: #0b0f14;
+  --muted: #a5b0be;
   background: #10151c;
   border-color: rgba(148, 163, 184, 0.2);
   color: #e5e7eb;
@@ -349,38 +354,36 @@
 
 .webssh-files-header {
   display: grid;
-  gap: 8px;
-  padding: 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
-  background: color-mix(in srgb, var(--surface-alt, var(--surface)) 88%, transparent);
-}
-
-.webssh-panel:fullscreen .webssh-files-header {
-  background: #141a23;
-  border-color: rgba(148, 163, 184, 0.16);
+  gap: 4px;
+  padding: 4px 10px 8px;
+  border-bottom: 1px solid var(--file-line);
 }
 
 .webssh-files-title-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  min-height: 36px;
+  padding-left: 4px;
 }
 
 .webssh-files-title-row strong {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   font-size: 0.84rem;
-  white-space: nowrap;
+  font-weight: 650;
+}
+
+.webssh-files-title-row strong svg,
+.webssh-files-quick-actions .is-upload {
+  color: var(--file-accent);
 }
 
 .webssh-files-quick-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .webssh-mini-btn {
@@ -422,62 +425,91 @@
 .webssh-path-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
-.webssh-path-bar input {
+.webssh-path-field,
+.webssh-files-filter-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 32px;
+  border: 1px solid var(--file-line);
+  border-radius: 6px;
+  background: var(--file-field);
+}
+
+.webssh-path-field {
+  flex: 1;
+  padding-right: 2px;
+}
+
+.webssh-panel .webssh-path-field input,
+.webssh-panel .webssh-files-filter-row input {
   flex: 1;
   min-width: 0;
-  height: 29px;
+  height: 30px;
+  min-height: 0 !important;
   padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
-  background: color-mix(in srgb, var(--bg) 75%, var(--surface));
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
   color: inherit;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.76rem;
+  font-size: 0.78rem;
+}
+
+.webssh-path-field input {
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.webssh-path-field:focus-within,
+.webssh-files-filter-row:focus-within {
+  border-color: var(--file-accent);
+}
+
+.webssh-panel .webssh-path-field input:focus,
+.webssh-panel .webssh-files-filter-row input:focus {
+  outline: none;
+}
+
+.webssh-path-field .webssh-row-icon-btn {
+  width: 26px;
+  height: 26px;
 }
 
 .webssh-breadcrumbs {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.73rem;
+  padding: 0 4px;
+  overflow-x: auto;
+  white-space: nowrap;
+  font: 0.71rem ui-monospace, Consolas, monospace;
   color: var(--muted);
 }
 
 .webssh-breadcrumbs button {
-  padding: 2px 5px;
-  border-radius: 5px;
+  padding: 2px 4px;
   border: 0;
+  border-radius: 4px;
   background: transparent;
   color: inherit;
   cursor: pointer;
 }
 
-.webssh-breadcrumbs button:hover {
-  background: rgba(16, 185, 129, 0.14);
-  color: #10b981;
+.webssh-breadcrumbs button:hover:not(:disabled) {
+  background: var(--file-hover);
 }
 
 .webssh-files-filter-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  gap: 2px;
+  padding-left: 8px;
 }
 
-.webssh-files-filter-row input {
-  flex: 1;
-  min-width: 0;
-  height: 27px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
-  background: transparent;
-  color: inherit;
-  font-size: 0.75rem;
+.webssh-files-filter-row > svg {
+  flex: none;
+  color: var(--muted);
 }
 
 .webssh-inline-form {
@@ -487,6 +519,14 @@
   padding: 8px 10px;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
   background: color-mix(in srgb, #10b981 7%, var(--surface));
+}
+
+.webssh-inline-form.is-rename {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
 }
 
 .webssh-inline-form input {
@@ -513,24 +553,29 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-width: thin;
 }
 
 .webssh-file-list {
   display: grid;
+  gap: 2px;
+  padding: 5px;
 }
 
 .webssh-file-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
-  transition: background 110ms ease;
+  gap: 4px;
+  min-height: 40px;
+  padding: 3px 5px 3px 8px;
+  border-radius: 6px;
 }
 
-.webssh-file-row:hover {
-  background: color-mix(in srgb, #10b981 6%, transparent);
+.webssh-file-row:hover,
+.webssh-file-row:focus-within,
+.webssh-file-row.is-confirming {
+  background: var(--file-hover);
 }
 
 .webssh-file-main {
@@ -565,10 +610,29 @@
 
 .webssh-file-name-wrap {
   display: grid;
+  gap: 2px;
   min-width: 0;
 }
 
+.webssh-file-label {
+  display: flex;
+  gap: 5px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.webssh-file-link-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--file-accent);
+  font-size: 0.72rem;
+}
+
 .webssh-file-name {
+  flex: 0 0 auto;
+  max-width: 100%;
   font-size: 0.81rem;
   font-weight: 560;
   overflow: hidden;
@@ -579,9 +643,9 @@
 .webssh-file-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 1px 8px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.69rem;
+  font-size: 0.68rem;
   color: var(--muted);
 }
 
@@ -591,9 +655,17 @@
   gap: 3px;
 }
 
+@media (hover: hover) {
+  .webssh-file-row:not(:hover, :focus-within, .is-confirming) .webssh-file-actions {
+    opacity: 0;
+  }
+}
+
 .webssh-row-icon-btn {
-  width: 25px;
-  height: 25px;
+  flex: none;
+  padding: 0;
+  width: 30px;
+  height: 30px;
   border-radius: 5px;
   border: 1px solid transparent;
   background: transparent;
@@ -604,7 +676,17 @@
   cursor: pointer;
 }
 
-.webssh-row-icon-btn:hover {
+.webssh-file-row .webssh-row-icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.webssh-row-icon-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.webssh-row-icon-btn:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--line) 90%, transparent);
   color: inherit;
   background: color-mix(in srgb, var(--surface-alt, var(--surface)) 75%, transparent);
@@ -716,45 +798,18 @@
 }
 
 @media (max-width: 959px) {
-  .webssh-files-toggle-desktop {
+  .webssh-panel.is-files-open .webssh-toolbar-strip {
     display: none;
-  }
-
-  .webssh-mobile-switch {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
-  }
-
-  .webssh-mobile-switch button {
-    height: 34px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
-    background: var(--surface);
-    color: var(--ink);
-    font-size: 0.82rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .webssh-mobile-switch button.is-active {
-    border-color: #10b981;
-    background: rgba(16, 185, 129, 0.14);
-    color: #10b981;
   }
 
   .webssh-workbench,
   .webssh-workbench.with-files {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     height: min(62vh, 520px);
     min-height: 380px;
   }
 
-  .webssh-workbench[data-mobile-pane="terminal"] .webssh-files-pane {
-    display: none;
-  }
-
-  .webssh-workbench[data-mobile-pane="files"] .webssh-terminal-shell {
+  .webssh-workbench.with-files .webssh-terminal-shell {
     display: none;
   }
 }

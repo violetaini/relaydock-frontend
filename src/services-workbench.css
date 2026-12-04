@@ -331,7 +331,22 @@
 .service-heartbeat svg { color: var(--green); }
 .service-card-actions { margin: 0 -5px -5px; padding-top: 11px; display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, auto); align-items: center; gap: 4px; border-top: 1px solid var(--border); }
 .service-card-primary-actions { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.service-card-actions.has-ssh .service-card-primary-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .service-card-primary-actions .button { min-width: 0; justify-content: center; }
+.service-card-actions.has-ssh .service-card-ssh-button { padding-inline: 11px; gap: 5px; white-space: nowrap; }
+.service-card-icon-label { display: none; }
+.service-card-actions .service-card-ssh-button.is-ready,
+.service-row-actions .service-row-ssh-button.is-ready {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 38%, var(--border-strong));
+  background: color-mix(in srgb, var(--green-soft) 56%, var(--surface));
+}
+.service-card-actions .service-card-ssh-button.is-ready:hover:not(:disabled),
+.service-row-actions .service-row-ssh-button.is-ready:hover:not(:disabled) {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 60%, var(--border-strong));
+  background: var(--green-soft);
+}
 .service-version-stack { min-width: 146px; display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
 .service-version-stack .service-xray-quick { flex: none; }
 .service-version-stack .service-xray-state,
@@ -357,6 +372,8 @@
 .service-table-surface td:first-child { width: 42px; text-align: center; }
 .service-table-surface th:last-child,
 .service-table-surface td:last-child { width: 165px; }
+.service-table-surface.has-ssh th:last-child,
+.service-table-surface.has-ssh td:last-child { width: 198px; }
 .service-name-button { min-width: 180px; padding: 0; display: flex; align-items: center; gap: 10px; color: var(--text); background: transparent; text-align: left; }
 .service-name-button > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .service-name-button strong,
@@ -1331,9 +1348,63 @@
   .xray-version-flags { grid-column: 2; justify-content: flex-start; }
   .service-speed-row { align-items: flex-start; flex-direction: column; }
   .service-speed-row > strong { width: 100%; justify-content: space-between; }
-  .service-card-actions { grid-template-columns: repeat(3, auto); justify-content: end; }
-  .service-card-primary-actions { grid-column: 1 / -1; grid-row: 1; width: 100%; }
-  .service-card-actions > .icon-button { grid-row: 2; }
+  .service-card-actions {
+    margin: 0;
+    padding-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .service-card-primary-actions {
+    flex: 1 0 100%;
+    width: 100%;
+  }
+  .service-card-actions .button-secondary {
+    border-color: color-mix(in srgb, var(--text-soft) 42%, var(--border-strong));
+  }
+  .service-card-actions .service-card-ssh-button.is-ready {
+    border-color: color-mix(in srgb, var(--green) 68%, var(--border-strong));
+  }
+  .service-card-actions > .icon-button {
+    flex: 1 1 0;
+    width: auto;
+    min-height: 38px;
+    height: auto;
+    padding: 0 10px;
+    gap: 6px;
+    border: 2px solid color-mix(in srgb, var(--text-soft) 45%, var(--border-strong));
+    border-radius: 0;
+    color: var(--text);
+    background: var(--surface-raised);
+    box-shadow: 3px 3px 0 rgb(0 0 0 / 26%);
+    font-size: 13px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  :root[data-style-theme="flat"] .service-card-actions > .icon-button {
+    border-width: 1px;
+    border-color: color-mix(in srgb, var(--text-faint) 52%, var(--border-strong));
+    border-radius: 6px;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 7%, transparent);
+  }
+  .service-card-actions > .icon-button:hover {
+    color: var(--text);
+    border-color: color-mix(in srgb, var(--text-soft) 68%, var(--border-strong));
+    background: var(--surface-muted);
+    transform: translate(-1px, -1px);
+  }
+  .service-card-actions > .icon-button.service-card-delete-button {
+    color: var(--red);
+    border-color: color-mix(in srgb, var(--red) 62%, var(--border-strong));
+    background: color-mix(in srgb, var(--red-soft) 55%, var(--surface));
+  }
+  .service-card-actions > .icon-button.service-card-delete-button:hover {
+    color: var(--red);
+    border-color: color-mix(in srgb, var(--red) 82%, var(--border-strong));
+    background: var(--red-soft);
+  }
+  .service-card-icon-label { display: inline; }
   .service-toggle-grid,
   .service-address-panel dl,
   .service-ddns-panel dl { grid-template-columns: 1fr; }

@@ -275,6 +275,7 @@ async function mockAPI(
       "/api/setup/status": { needs_setup: false },
       "/api/ws/ticket": { ticket: "visual-ws-ticket" },
       "/api/user/profile": profile,
+      "/api/admin/plugins": { plugins: [] },
       "/api/admin/remote-servers": { success: true, servers },
       "/api/admin/remote-servers/delete-impact": {
         success: true,

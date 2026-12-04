@@ -78,9 +78,19 @@ function mockServerReads(servers: RemoteServer[] = [onlineServer, offlineServer]
   agentVersion?: Record<string, unknown>;
     xrayConfig?: string | (() => string);
   warpStatus?: Record<string, unknown>;
+  plugins?: Array<Record<string, unknown>>;
+  webSSHStatus?: Record<string, unknown>;
 } = {}) {
   let ddnsStatusRead = 0;
   return vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+    if (path.startsWith("/api/admin/plugins/webssh/")) return (resources.webSSHStatus ?? {
+      enabled: true,
+      plugin_enabled: true,
+      agent_state: "ready",
+      ready: true,
+      totp_enabled: true,
+    }) as T;
+    if (path.startsWith("/api/admin/plugins")) return { plugins: resources.plugins ?? [] } as T;
     if (path === "/api/admin/remote-servers") return { success: true, servers } as T;
     if (path.startsWith("/api/admin/remote-servers/delete-impact?server_id=")) {
       const serverID = Number(new URLSearchParams(path.split("?")[1]).get("server_id"));
@@ -2286,5 +2296,39 @@ describe("service management workbench", () => {
         outboundTag: "proxy-out",
       },
     }));
+  });
+
+  it("shows a quick SSH button on cards and table rows only after webssh plugin is installed", async () => {
+    const federatedServer: RemoteServer = { ...onlineServer, id: 13, name: "Shared Edge", is_federated: true };
+    mockServerReads([onlineServer, offlineServer, federatedServer], {
+      plugins: [{ id: "webssh", name: "Agent WebSSH", version: "1.0.0", publisher: "RelayDock", installed: true, enabled: true, can_manage: true, can_install: false }],
+    });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    const cardSSH = await screen.findByRole("button", { name: "进入 Edge Hong Kong SSH" });
+    expect(screen.getByRole("button", { name: "进入 Edge Tokyo SSH" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "进入 Shared Edge SSH" })).not.toBeInTheDocument();
+
+    fireEvent.click(cardSSH);
+    const dialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
+    expect(within(dialog).getByRole("tab", { name: "终端" })).toHaveAttribute("aria-selected", "true");
+    expect(await within(dialog).findByLabelText("两步验证码")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "列表视图" }));
+    const tableSSH = await screen.findByRole("button", { name: "进入 Edge Hong Kong SSH" });
+    fireEvent.click(tableSSH);
+    const tableDialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
+    expect(within(tableDialog).getByRole("tab", { name: "终端" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("hides the quick SSH button when webssh plugin is not installed", async () => {
+    mockServerReads([onlineServer], {
+      plugins: [{ id: "webssh", name: "Agent WebSSH", version: "1.0.0", publisher: "RelayDock", installed: false, enabled: false, can_manage: true, can_install: true }],
+    });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    await screen.findByText("Edge Hong Kong");
+    expect(screen.queryByRole("button", { name: "进入 Edge Hong Kong SSH" })).not.toBeInTheDocument();
   });
 });

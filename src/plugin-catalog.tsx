@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Download, Power, Puzzle, RefreshCw, SquareTerminal, Trash2 } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Download, Power, Puzzle, RefreshCw, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
 import { api } from "./api";
 import { Badge, Button, EmptyState, ErrorState, IconButton, PageHeader, Spinner } from "./ui";
 import "./plugin-marketplace.css";
@@ -10,6 +10,7 @@ type OfficialPlugin = {
   description: string;
   version: string;
   publisher: string;
+  capability?: string;
   installed: boolean;
   enabled: boolean;
   can_manage: boolean;
@@ -84,68 +85,99 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
     }
   }
 
+  const installedCount = plugins ? plugins.filter((item) => item.installed).length : 0;
+  const enabledCount = plugins ? plugins.filter((item) => item.installed && item.enabled).length : 0;
+
   return <div className="plugin-marketplace">
     <PageHeader
+      eyebrow="Extensions"
       title="插件市场"
-      actions={<IconButton label="刷新插件状态" disabled={busy} onClick={refresh}><RefreshCw size={18} /></IconButton>}
+      description="安装并统一管理 RelayDock 官方扩展插件；已安装插件可直接从对应功能区快捷调用。"
+      actions={<IconButton label="刷新插件状态" disabled={busy} onClick={refresh}><RefreshCw size={18} className={loading ? "plugin-marketplace-spin" : undefined} /></IconButton>}
     />
     {failed ? <ErrorState message="暂时无法读取插件状态。" onRetry={refresh} /> : null}
     {catalogUnavailable && !failed ? <ErrorState message="暂时无法连接 GitHub 插件目录，仍可管理已安装的插件。" /> : null}
     {loading && !plugins ? <div className="plugin-marketplace-loading"><Spinner label="正在读取插件状态" /></div> : null}
     {plugins?.length === 0 && !failed && !catalogUnavailable ? <EmptyState icon={<Puzzle size={22} />} title="暂无可用插件" /> : null}
-    {plugins?.length ? <ul className="plugin-marketplace-grid" role="list" aria-label="官方插件">
-      {plugins.map((plugin) => {
-        const action = pending?.id === plugin.id ? pending.action : undefined;
-        const webssh = plugin.id === "webssh";
-        const switchAction = plugin.enabled ? "disable" : "enable";
-        return <li key={plugin.id}>
-          <article className="plugin-marketplace-card" aria-labelledby={`market-plugin-${plugin.id}`}>
-            <div className="plugin-marketplace-card-header">
-              <span className="plugin-marketplace-icon" aria-hidden="true">
-                {webssh ? <SquareTerminal size={22} /> : <Puzzle size={22} />}
-              </span>
-              <h2 id={`market-plugin-${plugin.id}`}>{plugin.name}</h2>
-              {plugin.installed ? <Badge tone="good">已安装 v{plugin.version}</Badge> : null}
-            </div>
-            <p className="plugin-marketplace-description">{plugin.description}</p>
-            {saveError?.id === plugin.id ? <p className="plugin-marketplace-error" role="alert">{saveError.message}</p> : null}
-            <footer className="plugin-marketplace-card-footer">
-              <span className="plugin-marketplace-meta">
-                {plugin.publisher}{plugin.installed ? "" : ` · v${plugin.version}`}
-                {plugin.installed && webssh ? <Badge tone={plugin.enabled ? "good" : "neutral"}>{plugin.enabled ? "全局已启用" : "全局已关闭"}</Badge> : null}
-              </span>
-              {plugin.can_manage ? <div className="plugin-marketplace-actions">
-                {!plugin.installed ? <Button
-                  disabled={busy || failed || !plugin.can_install}
-                  title={!plugin.can_install && !catalogUnavailable && !loading ? "当前主控版本无法安装此版本的插件" : undefined}
-                  onClick={() => void runAction(plugin, "install")}
-                >
-                  {action === "install" ? <Spinner size={14} label={actionMessages.install.pending} /> : <><Download size={14} />安装</>}
-                </Button> : confirmUninstall === plugin.id ? <>
-                  <span className="plugin-marketplace-confirmation" role="status">{webssh ? "卸载会断开现有终端。" : "确认卸载此插件？"}</span>
-                  <Button variant="secondary" disabled={busy} onClick={() => setConfirmUninstall("")}>取消</Button>
-                  <Button variant="danger" disabled={busy || failed} onClick={() => void runAction(plugin, "uninstall")}>
-                    {action === "uninstall" ? actionMessages.uninstall.pending : "确认卸载"}
-                  </Button>
-                </> : <>
-                  {webssh ? <>
-                    <Button variant="secondary" disabled={busy || failed} onClick={() => void runAction(plugin, switchAction)}
-                      title={plugin.enabled ? "全局关闭会断开现有终端" : undefined}
-                    >
-                      <Power size={14} />{action === switchAction ? actionMessages[switchAction].pending : plugin.enabled ? "全局关闭" : "全局启用"}
+    {plugins?.length ? <>
+      <div className="plugin-marketplace-summary" aria-label="插件统计">
+        <span><Puzzle size={15} aria-hidden="true" />共 {plugins.length} 个扩展</span>
+        <span><CheckCircle2 size={15} aria-hidden="true" />已安装 {installedCount}</span>
+        <span><Power size={15} aria-hidden="true" />运行中 {enabledCount}</span>
+      </div>
+      <ul className="plugin-marketplace-grid" role="list" aria-label="官方插件">
+        {plugins.map((plugin) => {
+          const action = pending?.id === plugin.id ? pending.action : undefined;
+          const webssh = plugin.id === "webssh";
+          const switchAction = plugin.enabled ? "disable" : "enable";
+          const capabilityLabel = plugin.capability === "webssh.v1" ? "终端 · webssh.v1" : plugin.capability;
+          return <li key={plugin.id}>
+            <article
+              className={`plugin-marketplace-card${plugin.installed ? " is-installed" : ""}${plugin.installed && plugin.enabled ? " is-enabled" : ""}`}
+              aria-labelledby={`market-plugin-${plugin.id}`}
+            >
+              <div className="plugin-marketplace-card-header">
+                <span className={`plugin-marketplace-icon${plugin.installed && plugin.enabled ? " is-active" : ""}`} aria-hidden="true">
+                  {webssh ? <SquareTerminal size={24} /> : <Puzzle size={24} />}
+                </span>
+                <div className="plugin-marketplace-title-wrap">
+                  <h2 id={`market-plugin-${plugin.id}`}>{plugin.name}</h2>
+                  <div className="plugin-marketplace-submeta">
+                    <span>{plugin.publisher}</span>
+                    <span>v{plugin.version}</span>
+                    {capabilityLabel ? <span className="plugin-marketplace-capability">{capabilityLabel}</span> : null}
+                  </div>
+                </div>
+                <div className="plugin-marketplace-badges">
+                  {plugin.installed ? <Badge tone="good">已安装 v{plugin.version}</Badge> : <Badge tone="neutral">官方扩展</Badge>}
+                </div>
+              </div>
+              <div className="plugin-marketplace-card-body">
+                <p className="plugin-marketplace-description">{plugin.description}</p>
+                {webssh ? <div className="plugin-marketplace-highlight">
+                  <TerminalSquare size={15} aria-hidden="true" />
+                  <span>{plugin.installed ? "已在「服务管理」各节点增加 SSH 快捷按钮，连接时需验证两步动态码。" : "支持独立按节点启停与隔离沙箱终端渲染；安装后会在「服务管理」增加快捷 SSH 入口。"}</span>
+                </div> : null}
+                {saveError?.id === plugin.id ? <p className="plugin-marketplace-error" role="alert">{saveError.message}</p> : null}
+              </div>
+              <footer className="plugin-marketplace-card-footer">
+                <span className="plugin-marketplace-meta">
+                  {plugin.installed && webssh ? <Badge tone={plugin.enabled ? "good" : "neutral"}>{plugin.enabled ? "全局已启用" : "全局已关闭"}</Badge> : null}
+                  {!plugin.installed ? <span className="plugin-marketplace-publisher-note">{plugin.publisher} · v{plugin.version}</span> : !webssh ? <span className="plugin-marketplace-publisher-note">{plugin.publisher} · 已就绪</span> : !plugin.can_manage ? <span className="plugin-marketplace-publisher-note">仅安装创建者可管理</span> : null}
+                </span>
+                {plugin.can_manage ? <div className="plugin-marketplace-actions">
+                  {!plugin.installed ? <Button
+                    disabled={busy || failed || !plugin.can_install}
+                    title={!plugin.can_install && !catalogUnavailable && !loading ? "当前主控版本无法安装此版本的插件" : undefined}
+                    onClick={() => void runAction(plugin, "install")}
+                  >
+                    {action === "install" ? <Spinner size={14} label={actionMessages.install.pending} /> : <><Download size={15} /><span>安装</span></>}
+                  </Button> : confirmUninstall === plugin.id ? <>
+                    <span className="plugin-marketplace-confirmation" role="status">{webssh ? "卸载会断开现有终端。" : "确认卸载此插件？"}</span>
+                    <Button variant="secondary" disabled={busy} onClick={() => setConfirmUninstall("")}>取消</Button>
+                    <Button variant="danger" disabled={busy || failed} onClick={() => void runAction(plugin, "uninstall")}>
+                      {action === "uninstall" ? actionMessages.uninstall.pending : "确认卸载"}
                     </Button>
-                    <Button variant="secondary" disabled={pending !== null} aria-label="前往服务管理" title="前往服务管理" onClick={onOpenAgents}><ArrowUpRight size={15} /></Button>
-                  </> : null}
-                  <Button variant="danger" disabled={busy || failed} onClick={() => {
-                    setSaveError(null);
-                    setConfirmUninstall(plugin.id);
-                  }}><Trash2 size={14} />卸载</Button>
-                </>}
-              </div> : null}
-            </footer>
-          </article>
-        </li>;
-      })}
-    </ul> : null}
+                  </> : <>
+                    {webssh ? <>
+                      <Button variant="secondary" disabled={busy || failed} onClick={() => void runAction(plugin, switchAction)}
+                        title={plugin.enabled ? "全局关闭会断开现有终端" : undefined}
+                      >
+                        <Power size={15} /><span>{action === switchAction ? actionMessages[switchAction].pending : plugin.enabled ? "全局关闭" : "全局启用"}</span>
+                      </Button>
+                      <Button variant="secondary" disabled={pending !== null} aria-label="前往服务管理" title="前往服务管理" onClick={onOpenAgents}><ArrowUpRight size={15} /><span>服务管理</span></Button>
+                    </> : null}
+                    <Button variant="danger" disabled={busy || failed} onClick={() => {
+                      setSaveError(null);
+                      setConfirmUninstall(plugin.id);
+                    }}><Trash2 size={15} /><span>卸载</span></Button>
+                  </>}
+                </div> : null}
+              </footer>
+            </article>
+          </li>;
+        })}
+      </ul>
+    </> : null}
   </div>;
 }

@@ -46,5 +46,7 @@ it("reflects the persisted global switch for the founder", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "全局关闭" }));
   await screen.findByText("全局已关闭");
   expect(screen.getByRole("button", { name: "全局启用" })).toBeVisible();
+  expect(screen.getByText("已安装 1")).toBeVisible();
+  expect(screen.getByRole("button", { name: "前往服务管理" })).toHaveTextContent("服务管理");
   expect(put).toHaveBeenCalledWith("/api/admin/plugins/webssh", { enabled: false });
 });

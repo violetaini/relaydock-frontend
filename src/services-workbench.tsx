@@ -1586,6 +1586,7 @@ function outboundTransportSummary(resource: XrayResource): { network: string; se
 
 export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: Notify; focusServer?: string }) {
   const [servers, setServers] = useState<ManagedServer[]>([]);
+  const [webSSHPlugin, setWebSSHPlugin] = useState<{ installed: boolean; enabled: boolean } | null>(null);
   const [serviceStatuses, setServiceStatuses] = useState<Record<number, CachedServiceStatus>>({});
   const [agentVersions, setAgentVersions] = useState<Record<number, CachedAgentVersion>>({});
   const [dashboardConnected, setDashboardConnected] = useState(false);
@@ -1627,9 +1628,19 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     const server = servers.find((item) => String(item.id) === id);
     if (server) {
       openedFocus.current = focusServer;
-      setDetails({ server, initialTab: tab === "xray" ? "xray" : "overview" });
+      setDetails({ server, initialTab: tab === "xray" ? "xray" : tab === "webssh" ? "webssh" : "overview" });
     }
   }, [focusServer, servers]);
+
+  const refreshWebSSHPlugin = useCallback(async () => {
+    try {
+      const response = await api.get<{ plugins?: Array<{ id: string; installed?: boolean; enabled?: boolean; can_manage?: boolean }> }>("/api/admin/plugins?installed=1");
+      const webssh = response?.plugins?.find((item) => item.id === "webssh");
+      setWebSSHPlugin(webssh?.installed && webssh?.can_manage ? { installed: true, enabled: Boolean(webssh.enabled) } : null);
+    } catch {
+      // Optional plugin catalog check should never interrupt server management.
+    }
+  }, []);
 
   const load = useCallback(async (quiet = false) => {
     const inFlight = serverListRefresh.current;
@@ -1663,7 +1674,10 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    void refreshWebSSHPlugin();
+  }, [load, refreshWebSSHPlugin]);
 
   const refreshServiceStatuses = useCallback(async (serverIDs: number[]) => {
     const targets = [...new Set(serverIDs)].filter((id) => !serviceRefreshes.current.has(id));
@@ -2022,6 +2036,8 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     void executeXrayAction(server, action);
   };
 
+  const webSSHAvailable = Boolean(webSSHPlugin?.installed);
+  const webSSHEnabled = Boolean(webSSHPlugin?.enabled);
   const detailsServer = details ? servers.find((server) => server.id === details.server.id) ?? details.server : null;
 
   return (
@@ -2031,7 +2047,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
         title="服务管理"
         description={`${servers.length} 台服务器 · ${online.length} 台在线 · ${servers.length - online.length} 台离线`}
         actions={<>
-          <IconButton label="刷新服务器" onClick={() => void load()} disabled={loading}><RefreshCw size={18} /></IconButton>
+          <IconButton label="刷新服务器" onClick={() => { void load(); void refreshWebSSHPlugin(); }} disabled={loading}><RefreshCw size={18} /></IconButton>
           <Button variant="secondary" title={upgradeTargets.length ? `检测到 ${upgradeTargets.length} 台 Agent 可升级` : allTargetVersionsCurrent ? "目标 Agent 均已是最新版" : "未检测到可用的新版本"} onClick={() => requestAgentUpgrade(upgradeTargets)} disabled={!upgradeTargets.length || Boolean(upgrade?.running)}><UploadCloud size={17} />{upgradeLabel}</Button>
           <Button variant="secondary" onClick={() => setSharedOpen(true)}><Cloud size={17} />添加共享服务器</Button>
           <Button onClick={() => setCreateOpen(true)}><Plus size={17} />添加服务器</Button>
@@ -2065,6 +2081,8 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
             server={server}
             serviceStatus={serviceStatuses[server.id]}
             agentVersion={agentVersions[server.id]}
+            webSSHAvailable={webSSHAvailable}
+            webSSHEnabled={webSSHEnabled}
             checked={selected.includes(server.id)}
             credentialsLoading={credentialsLoading === server.id}
             xrayWorking={quickWorking?.serverId === server.id}
@@ -2080,7 +2098,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
           />)}
         </div>
       ) : (
-        <ServerTable servers={visible} serviceStatuses={serviceStatuses} agentVersions={agentVersions} selected={selected} credentialsLoading={credentialsLoading} quickWorking={quickWorking} upgrade={upgrade} onSelect={setSelected} onOpen={(server) => setDetails({ server, initialTab: "overview" })} onXrayAction={requestXrayAction} onAgentUpgrade={(server) => requestAgentUpgrade([server])} onEdit={setEditing} onCredentials={(server) => void revealCredentials(server)} onDelete={openDeleteServer} />
+        <ServerTable servers={visible} serviceStatuses={serviceStatuses} agentVersions={agentVersions} webSSHAvailable={webSSHAvailable} webSSHEnabled={webSSHEnabled} selected={selected} credentialsLoading={credentialsLoading} quickWorking={quickWorking} upgrade={upgrade} onSelect={setSelected} onOpen={(server, initialTab = "overview") => setDetails({ server, initialTab })} onXrayAction={requestXrayAction} onAgentUpgrade={(server) => requestAgentUpgrade([server])} onEdit={setEditing} onCredentials={(server) => void revealCredentials(server)} onDelete={openDeleteServer} />
       )}
 
       {createOpen ? <CreateServerDialog onClose={() => setCreateOpen(false)} onCreated={async (result) => { setCreateOpen(false); await load(); if (result.server && result.install_command) setCredentials({ server: result.server, token: result.server.token ?? "", pullToken: result.server.pull_token ?? "", agentToken: result.server.agent_token ?? "", command: result.install_command }); notify("服务器已创建"); }} /> : null}
@@ -2632,10 +2650,12 @@ function ServiceHostMetric({ icon, label, value, detail, tone = "blue" }: { icon
   </div>;
 }
 
-function ServerCard({ server, serviceStatus, agentVersion, checked, credentialsLoading, xrayWorking, agentWorking, style, onCheck, onOpen, onXrayAction, onAgentUpgrade, onEdit, onCredentials, onDelete }: {
+function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = false, webSSHEnabled = false, checked, credentialsLoading, xrayWorking, agentWorking, style, onCheck, onOpen, onXrayAction, onAgentUpgrade, onEdit, onCredentials, onDelete }: {
   server: ManagedServer;
   serviceStatus?: CachedServiceStatus;
   agentVersion?: CachedAgentVersion;
+  webSSHAvailable?: boolean;
+  webSSHEnabled?: boolean;
   checked: boolean;
   credentialsLoading: boolean;
   xrayWorking: boolean;
@@ -2650,6 +2670,12 @@ function ServerCard({ server, serviceStatus, agentVersion, checked, credentialsL
   onDelete: () => void;
 }) {
   const connected = isConnected(server);
+  const showWebSSHQuick = webSSHAvailable && !server.is_federated;
+  const sshTitle = !webSSHEnabled
+    ? "WebSSH 已在插件市场全局关闭，点击可查看状态"
+    : connected
+      ? `打开 ${server.name} WebSSH 终端`
+      : `${server.name} 当前离线（可进入管理 WebSSH 状态）`;
   const usage = server.traffic_limit > 0 ? Math.min(100, server.traffic_used / server.traffic_limit * 100) : 0;
   const transport = connected ? activeTransport(server) : null;
   const cpuUsage = connected ? boundedUsage(server.cpu_pct) : undefined;
@@ -2691,26 +2717,43 @@ function ServerCard({ server, serviceStatus, agentVersion, checked, credentialsL
         </div>
         <div className="service-heartbeat"><Activity size={13} /><span>最后心跳：{relativeTime(server.last_heartbeat)}</span></div>
       </div>
-      <div className="service-card-actions">
-        <div className="service-card-primary-actions"><Button variant="secondary" onClick={() => onOpen("xray")} disabled={!connected}><Settings2 size={16} />Xray 设置</Button><Button variant="secondary" aria-label="管理" onClick={() => onOpen("overview")}><Settings2 size={16} />Agent 管理</Button></div>
-        <IconButton label={`编辑 ${server.name}`} onClick={onEdit}><Pencil size={16} /></IconButton>
-        {!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={onCredentials} disabled={credentialsLoading}>{credentialsLoading ? <RefreshCw className="service-spin" size={16} /> : <KeyRound size={16} />}</IconButton> : null}
-        <IconButton label={`删除 ${server.name}`} onClick={onDelete}><Trash2 size={16} /></IconButton>
+      <div className={`service-card-actions${showWebSSHQuick ? " has-ssh" : ""}`}>
+        <div className="service-card-primary-actions">
+          <Button variant="secondary" onClick={() => onOpen("xray")} disabled={!connected}><Settings2 size={16} />Xray 设置</Button>
+          <Button variant="secondary" aria-label="管理" onClick={() => onOpen("overview")}><Settings2 size={16} />Agent 管理</Button>
+          {showWebSSHQuick ? (
+            <Button
+              variant="secondary"
+              className={`service-card-ssh-button${connected && webSSHEnabled ? " is-ready" : ""}`}
+              aria-label={`进入 ${server.name} SSH`}
+              title={sshTitle}
+              onClick={() => onOpen("webssh")}
+            >
+              <TerminalSquare size={15} />
+              <span>SSH</span>
+            </Button>
+          ) : null}
+        </div>
+        <IconButton label={`编辑 ${server.name}`} onClick={onEdit}><Pencil size={15} /><span className="service-card-icon-label">编辑</span></IconButton>
+        {!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={onCredentials} disabled={credentialsLoading}>{credentialsLoading ? <RefreshCw className="service-spin" size={15} /> : <KeyRound size={15} />}<span className="service-card-icon-label">凭据</span></IconButton> : null}
+        <IconButton className="service-card-delete-button" label={`删除 ${server.name}`} onClick={onDelete}><Trash2 size={15} /><span className="service-card-icon-label">删除</span></IconButton>
       </div>
     </Surface>
   );
 }
 
-function ServerTable({ servers, serviceStatuses, agentVersions, selected, credentialsLoading, quickWorking, upgrade, onSelect, onOpen, onXrayAction, onAgentUpgrade, onEdit, onCredentials, onDelete }: {
+function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable = false, webSSHEnabled = false, selected, credentialsLoading, quickWorking, upgrade, onSelect, onOpen, onXrayAction, onAgentUpgrade, onEdit, onCredentials, onDelete }: {
   servers: ManagedServer[];
   serviceStatuses: Record<number, CachedServiceStatus>;
   agentVersions: Record<number, CachedAgentVersion>;
+  webSSHAvailable?: boolean;
+  webSSHEnabled?: boolean;
   selected: number[];
   credentialsLoading: number | null;
   quickWorking: { serverId: number; action: XrayQuickAction } | null;
   upgrade: UpgradeState | null;
   onSelect: (ids: number[]) => void;
-  onOpen: (server: ManagedServer) => void;
+  onOpen: (server: ManagedServer, initialTab?: OperationTab) => void;
   onXrayAction: (server: ManagedServer, action: XrayQuickAction) => void;
   onAgentUpgrade: (server: ManagedServer) => void;
   onEdit: (server: ManagedServer) => void;
@@ -2719,7 +2762,7 @@ function ServerTable({ servers, serviceStatuses, agentVersions, selected, creden
 }) {
   const allChecked = servers.length > 0 && servers.every((server) => selected.includes(server.id));
   return (
-    <Surface className="table-surface service-table-surface"><div className="table-wrap"><table><thead><tr><th><input aria-label="选择全部服务器" type="checkbox" checked={allChecked} onChange={(event) => onSelect(event.target.checked ? Array.from(new Set([...selected, ...servers.map((server) => server.id)])) : selected.filter((id) => !servers.some((server) => server.id === id)))} /></th><th>服务器</th><th>连接</th><th>资源</th><th>实时速度</th><th>本期流量</th><th>核心 / Agent</th><th aria-label="操作" /></tr></thead><tbody>{servers.map((server) => {
+    <Surface className={`table-surface service-table-surface${webSSHAvailable ? " has-ssh" : ""}`}><div className="table-wrap"><table><thead><tr><th><input aria-label="选择全部服务器" type="checkbox" checked={allChecked} onChange={(event) => onSelect(event.target.checked ? Array.from(new Set([...selected, ...servers.map((server) => server.id)])) : selected.filter((id) => !servers.some((server) => server.id === id)))} /></th><th>服务器</th><th>连接</th><th>资源</th><th>实时速度</th><th>本期流量</th><th>核心 / Agent</th><th aria-label="操作" /></tr></thead><tbody>{servers.map((server) => {
       const connected = isConnected(server);
       const transport = activeTransport(server);
       const cpuUsage = connected ? boundedUsage(server.cpu_pct) : undefined;
@@ -2733,7 +2776,7 @@ function ServerTable({ servers, serviceStatuses, agentVersions, selected, creden
         <td><span className="speed-pair"><small><ArrowUpFromLine size={13} />{formatBytes(server.current_upload_speed, true)}</small><small><ArrowDownToLine size={13} />{formatBytes(server.current_download_speed, true)}</small></span></td>
         <td><strong>{formatBytes(server.traffic_used)}</strong><small className="cell-note">{server.traffic_limit ? `限额 ${formatBytes(server.traffic_limit)}` : "不限额"}</small></td>
         <td><div className="service-version-stack"><XrayQuickControl compact server={server} status={serviceStatuses[server.id]} working={quickWorking?.serverId === server.id} onAction={(action) => onXrayAction(server, action)} /><AgentVersionButton compact server={server} version={agentVersions[server.id]} working={Boolean(upgrade?.running && upgrade.serverIDs.includes(server.id))} onUpgrade={() => onAgentUpgrade(server)} /></div></td>
-        <td><div className="service-row-actions"><IconButton label={`管理 ${server.name}`} onClick={() => onOpen(server)}><Settings2 size={16} /></IconButton><IconButton label={`编辑 ${server.name}`} onClick={() => onEdit(server)}><Pencil size={16} /></IconButton>{!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={() => onCredentials(server)} disabled={credentialsLoading === server.id}>{credentialsLoading === server.id ? <RefreshCw className="service-spin" size={16} /> : <KeyRound size={16} />}</IconButton> : null}<IconButton label={`删除 ${server.name}`} onClick={() => onDelete(server)}><Trash2 size={16} /></IconButton></div></td>
+        <td><div className="service-row-actions">{webSSHAvailable && !server.is_federated ? <IconButton className={`service-row-ssh-button${connected && webSSHEnabled ? " is-ready" : ""}`} label={`进入 ${server.name} SSH`} onClick={() => onOpen(server, "webssh")}><TerminalSquare size={16} /></IconButton> : null}<IconButton label={`管理 ${server.name}`} onClick={() => onOpen(server, "overview")}><Settings2 size={16} /></IconButton><IconButton label={`编辑 ${server.name}`} onClick={() => onEdit(server)}><Pencil size={16} /></IconButton>{!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={() => onCredentials(server)} disabled={credentialsLoading === server.id}>{credentialsLoading === server.id ? <RefreshCw className="service-spin" size={16} /> : <KeyRound size={16} />}</IconButton> : null}<IconButton label={`删除 ${server.name}`} onClick={() => onDelete(server)}><Trash2 size={16} /></IconButton></div></td>
       </tr>;
     })}</tbody></table></div></Surface>
   );
@@ -3473,12 +3516,26 @@ function handleTabKey<T extends string>(event: ReactKeyboardEvent<HTMLButtonElem
 function ServerOperationsDialog({ server, initialTab = "overview", notify, onClose, onChanged, onUpgrade }: { server: ManagedServer; initialTab?: OperationTab; notify: Notify; onClose: () => void; onChanged: () => Promise<void>; onUpgrade: (version: AgentVersionResponse) => void }) {
   const [tab, setTab] = useState<OperationTab>(initialTab);
   const [webSSH, setWebSSH] = useState<WebSSHStatus | null>(null);
+  const [webSSHState, setWebSSHState] = useState<"loading" | "ready" | "unavailable">(() => server.is_federated ? "unavailable" : "loading");
   useEffect(() => {
-    if (server.is_federated) return;
+    if (server.is_federated) {
+      setWebSSH(null);
+      setWebSSHState("unavailable");
+      return;
+    }
     const request = new AbortController();
+    setWebSSHState("loading");
     api.get<WebSSHStatus>(`/api/admin/plugins/webssh/${server.id}`, { signal: request.signal }).then((value) => {
-      if (!request.signal.aborted) setWebSSH(value);
-    }).catch(() => { if (!request.signal.aborted) setWebSSH(null); });
+      if (!request.signal.aborted) {
+        setWebSSH(value);
+        setWebSSHState("ready");
+      }
+    }).catch(() => {
+      if (!request.signal.aborted) {
+        setWebSSH(null);
+        setWebSSHState("unavailable");
+      }
+    });
     return () => request.abort();
   }, [server.id, server.is_federated, server.connection_mode, server.encrypted]);
   const [xrayTab, setXrayTab] = useState<XraySettingsTab>("basic");
@@ -3895,7 +3952,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
     { key: "services", label: "服务控制", icon: <TerminalSquare size={16} /> },
     { key: "speedtest", label: "Speedtest", icon: <Gauge size={16} /> },
     { key: "xray", label: "Xray 设置", icon: <Settings2 size={16} /> },
-    ...(webSSH ? [{ key: "webssh" as const, label: "终端", icon: <TerminalSquare size={16} /> }] : []),
+    ...(webSSH || tab === "webssh" ? [{ key: "webssh" as const, label: "终端", icon: <TerminalSquare size={16} /> }] : []),
     ...(!server.is_federated ? [{ key: "sharing" as const, label: "服务器分享", icon: <Network size={16} /> }] : []),
   ];
   const xrayTabs: Array<{ key: XraySettingsTab; label: string; icon: ReactNode }> = [
@@ -3925,11 +3982,11 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
   const agentUpgradeAvailable = Boolean(version?.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
   const agentVersionCurrent = Boolean(version && !version.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
 
-  return <Dialog title={server.name} description={`${server.domain || server.ip_address || "地址待上报"} · ${isConnected(server) ? "Agent 在线" : "Agent 离线"}`} onClose={() => requestDiscardIntent({ kind: "close" })} wide extraWide={needsExtraWideDialog}><div className="service-operation-tabs" role="tablist" aria-label="服务器管理分类">{tabs.map((item) => <button type="button" id={`service-operation-${item.key}`} data-tab-key={item.key} key={item.key} role="tab" tabIndex={tab === item.key ? 0 : -1} aria-selected={tab === item.key} aria-controls={`service-panel-${item.key}`} className={tab === item.key ? "is-active" : ""} disabled={hotMutationWorking && tab !== item.key} onKeyDown={(event) => handleTabKey(event, tabs.map((entry) => entry.key), tab, selectOperationTab)} onClick={() => selectOperationTab(item.key)}>{item.icon}{item.label}</button>)}</div>{error ? <ErrorState message={error} onRetry={() => tab === "xray" ? requestDiscardIntent({ kind: "reload" }) : void loadStatus()} /> : null}{loading ? <div className="center-state"><Spinner label="正在读取 Agent 状态" /></div> : null}
+  return <Dialog title={server.name} description={`${server.domain || server.ip_address || "地址待上报"} · ${isConnected(server) ? "Agent 在线" : "Agent 离线"}`} onClose={() => requestDiscardIntent({ kind: "close" })} wide extraWide={needsExtraWideDialog}><div className="service-operation-tabs" role="tablist" aria-label="服务器管理分类">{tabs.map((item) => <button type="button" id={`service-operation-${item.key}`} data-tab-key={item.key} key={item.key} role="tab" tabIndex={tab === item.key ? 0 : -1} aria-selected={tab === item.key} aria-controls={`service-panel-${item.key}`} className={tab === item.key ? "is-active" : ""} disabled={hotMutationWorking && tab !== item.key} onKeyDown={(event) => handleTabKey(event, tabs.map((entry) => entry.key), tab, selectOperationTab)} onClick={() => selectOperationTab(item.key)}>{item.icon}{item.label}</button>)}</div>{error && tab !== "webssh" ? <ErrorState message={error} onRetry={() => tab === "xray" ? requestDiscardIntent({ kind: "reload" }) : void loadStatus()} /> : null}{loading && tab !== "webssh" ? <div className="center-state"><Spinner label="正在读取 Agent 状态" /></div> : null}
     {!loading && tab === "overview" ? <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview"><div className="service-overview-grid"><InfoTile label="连接状态" value={isConnected(server) ? "在线" : "离线"} detail={server.encrypted ? "加密 WebSocket" : server.connection_mode} icon={<Wifi size={18} />} /><InfoTile label="Agent 版本" value={version?.current || system?.agent_version || "未知"} detail={version?.latest ? `最新 ${version.latest}` : version?.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /><InfoTile label="主机名" value={system?.hostname || server.name} detail={system?.uptime ? `运行 ${Math.floor(Number(system.uptime) / 3600)} 小时` : relativeTime(server.last_heartbeat)} icon={<Server size={18} />} /><InfoTile label="系统负载" value={system?.loadavg?.split(" ").slice(0, 3).join(" / ") || "暂无"} detail={system?.memory?.MemAvailable ? `可用内存 ${system.memory.MemAvailable}` : "Agent 未上报内存"} icon={<Gauge size={18} />} /></div><Surface className="service-address-panel"><h3>连接与流量</h3><dl><div><dt>IPv4</dt><dd>{server.ip_address || "未上报"}</dd></div><div><dt>IPv6</dt><dd>{server.ipv6_enabled ? server.ip_address_v6 || "未上报" : "已关闭"}</dd></div><div><dt>节点域名</dt><dd>{server.domain || "未设置"}</dd></div><div><dt>Agent 端口</dt><dd>{server.listen_port || 23889}</dd></div><div><dt>统计口径</dt><dd>{server.traffic_source === "system" ? "系统网卡" : "Xray 聚合"} / {server.traffic_stats_mode || "both"}</dd></div><div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}{server.traffic_limit ? ` / ${formatBytes(server.traffic_limit)}` : "（不限）"}</dd></div></dl></Surface><DDNSOverviewPanel status={ddnsStatus} working={working === "ddns-test"} onRetry={() => void triggerDDNS()} /><div className="dialog-actions"><Button variant="secondary" onClick={() => void loadStatus()}><RefreshCw size={16} />刷新状态</Button><Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version?.latest)}` : agentVersionCurrent ? "当前已是最新版" : version?.latest_error || "未读取到可用的新版本"} onClick={() => version && onUpgrade(version)} disabled={!isConnected(server) || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button></div></div> : null}
     {!loading && tab === "services" ? <div id="service-panel-services" role="tabpanel" aria-labelledby="service-operation-services" className="service-control-stack">{reusesExistingNginx ? <div className="service-nginx-reuse-notice" role="note"><ShieldCheck size={18} /><span><strong>正在复用系统已有 Nginx</strong><small>Arcway 仅下发独立站点配置并执行预检与安全重载，不安装、不卸载、不覆盖主配置，也不接管服务启停。</small></span></div> : null}<ServiceControlCard name="Xray" state={status?.xray} fallbackVersion={server.xray_version} working={working} embeddedCore={server.xray_mode === "embedded"} allowCoreMaintenance={!server.is_federated} onAction={(action) => action === "stop" ? setConfirm({ service: "xray", action }) : void serviceAction("xray", action)} onUpdate={() => setConfirm({ service: "xray", action: "update" })} onRemove={() => setConfirm({ service: "xray", action: "remove" })} /><ServiceControlCard name="Nginx" state={status?.nginx} working={working} externallyManaged={reusesExistingNginx} onAction={(action) => action === "stop" ? setConfirm({ service: "nginx", action }) : void serviceAction("nginx", action)} onRemove={() => setConfirm({ service: "nginx", action: "remove" })} /></div> : null}
     {!loading && tab === "speedtest" ? <div id="service-panel-speedtest" role="tabpanel" aria-labelledby="service-operation-speedtest"><ServerSpeedtestPanel server={server} notify={notify} /></div> : null}
-    {!loading && tab === "webssh" && webSSH ? <div id="service-panel-webssh" role="tabpanel" aria-labelledby="service-operation-webssh"><Suspense fallback={<Spinner label="正在加载终端" />}><WebSSHPanel key={server.id} serverId={server.id} serverName={server.name} initialStatus={webSSH} onUninstalled={() => { setWebSSH(null); setTab("overview"); }} /></Suspense></div> : null}
+    {tab === "webssh" ? <div id="service-panel-webssh" role="tabpanel" aria-labelledby="service-operation-webssh">{webSSH ? <Suspense fallback={<Spinner label="正在加载终端" />}><WebSSHPanel key={server.id} serverId={server.id} serverName={server.name} initialStatus={webSSH} onUninstalled={() => { setWebSSH(null); setWebSSHState("unavailable"); setTab("overview"); }} /></Suspense> : webSSHState === "loading" ? <div className="center-state"><Spinner label="正在检查 WebSSH 状态" /></div> : <EmptyState icon={<TerminalSquare size={22} />} title="WebSSH 暂不可用" description="WebSSH 插件未安装、已被卸载或当前账号无权访问此节点终端。" action={<Button variant="secondary" onClick={() => setTab("overview")}>返回概览</Button>} />}</div> : null}
     {!loading && tab === "xray" ? <div id="service-panel-xray" role="tabpanel" aria-labelledby="service-operation-xray" className="xray-settings-shell">
       <div className="xray-settings-tabs" role="tablist" aria-label="Xray 设置分类">{xrayTabs.map((item) => <button type="button" id={`xray-setting-${item.key}`} data-tab-key={item.key} key={item.key} role="tab" tabIndex={xrayTab === item.key ? 0 : -1} aria-selected={xrayTab === item.key} aria-controls={`xray-panel-${item.key}`} className={xrayTab === item.key ? "is-active" : ""} disabled={hotMutationWorking && xrayTab !== item.key} onKeyDown={(event) => handleTabKey(event, xrayTabs.map((entry) => entry.key), xrayTab, selectXrayTab)} onClick={() => selectXrayTab(item.key)}>{item.icon}{item.label}</button>)}</div>
       {xrayTab === "routing" ? <div id="xray-panel-routing" role="tabpanel" aria-labelledby="xray-setting-routing"><XrayRoutingWorkbench serverId={server.id} notify={notify} onChanged={syncHotXrayMutation} onMutationStateChange={setHotMutationWorking} /></div> : null}

@@ -959,6 +959,56 @@ for (const viewport of [
   });
 }
 
+for (const [name, width, theme] of [
+  ["desktop-dark", 1440, "dark"],
+  ["mobile-light", 390, "light"],
+] as const) {
+  test(`plugin marketplace is a top-level module on ${name}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.addInitScript((mode) => localStorage.setItem("arcway-theme", mode), theme);
+    await mockAPI(page, traffic, undefined, {
+      "/api/admin/plugins": {
+        plugins: [
+          { id: "webssh", name: "Agent WebSSH", version: "1.0.0", publisher: "RelayDock", enabled: true, can_manage: true },
+          { id: "example-notify", name: "示例通知插件", description: "推送服务器状态通知。", version: "1.0", publisher: "Fixture", enabled: false, can_manage: false },
+          { id: "example-health", name: "示例巡检插件", description: "查看节点巡检结果。", version: "1.0", publisher: "Fixture", enabled: false, can_manage: false },
+        ],
+      },
+    });
+    await page.goto("/#/settings");
+    await expect(page.getByRole("heading", { name: "系统设置" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "插件市场" })).toHaveCount(0);
+    if (width === 390) await page.getByRole("button", { name: "打开导航" }).click();
+    const marketplace = page.getByRole("button", { name: "插件市场", exact: true });
+    await marketplace.click();
+    await expect(page).toHaveURL(/#\/plugins$/);
+    await expect(page.getByRole("heading", { name: "插件市场", exact: true })).toBeVisible();
+    const webssh = page.getByRole("button", { name: "Agent WebSSH" });
+    await expect(webssh).toBeVisible();
+    await expect(webssh.getByText("在网页中打开 Agent 终端。")).toBeVisible();
+    await expect(page.getByRole("button", { name: "全局关闭" })).toHaveCount(0);
+    const first = await webssh.boundingBox();
+    const second = await page.getByRole("button", { name: "示例通知插件" }).boundingBox();
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    if (width === 390) {
+      expect(second!.x).toBe(first!.x);
+      expect(second!.y).toBeGreaterThan(first!.y);
+    } else {
+      expect(second!.x).toBeGreaterThan(first!.x);
+      expect(second!.y).toBe(first!.y);
+    }
+    await expectViewportIntegrity(page, `${name} plugin marketplace`);
+    await page.screenshot({ path: testInfo.outputPath(`plugin-marketplace-${name}.png`), fullPage: true, animations: "disabled" });
+
+    await page.reload();
+    await webssh.click();
+    await expect(page.getByRole("dialog", { name: "Agent WebSSH" }).getByText("全局已启用")).toBeVisible();
+    await page.getByRole("button", { name: "前往服务管理" }).click();
+    await expect(page).toHaveURL(/#\/servers$/);
+  });
+}
+
 for (const scenario of [
   { name: "running", label: "运行中", installed: true, running: true, version: "Xray 26.2.6", theme: "light", viewport: { width: 1440, height: 900 } },
   { name: "running-dark", label: "运行中", installed: true, running: true, version: "Xray 26.2.6", theme: "dark", viewport: { width: 1440, height: 900 } },

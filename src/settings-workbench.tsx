@@ -30,7 +30,6 @@ import {
   X,
 } from "lucide-react";
 import { api, getToken } from "./api";
-import { PluginCatalog } from "./plugin-catalog";
 import { brandFaviconURL, brandLogoURL, DEFAULT_BRANDING, normalizeBranding, type Branding } from "./brand";
 import { BackupPanel, DebugLogsPanel } from "./system-maintenance-panels";
 import { TwoFactorSettings } from "./two-factor";
@@ -641,7 +640,6 @@ const SETTINGS_GROUPS = [
   { id: "settings-general", label: "基础" },
   { id: "settings-subscription", label: "订阅" },
   { id: "settings-security", label: "安全" },
-  { id: "settings-plugins", label: "插件市场" },
   { id: "settings-permissions", label: "权限" },
   { id: "settings-oauth", label: "快捷登录" },
   { id: "settings-tgbot", label: "Telegram Bot" },
@@ -1327,10 +1325,6 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         <SettingSection icon={<Network size={19} />} title="Agent 通道" description="要求已配对 Agent 使用加密通道"><Toggle checked={requireEncryption} onChange={setRequireEncryption} label="强制 Agent 管理通信加密" /></SettingSection>
         <SaveRow label="保存安全设置" saving={saving.has("security")} disabled={saving.size > 0 || loadFailures.length > 0} />
       </form>
-
-      <section id="settings-plugins" className="settings-settings-group" role="tabpanel" aria-labelledby={settingsTabID("settings-plugins")} hidden={activeGroup !== "settings-plugins"} tabIndex={0}>
-        {activeGroup === "settings-plugins" ? <SettingSection icon={<Code2 size={19} />} title="官方插件" description="适用于此 RelayDock 主控及已接入的 Agent"><PluginCatalog /></SettingSection> : null}
-      </section>
 
       <section id="settings-permissions" className="settings-settings-group" role="tabpanel" aria-labelledby={settingsTabID("settings-permissions")} hidden={activeGroup !== "settings-permissions"} tabIndex={0}>
         <form className="settings-settings-group" onSubmit={savePermissions}>

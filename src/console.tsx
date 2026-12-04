@@ -25,6 +25,7 @@ import {
   PanelLeft,
   PanelTop,
   Plus,
+  Puzzle,
   RefreshCw,
   Route,
   Search,
@@ -75,7 +76,7 @@ import {
 
 export { filterTrafficHistory } from "./home-dashboard";
 
-type PageKey = "dashboard" | "servers" | "nodes" | "forwarding" | "traffic" | "users" | "packages" | "certificates" | "templates" | "subscribeFiles" | "customRules" | "rulesConfig" | "settings" | "account";
+type PageKey = "dashboard" | "servers" | "nodes" | "forwarding" | "traffic" | "users" | "packages" | "certificates" | "templates" | "subscribeFiles" | "customRules" | "rulesConfig" | "settings" | "plugins" | "account";
 
 interface ToastState { message: string; tone: "success" | "error" }
 type LayoutMode = "top" | "side";
@@ -94,6 +95,7 @@ const RulesConfigWorkbenchPage = lazy(() => rulesWorkbench().then((module) => ({
 const ForwardingManagement = lazy(() => import("./forwarding-management").then((module) => ({ default: module.ForwardingManagement })));
 const ServicesWorkbenchPage = lazy(() => import("./services-workbench").then((module) => ({ default: module.ServicesWorkbenchPage })));
 const SettingsWorkbenchPage = lazy(() => import("./settings-workbench").then((module) => ({ default: module.SettingsWorkbenchPage })));
+const PluginsMarketplacePage = lazy(() => import("./plugin-catalog").then((module) => ({ default: module.PluginsMarketplacePage })));
 const TrafficWorkbenchPage = lazy(() => import("./traffic-workbench").then((module) => ({ default: module.TrafficWorkbenchPage })));
 const UsersWorkbenchPage = lazy(() => import("./users-workbench").then((module) => ({ default: module.UsersWorkbenchPage })));
 
@@ -109,6 +111,7 @@ const pageLoaders: Partial<Record<PageKey, () => Promise<unknown>>> = {
   forwarding: () => import("./forwarding-management"),
   servers: () => import("./services-workbench"),
   settings: () => import("./settings-workbench"),
+  plugins: () => import("./plugin-catalog"),
   traffic: () => import("./traffic-workbench"),
   users: () => import("./users-workbench"),
 };
@@ -144,15 +147,17 @@ const pageTitles: Record<PageKey, string> = {
   customRules: "覆写管理",
   rulesConfig: "规则配置",
   settings: "系统设置",
+  plugins: "插件市场",
   account: "账户中心",
 };
 
+const adminOnlyPages = ["servers", "users", "packages", "rulesConfig", "settings", "plugins"];
+
 function resolvePage(isAdmin: boolean): PageKey {
   const candidate = location.hash.replace(/^#\/?/, "").split("?")[0] as PageKey;
-  const known: PageKey[] = ["dashboard", "servers", "nodes", "forwarding", "traffic", "users", "packages", "certificates", "templates", "subscribeFiles", "customRules", "rulesConfig", "settings", "account"];
   if (["generator", "subscriptions"].includes(candidate as string)) return "subscribeFiles";
-  if (!known.includes(candidate)) return "dashboard";
-  if (!isAdmin && ["servers", "users", "packages", "rulesConfig", "settings"].includes(candidate)) return "dashboard";
+  if (!Object.hasOwn(pageTitles, candidate)) return "dashboard";
+  if (!isAdmin && adminOnlyPages.includes(candidate)) return "dashboard";
   return candidate;
 }
 
@@ -336,7 +341,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
 
   useEffect(() => {
     const rawCandidate = location.hash.replace(/^#\/?/, "").split("?")[0];
-    if (!profile.is_admin && ["servers", "users", "packages", "rulesConfig", "settings"].includes(rawCandidate)) {
+    if (!profile.is_admin && adminOnlyPages.includes(rawCandidate)) {
       location.hash = "/dashboard";
       setPage("dashboard");
       return;
@@ -430,6 +435,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
             {pageAllowed("templates", profile.is_admin, userPages) ? <NavItem active={page === "templates"} loading={switchingTarget === "templates"} icon={<Clipboard size={18} />} label="模板管理" onClick={() => navigate("templates")} onMouseEnter={() => preloadPageModule("templates")} /> : null}
             {pageAllowed("subscribeFiles", profile.is_admin, userPages) ? <NavItem active={page === "subscribeFiles"} loading={switchingTarget === "subscribeFiles"} icon={<FileText size={18} />} label="订阅管理" onClick={() => navigate("subscribeFiles")} onMouseEnter={() => preloadPageModule("subscribeFiles")} /> : null}
             {profile.is_admin ? <NavItem active={page === "settings"} loading={switchingTarget === "settings"} icon={<Settings size={18} />} label="系统设置" onClick={() => navigate("settings")} onMouseEnter={() => preloadPageModule("settings")} /> : null}
+            {profile.is_admin ? <NavItem active={page === "plugins"} loading={switchingTarget === "plugins"} icon={<Puzzle size={18} />} label="插件市场" onClick={() => navigate("plugins")} onMouseEnter={() => preloadPageModule("plugins")} /> : null}
           </NavGroup>
         </nav>
         <div className="sidebar-footer">
@@ -496,6 +502,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
                 {page === "customRules" && pageAllowed(page, profile.is_admin, userPages) ? <CustomRulesWorkbenchPage notify={notify} /> : null}
                 {page === "rulesConfig" && profile.is_admin ? <RulesConfigWorkbenchPage notify={notify} /> : null}
                 {page === "settings" && profile.is_admin ? <SettingsWorkbenchPage telegramGroup={queryParams.get("group") === "tgbot"} notify={notify} onBrandingChange={onBrandingChange} onWallpaperChange={onWallpaperChange} /> : null}
+                {page === "plugins" && profile.is_admin ? <PluginsMarketplacePage notify={notify} onOpenAgents={() => navigate("servers")} /> : null}
                 {page === "account" ? <AccountWorkbenchPage notify={notify} /> : null}
               </Suspense>
             </LazyPageBoundary>
@@ -534,6 +541,7 @@ function NavItem({
     <button
       className={`nav-item ${active ? "is-active" : ""} ${loading ? "is-loading" : ""}`}
       aria-label={label}
+      aria-current={active ? "page" : undefined}
       title={label}
       onClick={onClick}
       onMouseEnter={onMouseEnter}

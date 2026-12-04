@@ -3,8 +3,17 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WebSSHPanel, { type WebSSHStatus } from "./webssh-panel";
 
-const { post, put } = vi.hoisted(() => ({ post: vi.fn(), put: vi.fn() }));
-vi.mock("./api", () => ({ api: { post, put }, ApiError: class extends Error {} }));
+const { get, post, put, del } = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  put: vi.fn(),
+  del: vi.fn(),
+}));
+vi.mock("./api", () => ({
+  api: { get, post, put, delete: del },
+  ApiError: class extends Error {},
+  getToken: () => "test-token",
+}));
 
 class RendererChannel {
   static instances: RendererChannel[] = [];
@@ -36,8 +45,16 @@ beforeEach(() => {
   vi.stubGlobal("MessageChannel", RendererChannel);
   Socket.instances = [];
   RendererChannel.instances = [];
+  get.mockReset();
+  get.mockImplementation(async (url: string) => {
+    if (url.includes("/files")) {
+      return { success: true, path: "/root", parent: "/", entries: [] };
+    }
+    return available;
+  });
   post.mockReset();
   put.mockReset();
+  del.mockReset();
 });
 
 afterEach(() => {
@@ -45,7 +62,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const available: WebSSHStatus = { enabled: true, plugin_enabled: true, agent_state: "ready", ready: true, totp_enabled: true };
+const available: WebSSHStatus = { enabled: true, plugin_enabled: true, agent_state: "ready", ready: true, files_supported: true };
 
 it("sends a one-time credential only inside WSS and closes the socket on unmount", async () => {
   post.mockResolvedValue({ ticket: "synthetic-one-time-ticket" });
@@ -56,14 +73,13 @@ it("sends a one-time credential only inside WSS and closes the socket on unmount
   fireEvent.load(frame);
   const [renderer] = RendererChannel.instances;
   expect(transfer).toHaveBeenCalledWith("relaydock-terminal-v1", "*", [renderer.port2]);
+  expect(screen.getByRole("button", { name: "连接终端" })).toBeDisabled();
+  expect(screen.queryByLabelText("两步验证码")).not.toBeInTheDocument();
   renderer.port1.onmessage({ data: { type: "ready" } });
-  await waitFor(() => expect(screen.getByRole("button", { name: "连接终端" })).toBeDisabled());
-  fireEvent.change(screen.getByLabelText("两步验证码"), { target: { value: "123456" } });
-  fireEvent.click(screen.getByRole("button", { name: "连接终端" }));
   await waitFor(() => expect(Socket.instances).toHaveLength(1));
   const [socket] = Socket.instances;
   expect(socket.url).toBe("wss://relay.example.test/api/plugins/webssh/browser");
-  expect(post).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/sessions", { code: "123456" }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+  expect(post).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/sessions", {}, expect.objectContaining({ signal: expect.any(AbortSignal) }));
   expect(socket.send).not.toHaveBeenCalled();
   socket.onopen?.();
   expect(socket.send).toHaveBeenCalledWith("synthetic-one-time-ticket");
@@ -74,6 +90,8 @@ it("sends a one-time credential only inside WSS and closes the socket on unmount
   expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "output", data: output }, [output]);
   renderer.port1.onmessage({ data: { type: "input", data: "a" } });
   expect(socket.send).toHaveBeenCalledWith(new Uint8Array([97]));
+  fireEvent.click(screen.getByRole("button", { name: "df -h" }));
+  expect(socket.send).toHaveBeenCalledWith(new TextEncoder().encode("df -h\n"));
   expect(renderer.port1.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ ticket: expect.anything() }));
   ui.unmount();
   expect(socket.close).toHaveBeenCalledOnce();
@@ -98,4 +116,69 @@ it("updates the node switch without overriding a local disable", async () => {
 it("shows the specific diagnostic reason when the Agent reports unsupported", () => {
   render(<WebSSHPanel serverId={7} serverName="Oracle SJC" initialStatus={{ ...available, ready: false, agent_state: "unsupported", agent_detail: "master_url_not_https" }} />);
   expect(screen.getByText(/Agent 版本或运行环境暂不支持 WebSSH。.*HTTPS/)).toBeTruthy();
+});
+
+it("browses folders, creates folders, renames, uploads, downloads and deletes files without 2FA", async () => {
+  get.mockImplementation(async (url: string) => {
+    if (url === "/api/admin/plugins/webssh/7") return available;
+    if (url.startsWith("/api/admin/plugins/webssh/7/files")) {
+      return {
+        success: true,
+        path: "/root",
+        parent: "/",
+        entries: [
+          { name: "xray", path: "/root/xray", is_dir: true, size: 4096, mode: "drwxr-xr-x", mod_time: "2026-12-04 10:00:00" },
+          { name: "config.yaml", path: "/root/config.yaml", is_dir: false, size: 512, mode: "-rw-r--r--", mod_time: "2026-12-04 10:05:00" },
+        ],
+      };
+    }
+    throw new Error(`unexpected GET ${url}`);
+  });
+  post.mockResolvedValue({ success: true });
+  del.mockResolvedValue({ success: true });
+
+  render(<WebSSHPanel serverId={7} serverName="Komari Node" initialStatus={available} />);
+
+  expect(await screen.findByText("config.yaml")).toBeInTheDocument();
+  expect(screen.getByText("xray")).toBeInTheDocument();
+
+  // Create folder
+  fireEvent.click(screen.getByRole("button", { name: "新建文件夹" }));
+  fireEvent.change(screen.getByLabelText("新文件夹名称"), { target: { value: "backups" } });
+  fireEvent.click(screen.getByRole("button", { name: "创建" }));
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files", { action: "mkdir", path: "/root/backups" }),
+  );
+
+  // Rename file
+  fireEvent.click(screen.getByRole("button", { name: "重命名 config.yaml" }));
+  fireEvent.change(screen.getByLabelText("重命名文件"), { target: { value: "config.bak.yaml" } });
+  fireEvent.click(screen.getByRole("button", { name: "确认重命名" }));
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files", {
+      action: "rename",
+      path: "/root/config.yaml",
+      target: "/root/config.bak.yaml",
+    }),
+  );
+
+  // Upload file
+  const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+  const input = screen.getByLabelText("选择上传文件") as HTMLInputElement;
+  fireEvent.change(input, { target: { files: [file] } });
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      "/api/admin/plugins/webssh/7/files/upload?dir=%2Froot",
+      expect.any(FormData),
+      expect.objectContaining({ timeoutMs: 120_000 }),
+    ),
+  );
+
+  // Delete entry (two-step inline confirmation)
+  fireEvent.click(screen.getByRole("button", { name: "删除 xray" }));
+  fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+  await waitFor(() =>
+    expect(del).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files?path=%2Froot%2Fxray&recursive=1"),
+  );
+  expect(get).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files?path=~");
 });

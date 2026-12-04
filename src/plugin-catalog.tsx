@@ -136,7 +136,7 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
                 <p className="plugin-marketplace-description">{plugin.description}</p>
                 {webssh ? <div className="plugin-marketplace-highlight">
                   <TerminalSquare size={15} aria-hidden="true" />
-                  <span>{plugin.installed ? "已在「服务管理」各节点增加 SSH 快捷按钮，连接时需验证两步动态码。" : "支持独立按节点启停与隔离沙箱终端渲染；安装后会在「服务管理」增加快捷 SSH 入口。"}</span>
+                  <span>{plugin.installed ? "已在「服务管理」各节点增加 SSH 快捷按钮，支持交互终端与文件管理。" : "支持独立按节点启停、交互终端与文件传输管理；安装后会在「服务管理」增加快捷 SSH 入口。"}</span>
                 </div> : null}
                 {saveError?.id === plugin.id ? <p className="plugin-marketplace-error" role="alert">{saveError.message}</p> : null}
               </div>

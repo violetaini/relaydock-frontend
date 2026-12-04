@@ -83,12 +83,15 @@ function mockServerReads(servers: RemoteServer[] = [onlineServer, offlineServer]
 } = {}) {
   let ddnsStatusRead = 0;
   return vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+    if (/^\/api\/admin\/plugins\/webssh\/\d+\/files/.test(path)) {
+      return { success: true, path: "/root", parent: "/", entries: [] } as T;
+    }
     if (path.startsWith("/api/admin/plugins/webssh/")) return (resources.webSSHStatus ?? {
       enabled: true,
       plugin_enabled: true,
       agent_state: "ready",
       ready: true,
-      totp_enabled: true,
+      files_supported: true,
     }) as T;
     if (path.startsWith("/api/admin/plugins")) return { plugins: resources.plugins ?? [] } as T;
     if (path === "/api/admin/remote-servers") return { success: true, servers } as T;
@@ -2312,7 +2315,8 @@ describe("service management workbench", () => {
     fireEvent.click(cardSSH);
     const dialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
     expect(within(dialog).getByRole("tab", { name: "终端" })).toHaveAttribute("aria-selected", "true");
-    expect(await within(dialog).findByLabelText("两步验证码")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("button", { name: "连接终端" })).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("两步验证码")).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
 
     fireEvent.click(screen.getByRole("button", { name: "列表视图" }));

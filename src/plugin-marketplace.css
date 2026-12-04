@@ -80,7 +80,7 @@
   overflow: hidden;
   width: 100%;
   min-height: 256px;
-  padding: 24px 26px 22px;
+  padding: 24px 26px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
@@ -89,22 +89,6 @@
   flex-direction: column;
   gap: 18px;
   transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
-}
-
-.plugin-marketplace-card::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 3px;
-  background: linear-gradient(90deg, var(--border-strong), transparent);
-}
-
-.plugin-marketplace-card.is-installed::before {
-  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 42%, var(--border-strong)));
-}
-
-.plugin-marketplace-card.is-installed.is-enabled::before {
-  background: linear-gradient(90deg, var(--green), color-mix(in srgb, var(--green) 38%, var(--accent)));
 }
 
 .plugin-marketplace-card:hover {

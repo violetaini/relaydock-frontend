@@ -1,85 +1,291 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Maximize2, Search, TerminalSquare } from "lucide-react";
-import { api, ApiError } from "./api";
-import { Button, Field } from "./ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowUp,
+  Check,
+  Download,
+  File as FileIcon,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  Home,
+  Link2,
+  Maximize2,
+  Pencil,
+  PlugZap,
+  RefreshCw,
+  Search,
+  Terminal,
+  TerminalSquare,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { api, ApiError, getToken } from "./api";
+import { Button } from "./ui";
 import "./webssh-panel.css";
 
-const agentNotReady = {
-  offline: "Agent 当前离线。",
-  unsupported: "Agent 版本或运行环境暂不支持 WebSSH。",
-  checking: "正在核对 Agent 的 WebSSH 配置。",
-  disabled: "该服务器已通过本机配置关闭 WebSSH。",
-};
 export type WebSSHStatus = {
   enabled: boolean;
   plugin_enabled: boolean;
-  agent_state: keyof typeof agentNotReady | "ready";
+  agent_state: string;
   agent_detail?: string;
   ready: boolean;
-  totp_enabled: boolean;
+  files_supported?: boolean;
+  totp_enabled?: boolean;
 };
 
-const agentDetailLabels: Record<string, string> = {
-  channel_not_encrypted: "当前连接未完成加密密钥交换（请检查 Agent 配置的 master_public_key）。",
-  agent_upgrade_required: "Agent 版本未上报 WebSSH 能力，请将 Agent 升级至 v0.4.19+。",
-  master_url_not_https: "Agent 配置的 master_url 未使用 HTTPS，WebSSH 需要 HTTPS 域名连接。",
-  master_public_key_missing: "Agent 缺少 master_public_key 公钥，无法建立签名加密通道。",
-  not_root: "Agent 未以 root 权限运行，无法创建隔离终端。",
-  empty_config_path: "Agent 启动参数缺少配置文件路径（-c）。",
-  config_not_root_owned: "Agent 配置文件归属非 root，已按安全策略拒绝启动终端。",
-  systemd_not_running: "目标服务器未使用 systemd 运行，当前无法拉起隔离终端服务。",
-  missing_systemd_run: "服务器缺少 systemd-run，无法创建临时隔离终端。",
-  missing_systemctl: "服务器缺少 systemctl，无法检查隔离终端进程状态。",
-  missing_shell_tools: "服务器缺少 /usr/bin/env 或 /bin/sh。",
+type FileEntry = {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  is_link?: boolean;
+  link_dest?: string;
+  size: number;
+  mode: string;
+  mod_time: string;
 };
 
-function formatWebSSHDetail(detail?: string): string {
-  if (!detail) return "";
-  if (agentDetailLabels[detail]) return agentDetailLabels[detail];
-  if (detail.startsWith("config_permissions:")) {
-    return `Agent 配置文件权限过宽（${detail.slice("config_permissions:".length)}），请收紧为 0600 并升级 Agent。`;
-  }
-  return `诊断详情：${detail}`;
+type DirectoryListingResponse = {
+  success: boolean;
+  path: string;
+  parent: string;
+  truncated?: boolean;
+  entries: FileEntry[];
+};
+
+type TerminalState = "idle" | "connecting" | "online";
+
+const QUICK_COMMANDS: Array<{ label: string; command: string }> = [
+  { label: "ls -la", command: "ls -la\n" },
+  { label: "df -h", command: "df -h\n" },
+  { label: "free -h", command: "free -h\n" },
+  { label: "uname -a", command: "uname -a\n" },
+  { label: "uptime", command: "uptime\n" },
+];
+
+function statusError(error: unknown, fallback: string): string {
+  return error instanceof ApiError ? error.message : fallback;
 }
 
-type Connection = "idle" | "connecting" | "online";
+function formatWebSSHDetail(detail?: string): string {
+  switch (detail) {
+    case "master_url_not_https":
+      return "Agent 连接的 Master 地址不是 HTTPS，请改为 HTTPS 后重启 Agent";
+    default:
+      return detail ? detail.replace(/_/g, " ") : "";
+  }
+}
 
-export default function WebSSHPanel({ serverId, serverName, initialStatus, onUninstalled }: {
+function blockedReason(status: WebSSHStatus, serverName: string): string {
+  if (!status.plugin_enabled) return "WebSSH 插件已在全局关闭。";
+  if (!status.enabled) return `已按你的设置在「${serverName}」停用 WebSSH。`;
+  if (status.agent_state === "offline") return "Agent 当前离线。";
+  if (status.agent_state === "disabled") return "该服务器已通过本机配置关闭 WebSSH。";
+  if (status.agent_state === "unsupported") return "Agent 版本或运行环境暂不支持 WebSSH。";
+  return "";
+}
+
+function formatFileSize(bytes: number, isDir: boolean): string {
+  if (isDir) return "目录";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function buildBreadcrumbs(dirPath: string): Array<{ label: string; path: string }> {
+  if (!dirPath || dirPath === "/") {
+    return [{ label: "/", path: "/" }];
+  }
+  const parts = dirPath.split("/").filter(Boolean);
+  const crumbs: Array<{ label: string; path: string }> = [{ label: "/", path: "/" }];
+  let current = "";
+  for (const part of parts) {
+    current += `/${part}`;
+    crumbs.push({ label: part, path: current });
+  }
+  return crumbs;
+}
+
+function posixShellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+export default function WebSSHPanel({
+  serverId,
+  serverName,
+  initialStatus,
+  onUninstalled,
+}: {
   serverId: number;
   serverName: string;
   initialStatus: WebSSHStatus;
   onUninstalled?: () => void;
 }) {
-  const viewport = useRef<HTMLDivElement>(null);
-  const renderer = useRef<HTMLIFrameElement>(null);
-  const terminalPort = useRef<MessagePort | null>(null);
-  const unavailable = useRef(onUninstalled);
-  unavailable.current = onUninstalled;
-  const socketRef = useRef<WebSocket | null>(null);
-  const requestRef = useRef<AbortController | null>(null);
-  const ready = useRef(false);
-  const [state, setState] = useState<Connection>("idle");
-  const [code, setCode] = useState("");
+  const [status, setStatus] = useState(initialStatus);
+  const [state, setState] = useState<TerminalState>("idle");
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
-  const [status, setStatus] = useState(initialStatus);
   const [saving, setSaving] = useState(false);
   const [rendererReady, setRendererReady] = useState(false);
   const [rendererFailed, setRendererFailed] = useState(false);
+
+  // Komari split file-explorer state
+  const [filesOpen, setFilesOpen] = useState(Boolean(initialStatus.files_supported));
+  const [mobilePane, setMobilePane] = useState<"terminal" | "files">("terminal");
+  const [currentDir, setCurrentDir] = useState("~");
+  const [pathInput, setPathInput] = useState("~");
+  const [parentDir, setParentDir] = useState("");
+  const [entries, setEntries] = useState<FileEntry[]>([]);
+  const [fileFilter, setFileFilter] = useState("");
+  const [filesLoading, setFilesLoading] = useState(false);
+  const [filesLoadedOnce, setFilesLoadedOnce] = useState(false);
+  const [fileError, setFileError] = useState("");
+  const [transferStatus, setTransferStatus] = useState("");
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [renamingPath, setRenamingPath] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+
+  const viewport = useRef<HTMLDivElement | null>(null);
+  const renderer = useRef<HTMLIFrameElement | null>(null);
+  const terminalPort = useRef<MessagePort | null>(null);
+  const socketRef = useRef<WebSocket | null>(null);
+  const sessionAbort = useRef<AbortController | null>(null);
+  const sizeRef = useRef<{ rows: number; cols: number } | null>(null);
+  const mounted = useRef(true);
+  const onUninstalledRef = useRef(onUninstalled);
+  onUninstalledRef.current = onUninstalled;
+  const autoConnectDone = useRef(false);
+  const connectRef = useRef<() => Promise<void>>(async () => {});
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const path = `/api/admin/plugins/webssh/${serverId}`;
 
   useEffect(() => {
-    if (saving) return;
+    setStatus(initialStatus);
+    if (initialStatus.files_supported) {
+      setFilesOpen(true);
+    }
+  }, [initialStatus]);
+
+  useEffect(() => {
+    mounted.current = true;
+    autoConnectDone.current = false;
+    setFilesLoadedOnce(false);
+    setEntries([]);
+    setCurrentDir("~");
+    setPathInput("~");
+    setFileError("");
     const request = new AbortController();
-    const timer = window.setInterval(() => {
-      void api.get<WebSSHStatus>(path, { signal: request.signal }).then((updated) => {
-        if (!request.signal.aborted) setStatus(updated);
-      }).catch((error) => {
-        if (!request.signal.aborted && error instanceof ApiError && error.status === 404) unavailable.current?.();
-      });
-    }, 5000);
-    return () => { request.abort(); window.clearInterval(timer); };
-  }, [path, saving]);
+    void api.get<WebSSHStatus>(path, { signal: request.signal }).then((updated) => {
+      if (mounted.current && !request.signal.aborted) {
+        setStatus(updated);
+        if (updated.files_supported) {
+          setFilesOpen(true);
+        }
+      }
+    }).catch((error) => {
+      if (mounted.current && error instanceof ApiError && error.status === 404) onUninstalledRef.current?.();
+    });
+    return () => {
+      mounted.current = false;
+      request.abort();
+      sessionAbort.current?.abort();
+      socketRef.current?.close();
+      terminalPort.current?.close();
+    };
+  }, [path]);
+
+  useEffect(() => {
+    if (!status.ready || rendererReady) return;
+    const timer = window.setTimeout(() => {
+      if (mounted.current && !rendererReady) setRendererFailed(true);
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [rendererReady, status.ready]);
+
+  const loadDirectory = useCallback(async (targetDir = "~") => {
+    if (!status.files_supported || !status.enabled || !status.plugin_enabled || status.agent_state !== "ready") {
+      return;
+    }
+    setFilesLoading(true);
+    setFileError("");
+    try {
+      const resp = await api.get<DirectoryListingResponse>(
+        `${path}/files?path=${encodeURIComponent(targetDir || "~")}`,
+      );
+      if (!mounted.current) return;
+      const nextPath = typeof resp?.path === "string" && resp.path ? resp.path : targetDir || "~";
+      setCurrentDir(nextPath);
+      setPathInput(nextPath);
+      setParentDir(typeof resp?.parent === "string" ? resp.parent : "");
+      setEntries(Array.isArray(resp?.entries) ? resp.entries : []);
+      setFilesLoadedOnce(true);
+      setConfirmDeletePath(null);
+      setRenamingPath(null);
+    } catch (error) {
+      if (mounted.current) {
+        setFileError(statusError(error, "读取目录失败"));
+      }
+    } finally {
+      if (mounted.current) {
+        setFilesLoading(false);
+      }
+    }
+  }, [path, status.agent_state, status.enabled, status.files_supported, status.plugin_enabled]);
+
+  useEffect(() => {
+    if (filesOpen && status.files_supported && status.ready && !filesLoadedOnce && !filesLoading) {
+      void loadDirectory(currentDir);
+    }
+  }, [currentDir, filesLoadedOnce, filesLoading, filesOpen, loadDirectory, status.files_supported, status.ready]);
+
+  function closeSession(reason?: string) {
+    socketRef.current = null;
+    if (!mounted.current) return;
+    setState("idle");
+    terminalPort.current?.postMessage({ type: "status", online: false });
+    if (reason) setMessage(reason);
+  }
+
+  function postResize() {
+    if (socketRef.current?.readyState === WebSocket.OPEN && sizeRef.current) {
+      socketRef.current.send(JSON.stringify(sizeRef.current));
+    }
+  }
+
+  function connectRenderer() {
+    const win = renderer.current?.contentWindow;
+    if (!win) return;
+    terminalPort.current?.close();
+    const channel = new MessageChannel();
+    terminalPort.current = channel.port1;
+    setRendererReady(false);
+    setRendererFailed(false);
+    channel.port1.onmessage = (event) => {
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      if (data.type === "ready") {
+        if (typeof data.rows === "number" && typeof data.cols === "number") {
+          sizeRef.current = { rows: data.rows, cols: data.cols };
+        }
+        setRendererReady(true);
+        setRendererFailed(false);
+        return;
+      }
+      if (data.type === "size" && typeof data.rows === "number" && typeof data.cols === "number") {
+        sizeRef.current = { rows: data.rows, cols: data.cols };
+        postResize();
+        return;
+      }
+      if (data.type === "input" && typeof data.data === "string" && socketRef.current?.readyState === WebSocket.OPEN) {
+        socketRef.current.send(new TextEncoder().encode(data.data));
+      }
+    };
+    win.postMessage("relaydock-terminal-v1", "*", [channel.port2]);
+  }
 
   async function changeNodeSetting() {
     setSaving(true);
@@ -87,164 +293,723 @@ export default function WebSSHPanel({ serverId, serverName, initialStatus, onUni
     try {
       const saved = await api.put<WebSSHStatus>(path, { enabled: !status.enabled });
       setStatus(saved);
-    } catch {
-      setMessage("暂时无法保存该服务器的 WebSSH 设置，请重试。");
+      if (!saved.enabled) {
+        sessionAbort.current?.abort();
+        socketRef.current?.close();
+        closeSession();
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        onUninstalledRef.current?.();
+        return;
+      }
+      setMessage(statusError(error, "更新节点终端设置失败"));
     } finally {
       setSaving(false);
     }
   }
 
-  useEffect(() => {
-    if (rendererReady) return;
-    const timeout = window.setTimeout(() => setRendererFailed(true), 8000);
-    return () => window.clearTimeout(timeout);
-  }, [rendererReady]);
-
-  useEffect(() => {
-    return () => {
-      requestRef.current?.abort();
-      const socket = socketRef.current;
-      socketRef.current = null;
-      socket?.close();
-      ready.current = false;
-      terminalPort.current?.close();
-      terminalPort.current = null;
-    };
-  }, []);
-
-  function connectRenderer() {
-    const child = renderer.current?.contentWindow;
-    if (!child) return;
-    if (terminalPort.current) {
-      requestRef.current?.abort();
-      socketRef.current?.close();
-      terminalPort.current.close();
-      setState("idle");
-    }
-    ready.current = false;
-    setRendererReady(false);
-    const { port1, port2 } = new MessageChannel();
-    terminalPort.current = port1;
-    port1.onmessage = ({ data: message }) => {
-      if (terminalPort.current !== port1) return;
-      if (message?.type === "ready") {
-        setRendererReady(true);
-        setRendererFailed(false);
-        return;
-      }
-      const socket = socketRef.current;
-      if (!ready.current || socket?.readyState !== WebSocket.OPEN) return;
-      if (message?.type === "size" && Number.isInteger(message.cols) && Number.isInteger(message.rows) && message.cols >= 2 && message.rows >= 2) {
-        socket.send(JSON.stringify({ cols: Math.min(message.cols, 512), rows: Math.min(message.rows, 256) }));
-      }
-      if (message?.type !== "input" || typeof message.data !== "string") return;
-      const bytes = message.data.length <= 32768 ? new TextEncoder().encode(message.data) : null;
-      if (!bytes || bytes.length > 32768) {
-        setMessage("单次粘贴最多 32 KB，请分段粘贴。");
-        return;
-      }
-      if (socket.bufferedAmount + bytes.length > 131072) {
-        socket.close();
-        return;
-      }
-      for (let offset = 0; offset < bytes.length; offset += 8192) socket.send(bytes.subarray(offset, offset + 8192));
-    };
-    // The sandbox has an opaque origin. The port goes only to this window and
-    // carries terminal frames, never login credentials or session tickets.
-    child.postMessage("relaydock-terminal-v1", "*", [port2]);
-  }
-
-  async function connect(event: FormEvent) {
-    event.preventDefault();
-    if (requestRef.current || socketRef.current || !rendererReady || !status.ready || !/^\d{6}$/.test(code)) return;
-    if (location.protocol !== "https:") {
-      setMessage("请通过 HTTPS 打开管理面板。");
-      return;
-    }
-    const request = new AbortController();
-    requestRef.current = request;
-    setState("connecting");
+  async function connect() {
+    if (!status.ready || !rendererReady || state !== "idle") return;
+    setSaving(true);
     setMessage("");
-    setCode("");
+    setState("connecting");
+    sessionAbort.current?.abort();
+    const sessionRequest = new AbortController();
+    sessionAbort.current = sessionRequest;
     try {
-      const result = await api.post<{ ticket: string }>(`${path}/sessions`, { code }, { signal: request.signal });
-      if (request.signal.aborted) return;
+      const session = await api.post<{ ticket: string }>(`${path}/sessions`, {}, { signal: sessionRequest.signal });
+      let openedReady = false;
       const socket = new WebSocket(`wss://${location.host}/api/plugins/webssh/browser`);
       socket.binaryType = "arraybuffer";
       socketRef.current = socket;
       socket.onopen = () => {
-        if (socketRef.current === socket) socket.send(result.ticket);
+        socket.send(session.ticket);
       };
-      socket.onmessage = (notice) => {
-        if (socketRef.current !== socket) return;
-        if (notice.data === "ready") {
-          ready.current = true;
-          setState("online");
-          terminalPort.current?.postMessage({ type: "status", online: true });
-        } else if (notice.data instanceof ArrayBuffer && notice.data.byteLength <= 8192) {
-          terminalPort.current?.postMessage({ type: "output", data: notice.data }, [notice.data]);
+      socket.onmessage = async (event) => {
+        if (typeof event.data === "string") {
+          if (event.data === "ready") {
+            openedReady = true;
+            setState("online");
+            terminalPort.current?.postMessage({ type: "status", online: true });
+            postResize();
+            renderer.current?.focus();
+            return;
+          }
+          if (event.data) setMessage(event.data);
+          return;
+        }
+        const buffer = event.data instanceof Blob ? await event.data.arrayBuffer() : event.data;
+        if (buffer instanceof ArrayBuffer) {
+          terminalPort.current?.postMessage({ type: "output", data: buffer }, [buffer]);
         }
       };
-      socket.onerror = () => {
-        if (socketRef.current === socket) setMessage("终端连接失败。");
-      };
-      socket.onclose = () => {
-        if (socketRef.current !== socket) return;
-        socketRef.current = null;
-        ready.current = false;
-        terminalPort.current?.postMessage({ type: "status", online: false });
-        setState("idle");
-        setMessage("会话已结束。重新连接需要新的动态码。");
-      };
+      socket.onclose = (event) => closeSession(event.reason || (!openedReady ? "终端连接已关闭" : ""));
     } catch (error) {
-      if (!request.signal.aborted) {
-        setState("idle");
-        setMessage(error instanceof ApiError && error.status === 429 ? "请求过多，请稍后再试。" : "验证失败，或该服务器已有终端会话。");
+      if (!mounted.current) return;
+      if (error instanceof ApiError && error.status === 404) {
+        onUninstalledRef.current?.();
+        return;
       }
+      closeSession(statusError(error, "无法建立终端连接"));
     } finally {
-      if (requestRef.current === request) requestRef.current = null;
+      if (mounted.current) setSaving(false);
     }
   }
+  connectRef.current = connect;
+
+  useEffect(() => {
+    if (status.ready && rendererReady && state === "idle" && !autoConnectDone.current) {
+      autoConnectDone.current = true;
+      void connectRef.current();
+    }
+  }, [rendererReady, state, status.ready]);
 
   async function fullscreen() {
+    const element = viewport.current;
+    if (!element?.requestFullscreen) return;
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await element.requestFullscreen();
+  }
+
+  function sendTerminalCommand(cmd: string) {
+    if (state !== "online" || socketRef.current?.readyState !== WebSocket.OPEN) return;
+    socketRef.current.send(new TextEncoder().encode(cmd));
+    renderer.current?.focus();
+  }
+
+  async function createFolder() {
+    const trimmed = newFolderName.trim().replace(/^\/+|\/+$/g, "");
+    if (!trimmed) return;
+    const base = currentDir === "/" ? "" : currentDir;
+    const targetPath = `${base}/${trimmed}`;
+    setFileError("");
     try {
-      if (document.fullscreenElement === viewport.current) await document.exitFullscreen();
-      else await viewport.current?.requestFullscreen();
-    } catch {
-      setMessage("当前浏览器无法进入全屏。");
+      await api.post(`${path}/files`, { action: "mkdir", path: targetPath });
+      setNewFolderName("");
+      setCreatingFolder(false);
+      await loadDirectory(currentDir);
+    } catch (error) {
+      setFileError(statusError(error, "新建文件夹失败"));
     }
   }
 
-  const blocked = !status.enabled ? "面板已关闭该服务器的 WebSSH。"
-    : !status.plugin_enabled ? "WebSSH 已在插件市场全局关闭。"
-    : status.agent_state !== "ready" ? agentNotReady[status.agent_state]
-    : !status.totp_enabled ? "请在账号安全设置中启用两步验证。" : "";
+  async function commitRename(entry: FileEntry) {
+    const trimmed = renameValue.trim();
+    if (!trimmed || trimmed === entry.name || trimmed.includes("/")) {
+      setRenamingPath(null);
+      return;
+    }
+    const parent = entry.path.slice(0, entry.path.lastIndexOf("/")) || "/";
+    const targetPath = parent === "/" ? `/${trimmed}` : `${parent}/${trimmed}`;
+    setFileError("");
+    try {
+      await api.post(`${path}/files`, { action: "rename", path: entry.path, target: targetPath });
+      setRenamingPath(null);
+      await loadDirectory(currentDir);
+    } catch (error) {
+      setFileError(statusError(error, "重命名失败"));
+    }
+  }
 
-  return <div className="surface webssh-panel" ref={viewport}>
-    <div className="webssh-header">
-      <div><TerminalSquare size={18} /><strong>{serverName}</strong>
-        <span role="status">{state === "online" ? "已连接" : state === "connecting" ? "正在连接" : "未连接"}</span>
+  async function deleteEntry(entry: FileEntry) {
+    setFileError("");
+    try {
+      await api.delete(`${path}/files?path=${encodeURIComponent(entry.path)}&recursive=1`);
+      setConfirmDeletePath(null);
+      await loadDirectory(currentDir);
+    } catch (error) {
+      setFileError(statusError(error, "删除失败"));
+    }
+  }
+
+  async function downloadFile(entry: FileEntry) {
+    if (entry.is_dir) return;
+    setFileError("");
+    setTransferStatus(`正在下载 ${entry.name}...`);
+    try {
+      const headers = new Headers();
+      const token = getToken();
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      const response = await fetch(`${path}/files/download?path=${encodeURIComponent(entry.path)}`, { headers });
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        let detail = "下载文件失败";
+        try {
+          const parsed = JSON.parse(text) as { error?: string };
+          if (parsed.error) detail = parsed.error;
+        } catch {
+          if (text.trim()) detail = text.trim();
+        }
+        throw new Error(detail);
+      }
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = blobUrl;
+      anchor.download = entry.name;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : "下载文件失败");
+    } finally {
+      setTransferStatus("");
+    }
+  }
+
+  async function uploadFiles(fileList: FileList | File[]) {
+    const items = Array.from(fileList);
+    if (items.length === 0) return;
+    const uploadDir = currentDir === "~" ? "" : currentDir;
+    if (!uploadDir.startsWith("/")) {
+      setFileError("请先加载或进入目标绝对路径后再上传文件。");
+      return;
+    }
+    setFileError("");
+    try {
+      for (let idx = 0; idx < items.length; idx += 1) {
+        const file = items[idx];
+        setTransferStatus(`正在上传 ${file.name} (${idx + 1}/${items.length})...`);
+        const form = new FormData();
+        form.append("dir", uploadDir);
+        form.append("file", file, file.name);
+        await api.post(`${path}/files/upload?dir=${encodeURIComponent(uploadDir)}`, form, {
+          timeoutMs: 120_000,
+        });
+      }
+      await loadDirectory(uploadDir);
+    } catch (error) {
+      setFileError(statusError(error, "上传文件失败"));
+    } finally {
+      setTransferStatus("");
+    }
+  }
+
+  const blocked = blockedReason(status, serverName);
+  const breadcrumbs = useMemo(() => buildBreadcrumbs(currentDir === "~" ? "/" : currentDir), [currentDir]);
+  const filteredEntries = useMemo(() => {
+    const needle = fileFilter.trim().toLowerCase();
+    if (!needle) return entries;
+    return entries.filter((entry) => entry.name.toLowerCase().includes(needle));
+  }, [entries, fileFilter]);
+
+  const statusTone = blocked
+    ? "is-blocked"
+    : state === "online"
+      ? "is-online"
+      : state === "connecting"
+        ? "is-connecting"
+        : "";
+  const statusLabel = blocked
+    ? "未就绪"
+    : state === "online"
+      ? "已连接"
+      : state === "connecting"
+        ? "正在连接"
+        : "未连接";
+
+  return (
+    <div className="webssh-panel" ref={viewport}>
+      <div className="webssh-topbar">
+        <div className="webssh-identity">
+          <span className="webssh-icon-box" aria-hidden="true">
+            <TerminalSquare size={18} />
+          </span>
+          <div className="webssh-identity-meta">
+            <div className="webssh-identity-title">
+              <strong>{serverName}</strong>
+              <span className={`webssh-status-badge ${statusTone}`} role="status">
+                {statusLabel}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="webssh-topbar-actions">
+          {state === "online" ? (
+            <Button type="button" variant="secondary" onClick={() => socketRef.current?.close()}>
+              <X size={15} />
+              断开连接
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            className={`webssh-files-toggle-desktop${filesOpen ? " is-active" : ""}`}
+            onClick={() => {
+              const next = !filesOpen;
+              setFilesOpen(next);
+              if (next) setMobilePane("files");
+            }}
+          >
+            <FolderOpen size={15} />
+            文件管理
+          </Button>
+          {state === "online" ? (
+            <Button type="button" variant="ghost" onClick={() => void fullscreen()}>
+              <Maximize2 size={15} />
+              全屏
+            </Button>
+          ) : null}
+          <Button type="button" variant="secondary" disabled={saving} onClick={() => void changeNodeSetting()}>
+            {status.enabled ? "关闭此 Agent 的 WebSSH" : "启用此 Agent 的 WebSSH"}
+          </Button>
+        </div>
       </div>
-      <Button type="button" variant="secondary" disabled={saving} onClick={() => void changeNodeSetting()}>
-        {status.enabled ? "关闭此 Agent 的 WebSSH" : "启用此 Agent 的 WebSSH"}
-      </Button>
+
+      {status.ready ? (
+        <div className="webssh-toolbar-strip">
+          <div className="webssh-quick-cmds">
+            <span className="webssh-quick-label">快捷指令</span>
+            {QUICK_COMMANDS.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                className="webssh-cmd-chip"
+                disabled={state !== "online"}
+                onClick={() => sendTerminalCommand(item.command)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          {state === "online" ? (
+            <div className="webssh-search-box">
+              <input
+                aria-label="搜索终端"
+                placeholder="搜索终端输出..."
+                maxLength={256}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && search) terminalPort.current?.postMessage({ type: "find", query: search });
+                }}
+              />
+              <Button
+                variant="ghost"
+                aria-label="查找下一个"
+                disabled={!search}
+                onClick={() => terminalPort.current?.postMessage({ type: "find", query: search })}
+              >
+                <Search size={15} />
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {blocked ? (
+        <div className="webssh-banner-notice" role="status">
+          <span>
+            {blocked}
+            {status.agent_state === "unsupported" && status.agent_detail
+              ? `（${formatWebSSHDetail(status.agent_detail)}）`
+              : ""}
+          </span>
+        </div>
+      ) : null}
+      {message ? (
+        <div className="webssh-banner-notice is-info" role="status">
+          <span>{message}</span>
+        </div>
+      ) : null}
+      {status.ready && rendererFailed ? (
+        <div className="webssh-banner-notice" role="alert">
+          <span>终端组件未能启动，请重新打开终端。</span>
+        </div>
+      ) : null}
+
+      {filesOpen ? (
+        <div className="webssh-mobile-switch" role="tablist" aria-label="终端与文件视图切换">
+          <button
+            type="button"
+            className={mobilePane === "terminal" ? "is-active" : ""}
+            onClick={() => setMobilePane("terminal")}
+          >
+            终端控制台
+          </button>
+          <button
+            type="button"
+            className={mobilePane === "files" ? "is-active" : ""}
+            onClick={() => setMobilePane("files")}
+          >
+            远程文件管理
+          </button>
+        </div>
+      ) : null}
+
+      <div
+        className={`webssh-workbench${filesOpen ? " with-files" : ""}`}
+        data-mobile-pane={filesOpen ? mobilePane : "terminal"}
+      >
+        {filesOpen ? (
+          <section
+            aria-label="远程文件管理"
+            className={`webssh-files-pane${dragActive ? " is-drag-active" : ""}`}
+            onDragOver={(event) => {
+              if (!status.files_supported || !status.ready) return;
+              event.preventDefault();
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragActive(false);
+              if (event.dataTransfer?.files?.length) {
+                void uploadFiles(event.dataTransfer.files);
+              }
+            }}
+          >
+            <div className="webssh-files-header">
+              <div className="webssh-files-title-row">
+                <strong>
+                  <FolderOpen size={15} />
+                  文件浏览器
+                </strong>
+                <div className="webssh-files-quick-actions">
+                  <button
+                    type="button"
+                    className="webssh-mini-btn"
+                    title="主目录"
+                    disabled={!status.files_supported || !status.ready || filesLoading}
+                    onClick={() => void loadDirectory("~")}
+                  >
+                    <Home size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="webssh-mini-btn"
+                    title="上级目录"
+                    disabled={!status.files_supported || !status.ready || !parentDir || filesLoading}
+                    onClick={() => parentDir && void loadDirectory(parentDir)}
+                  >
+                    <ArrowUp size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="webssh-mini-btn"
+                    title="刷新目录"
+                    disabled={!status.files_supported || !status.ready || filesLoading}
+                    onClick={() => void loadDirectory(currentDir)}
+                  >
+                    <RefreshCw size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="webssh-mini-btn"
+                    disabled={!status.files_supported || !status.ready}
+                    onClick={() => {
+                      setCreatingFolder((prev) => !prev);
+                      setNewFolderName("");
+                    }}
+                  >
+                    <FolderPlus size={13} />
+                    新建文件夹
+                  </button>
+                  <button
+                    type="button"
+                    className="webssh-mini-btn is-primary"
+                    disabled={!status.files_supported || !status.ready}
+                    onClick={() => uploadInputRef.current?.click()}
+                  >
+                    <Upload size={13} />
+                    上传文件
+                  </button>
+                  <input
+                    ref={uploadInputRef}
+                    type="file"
+                    multiple
+                    aria-label="选择上传文件"
+                    hidden
+                    onChange={(event) => {
+                      if (event.target.files?.length) {
+                        void uploadFiles(event.target.files);
+                      }
+                      event.target.value = "";
+                    }}
+                  />
+                </div>
+              </div>
+
+              <form
+                className="webssh-path-bar"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void loadDirectory(pathInput);
+                }}
+              >
+                <input
+                  aria-label="远程目录路径"
+                  value={pathInput}
+                  onChange={(event) => setPathInput(event.target.value)}
+                  placeholder="/root"
+                />
+                <button
+                  type="submit"
+                  className="webssh-mini-btn"
+                  disabled={!status.files_supported || !status.ready || filesLoading}
+                >
+                  跳转
+                </button>
+                {state === "online" && currentDir.startsWith("/") ? (
+                  <button
+                    type="button"
+                    className="webssh-mini-btn"
+                    title="在终端进入此目录"
+                    onClick={() => sendTerminalCommand(`cd ${posixShellQuote(currentDir)}\n`)}
+                  >
+                    <Terminal size={13} />
+                  </button>
+                ) : null}
+              </form>
+
+              <div className="webssh-breadcrumbs" aria-label="目录面包屑">
+                {breadcrumbs.map((crumb, idx) => (
+                  <span key={crumb.path}>
+                    {idx > 1 ? "/" : ""}
+                    <button type="button" onClick={() => void loadDirectory(crumb.path)}>
+                      {crumb.label}
+                    </button>
+                  </span>
+                ))}
+              </div>
+
+              <div className="webssh-files-filter-row">
+                <input
+                  aria-label="筛选文件或目录"
+                  value={fileFilter}
+                  onChange={(event) => setFileFilter(event.target.value)}
+                  placeholder="筛选当前目录文件或文件夹..."
+                />
+              </div>
+            </div>
+
+            {creatingFolder ? (
+              <div className="webssh-inline-form">
+                <input
+                  aria-label="新文件夹名称"
+                  value={newFolderName}
+                  onChange={(event) => setNewFolderName(event.target.value)}
+                  placeholder="输入文件夹名称..."
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void createFolder();
+                    } else if (event.key === "Escape") {
+                      setCreatingFolder(false);
+                    }
+                  }}
+                />
+                <button type="button" className="webssh-mini-btn is-primary" onClick={() => void createFolder()}>
+                  创建
+                </button>
+                <button type="button" className="webssh-mini-btn" onClick={() => setCreatingFolder(false)}>
+                  取消
+                </button>
+              </div>
+            ) : null}
+
+            {transferStatus ? (
+              <div className="webssh-file-transfer-bar" role="status">
+                {transferStatus}
+              </div>
+            ) : null}
+
+            {fileError ? (
+              <div className="webssh-banner-notice" role="alert">
+                <span>{fileError}</span>
+                <button type="button" className="webssh-mini-btn" onClick={() => void loadDirectory(currentDir)}>
+                  重试
+                </button>
+              </div>
+            ) : null}
+
+            <div className="webssh-file-list-scroll">
+              {!status.files_supported ? (
+                <div className="webssh-files-empty">
+                  <FolderOpen size={24} />
+                  <strong>当前 Agent 暂不支持远程文件管理</strong>
+                  <span>请升级节点 Agent 到 v0.4.20 及以上版本后，即可直接在此浏览目录与上传/下载文件。</span>
+                </div>
+              ) : !status.ready ? (
+                <div className="webssh-files-empty">
+                  <Folder size={22} />
+                  <strong>节点终端未就绪</strong>
+                  <span>启用插件、节点开关并确保 Agent 在线后可浏览远程文件。</span>
+                </div>
+              ) : filesLoading && !filesLoadedOnce ? (
+                <div className="webssh-files-empty">
+                  <span>正在加载目录内容...</span>
+                </div>
+              ) : filteredEntries.length === 0 ? (
+                <div className="webssh-files-empty">
+                  <Folder size={22} />
+                  <span>{fileFilter ? "没有匹配的条目" : "当前目录为空"}</span>
+                  <span>可将本地文件直接拖拽到此处上传</span>
+                </div>
+              ) : (
+                <div className="webssh-file-list">
+                  {filteredEntries.map((entry) => {
+                    const isRenaming = renamingPath === entry.path;
+                    const isConfirmingDelete = confirmDeletePath === entry.path;
+                    return (
+                      <div key={entry.path} className="webssh-file-row">
+                        <div className="webssh-file-main">
+                          {isRenaming ? (
+                            <div className="webssh-inline-form" style={{ flex: 1, padding: 0, border: 0, background: "transparent" }}>
+                              <input
+                                aria-label="重命名文件"
+                                value={renameValue}
+                                onChange={(event) => setRenameValue(event.target.value)}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter") {
+                                    event.preventDefault();
+                                    void commitRename(entry);
+                                  } else if (event.key === "Escape") {
+                                    setRenamingPath(null);
+                                  }
+                                }}
+                              />
+                              <button type="button" className="webssh-row-icon-btn" aria-label="确认重命名" onClick={() => void commitRename(entry)}>
+                                <Check size={14} />
+                              </button>
+                              <button type="button" className="webssh-row-icon-btn" aria-label="取消重命名" onClick={() => setRenamingPath(null)}>
+                                <X size={14} />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="webssh-file-trigger"
+                              onClick={() => {
+                                if (entry.is_dir) void loadDirectory(entry.path);
+                              }}
+                            >
+                              {entry.is_dir ? (
+                                <Folder size={16} className="webssh-file-icon is-dir" />
+                              ) : entry.is_link ? (
+                                <Link2 size={16} className="webssh-file-icon" />
+                              ) : (
+                                <FileIcon size={16} className="webssh-file-icon" />
+                              )}
+                              <div className="webssh-file-name-wrap">
+                                <span className="webssh-file-name" title={entry.path}>
+                                  {entry.name}
+                                  {entry.is_link && entry.link_dest ? ` -> ${entry.link_dest}` : ""}
+                                </span>
+                                <span className="webssh-file-meta">
+                                  <span>{entry.mode}</span>
+                                  <span>{formatFileSize(entry.size, entry.is_dir)}</span>
+                                  <span>{entry.mod_time}</span>
+                                </span>
+                              </div>
+                            </button>
+                          )}
+                        </div>
+
+                        {!isRenaming ? (
+                          <div className="webssh-file-actions">
+                            {isConfirmingDelete ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="webssh-mini-btn is-danger"
+                                  onClick={() => void deleteEntry(entry)}
+                                >
+                                  确认删除
+                                </button>
+                                <button
+                                  type="button"
+                                  className="webssh-mini-btn"
+                                  onClick={() => setConfirmDeletePath(null)}
+                                >
+                                  取消
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {!entry.is_dir ? (
+                                  <button
+                                    type="button"
+                                    className="webssh-row-icon-btn"
+                                    aria-label={`下载 ${entry.name}`}
+                                    title="下载"
+                                    onClick={() => void downloadFile(entry)}
+                                  >
+                                    <Download size={14} />
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  className="webssh-row-icon-btn"
+                                  aria-label={`重命名 ${entry.name}`}
+                                  title="重命名"
+                                  onClick={() => {
+                                    setRenamingPath(entry.path);
+                                    setRenameValue(entry.name);
+                                    setConfirmDeletePath(null);
+                                  }}
+                                >
+                                  <Pencil size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="webssh-row-icon-btn is-danger"
+                                  aria-label={`删除 ${entry.name}`}
+                                  title="删除"
+                                  onClick={() => setConfirmDeletePath(entry.path)}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        ) : null}
+
+        <div className="webssh-terminal-shell">
+          <div className="webssh-terminal-stage">
+            {status.ready && state === "idle" ? (
+              <div className="webssh-connect-overlay">
+                <div className="webssh-connect-card">
+                  <span className="webssh-icon-box" aria-hidden="true">
+                    <TerminalSquare size={22} />
+                  </span>
+                  <strong>{serverName} · 远程交互终端</strong>
+                  <p>已就绪，通过 Master ↔ Agent 加密通道直连 PTY，无需两步验证码，可随时展开左侧文件管理。</p>
+                  <Button type="button" className="webssh-primary-action" disabled={saving || !rendererReady} onClick={() => void connect()}>
+                    <PlugZap size={16} />
+                    连接终端
+                  </Button>
+                  {!rendererReady ? <p style={{ fontSize: "0.75rem" }}>正在初始化隔离终端渲染器...</p> : null}
+                </div>
+              </div>
+            ) : null}
+            <iframe
+              ref={renderer}
+              className="webssh-viewport"
+              sandbox="allow-scripts"
+              src="/api/plugins/webssh/renderer"
+              title={`${serverName} 终端`}
+              hidden={!status.ready && state === "idle"}
+              onLoad={connectRenderer}
+            />
+          </div>
+          <div className="webssh-terminal-footer">
+            <span>WS-TLS · 隔离沙箱渲染 · PTY</span>
+            <span>{status.files_supported ? "已开启远程文件浏览与传输 (v1)" : "仅终端模式（升级 Agent 启用文件管理）"}</span>
+          </div>
+        </div>
+      </div>
     </div>
-    {blocked ? <p role="status">{blocked}{status.agent_state === "unsupported" && status.agent_detail ? `（${formatWebSSHDetail(status.agent_detail)}）` : ""}</p> : null}
-    {status.ready && state === "idle" ? <form className="webssh-controls" onSubmit={connect}>
-      <Field label="两步验证码"><input aria-label="两步验证码" type="password" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} /></Field>
-      <Button type="submit" disabled={saving || !rendererReady || !/^\d{6}$/.test(code)}>连接终端</Button>
-    </form> : null}
-    {state === "online" ? <div className="webssh-controls">
-      <input aria-label="搜索终端" placeholder="搜索终端" maxLength={256} value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => {
-        if (event.key === "Enter" && search) terminalPort.current?.postMessage({ type: "find", query: search });
-      }} />
-      <Button variant="ghost" aria-label="查找下一个" disabled={!search} onClick={() => terminalPort.current?.postMessage({ type: "find", query: search })}><Search size={16} /></Button>
-      <Button variant="ghost" onClick={() => void fullscreen()}><Maximize2 size={16} />全屏</Button>
-      <Button variant="secondary" onClick={() => socketRef.current?.close()}>断开</Button>
-    </div> : null}
-    {message ? <p role="status">{message}</p> : null}
-    {status.ready && rendererFailed ? <p role="alert">终端组件未能启动，请重新打开终端。</p> : null}
-    <iframe ref={renderer} className="webssh-viewport" sandbox="allow-scripts"
-      src="/api/plugins/webssh/renderer" title={`${serverName} 终端`} hidden={!status.ready && state === "idle"} onLoad={connectRenderer} />
-  </div>;
+  );
 }

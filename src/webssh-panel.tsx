@@ -14,9 +14,33 @@ export type WebSSHStatus = {
   enabled: boolean;
   plugin_enabled: boolean;
   agent_state: keyof typeof agentNotReady | "ready";
+  agent_detail?: string;
   ready: boolean;
   totp_enabled: boolean;
 };
+
+const agentDetailLabels: Record<string, string> = {
+  channel_not_encrypted: "当前连接未完成加密密钥交换（请检查 Agent 配置的 master_public_key）。",
+  agent_upgrade_required: "Agent 版本未上报 WebSSH 能力，请将 Agent 升级至 v0.4.19+。",
+  master_url_not_https: "Agent 配置的 master_url 未使用 HTTPS，WebSSH 需要 HTTPS 域名连接。",
+  master_public_key_missing: "Agent 缺少 master_public_key 公钥，无法建立签名加密通道。",
+  not_root: "Agent 未以 root 权限运行，无法创建隔离终端。",
+  empty_config_path: "Agent 启动参数缺少配置文件路径（-c）。",
+  config_not_root_owned: "Agent 配置文件归属非 root，已按安全策略拒绝启动终端。",
+  systemd_not_running: "目标服务器未使用 systemd 运行，当前无法拉起隔离终端服务。",
+  missing_systemd_run: "服务器缺少 systemd-run，无法创建临时隔离终端。",
+  missing_systemctl: "服务器缺少 systemctl，无法检查隔离终端进程状态。",
+  missing_shell_tools: "服务器缺少 /usr/bin/env 或 /bin/sh。",
+};
+
+function formatWebSSHDetail(detail?: string): string {
+  if (!detail) return "";
+  if (agentDetailLabels[detail]) return agentDetailLabels[detail];
+  if (detail.startsWith("config_permissions:")) {
+    return `Agent 配置文件权限过宽（${detail.slice("config_permissions:".length)}），请收紧为 0600 并升级 Agent。`;
+  }
+  return `诊断详情：${detail}`;
+}
 
 type Connection = "idle" | "connecting" | "online";
 
@@ -205,7 +229,7 @@ export default function WebSSHPanel({ serverId, serverName, initialStatus, onUni
         {status.enabled ? "关闭此 Agent 的 WebSSH" : "启用此 Agent 的 WebSSH"}
       </Button>
     </div>
-    {blocked ? <p role="status">{blocked}</p> : null}
+    {blocked ? <p role="status">{blocked}{status.agent_state === "unsupported" && status.agent_detail ? `（${formatWebSSHDetail(status.agent_detail)}）` : ""}</p> : null}
     {status.ready && state === "idle" ? <form className="webssh-controls" onSubmit={connect}>
       <Field label="两步验证码"><input aria-label="两步验证码" type="password" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} /></Field>
       <Button type="submit" disabled={saving || !rendererReady || !/^\d{6}$/.test(code)}>连接终端</Button>

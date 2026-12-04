@@ -94,3 +94,8 @@ it("updates the node switch without overriding a local disable", async () => {
   expect(put).toHaveBeenCalledWith("/api/admin/plugins/webssh/7", { enabled: true });
   expect(screen.queryByRole("button", { name: "连接终端" })).toBeNull();
 });
+
+it("shows the specific diagnostic reason when the Agent reports unsupported", () => {
+  render(<WebSSHPanel serverId={7} serverName="Oracle SJC" initialStatus={{ ...available, ready: false, agent_state: "unsupported", agent_detail: "master_url_not_https" }} />);
+  expect(screen.getByText(/Agent 版本或运行环境暂不支持 WebSSH。.*HTTPS/)).toBeTruthy();
+});

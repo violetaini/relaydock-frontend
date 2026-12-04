@@ -2315,7 +2315,8 @@ describe("service management workbench", () => {
     fireEvent.click(cardSSH);
     const dialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
     expect(within(dialog).getByRole("tab", { name: "终端" })).toHaveAttribute("aria-selected", "true");
-    expect(await within(dialog).findByRole("button", { name: "连接终端" })).toBeInTheDocument();
+    expect(await within(dialog).findByTitle("Edge Hong Kong 终端")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "连接终端" })).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText("两步验证码")).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
 

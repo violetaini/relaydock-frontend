@@ -1,5 +1,5 @@
 // @vitest-environment-options {"url":"https://relay.example.test/"}
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WebSSHPanel, { type WebSSHStatus } from "./webssh-panel";
 
@@ -73,7 +73,7 @@ it("sends a one-time credential only inside WSS and closes the socket on unmount
   fireEvent.load(frame);
   const [renderer] = RendererChannel.instances;
   expect(transfer).toHaveBeenCalledWith("relaydock-terminal-v1", "*", [renderer.port2]);
-  expect(screen.getByRole("button", { name: "连接终端" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "连接终端" })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("两步验证码")).not.toBeInTheDocument();
   renderer.port1.onmessage({ data: { type: "ready" } });
   await waitFor(() => expect(Socket.instances).toHaveLength(1));
@@ -181,4 +181,49 @@ it("browses folders, creates folders, renames, uploads, downloads and deletes fi
     expect(del).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files?path=%2Froot%2Fxray&recursive=1"),
   );
   expect(get).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files?path=~");
+});
+
+it("shows disconnected status and automatically reconnects unless manually disconnected", async () => {
+  post.mockResolvedValue({ ticket: "reconnect-ticket" });
+  render(<WebSSHPanel serverId={7} serverName="Komari Auto" initialStatus={available} />);
+
+  const frame = screen.getByTitle("Komari Auto 终端") as HTMLIFrameElement;
+  vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  const [renderer] = RendererChannel.instances;
+  renderer.port1.onmessage({ data: { type: "ready" } });
+
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  const firstSocket = Socket.instances[0];
+  firstSocket.onmessage?.({ data: "ready" });
+  await screen.findByText("已连接");
+
+  // Unexpected disconnect triggers disconnected badge + automatic reconnect
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      firstSocket.onclose?.();
+    });
+    expect(screen.getByText(/已断开 · \d+s 后自动重连/)).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    expect(Socket.instances).toHaveLength(2);
+    const secondSocket = Socket.instances[1];
+    await act(async () => {
+      await secondSocket.onmessage?.({ data: "ready" });
+    });
+    expect(screen.getByText("已连接")).toBeInTheDocument();
+
+    // Manual disconnect stops auto-reconnect until user clicks 重新连接
+    fireEvent.click(screen.getByRole("button", { name: "断开连接" }));
+    expect(screen.getByText("已断开")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(Socket.instances).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

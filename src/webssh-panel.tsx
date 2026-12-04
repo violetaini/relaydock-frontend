@@ -126,6 +126,9 @@ export default function WebSSHPanel({
 }) {
   const [status, setStatus] = useState(initialStatus);
   const [state, setState] = useState<TerminalState>("idle");
+  const [disconnected, setDisconnected] = useState(false);
+  const [manualDisconnected, setManualDisconnected] = useState(false);
+  const [reconnectIn, setReconnectIn] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -160,10 +163,27 @@ export default function WebSSHPanel({
   const mounted = useRef(true);
   const onUninstalledRef = useRef(onUninstalled);
   onUninstalledRef.current = onUninstalled;
-  const autoConnectDone = useRef(false);
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const manualDisconnectRef = useRef(false);
+  const reconnectAttemptRef = useRef(0);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const countdownTimerRef = useRef<number | null>(null);
   const connectRef = useRef<() => Promise<void>>(async () => {});
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const path = `/api/admin/plugins/webssh/${serverId}`;
+
+  const clearReconnectTimers = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    if (countdownTimerRef.current !== null) {
+      window.clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setReconnectIn(null);
+  }, []);
 
   useEffect(() => {
     setStatus(initialStatus);
@@ -174,7 +194,11 @@ export default function WebSSHPanel({
 
   useEffect(() => {
     mounted.current = true;
-    autoConnectDone.current = false;
+    manualDisconnectRef.current = false;
+    reconnectAttemptRef.current = 0;
+    clearReconnectTimers();
+    setDisconnected(false);
+    setManualDisconnected(false);
     setFilesLoadedOnce(false);
     setEntries([]);
     setCurrentDir("~");
@@ -193,12 +217,13 @@ export default function WebSSHPanel({
     });
     return () => {
       mounted.current = false;
+      clearReconnectTimers();
       request.abort();
       sessionAbort.current?.abort();
       socketRef.current?.close();
       terminalPort.current?.close();
     };
-  }, [path]);
+  }, [clearReconnectTimers, path]);
 
   useEffect(() => {
     if (!status.ready || rendererReady) return;
@@ -244,12 +269,48 @@ export default function WebSSHPanel({
     }
   }, [currentDir, filesLoadedOnce, filesLoading, filesOpen, loadDirectory, status.files_supported, status.ready]);
 
-  function closeSession(reason?: string) {
+  const scheduleAutoReconnect = useCallback((reason?: string) => {
+    if (!mounted.current || manualDisconnectRef.current || !statusRef.current.ready) {
+      return;
+    }
+    clearReconnectTimers();
+    const delaysMs = [1500, 3000, 5000, 8000, 10000];
+    const delayMs = delaysMs[Math.min(reconnectAttemptRef.current, delaysMs.length - 1)];
+    reconnectAttemptRef.current += 1;
+    let remainingSec = Math.max(1, Math.ceil(delayMs / 1000));
+    setReconnectIn(remainingSec);
+    if (reason) setMessage(reason);
+    countdownTimerRef.current = window.setInterval(() => {
+      remainingSec = Math.max(1, remainingSec - 1);
+      if (mounted.current) setReconnectIn(remainingSec);
+    }, 1000);
+    reconnectTimerRef.current = window.setTimeout(() => {
+      clearReconnectTimers();
+      if (mounted.current && !manualDisconnectRef.current && statusRef.current.ready) {
+        void connectRef.current();
+      }
+    }, delayMs);
+  }, [clearReconnectTimers]);
+
+  function closeSession(reason?: string, options?: { manual?: boolean }) {
     socketRef.current = null;
     if (!mounted.current) return;
     setState("idle");
     terminalPort.current?.postMessage({ type: "status", online: false });
-    if (reason) setMessage(reason);
+    if (options?.manual) {
+      clearReconnectTimers();
+      setDisconnected(true);
+      setManualDisconnected(true);
+      setMessage(reason ?? "已断开连接");
+      return;
+    }
+    setDisconnected(true);
+    setManualDisconnected(false);
+    if (statusRef.current.ready) {
+      scheduleAutoReconnect(reason || "终端连接已断开");
+    } else if (reason) {
+      setMessage(reason);
+    }
   }
 
   function postResize() {
@@ -296,9 +357,15 @@ export default function WebSSHPanel({
       const saved = await api.put<WebSSHStatus>(path, { enabled: !status.enabled });
       setStatus(saved);
       if (!saved.enabled) {
+        manualDisconnectRef.current = true;
+        clearReconnectTimers();
         sessionAbort.current?.abort();
         socketRef.current?.close();
-        closeSession();
+        closeSession("", { manual: true });
+      } else {
+        manualDisconnectRef.current = false;
+        setDisconnected(false);
+        setManualDisconnected(false);
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
@@ -311,8 +378,21 @@ export default function WebSSHPanel({
     }
   }
 
+  function disconnect() {
+    manualDisconnectRef.current = true;
+    clearReconnectTimers();
+    sessionAbort.current?.abort();
+    const sock = socketRef.current;
+    socketRef.current = null;
+    sock?.close();
+    closeSession("已手动断开连接", { manual: true });
+  }
+
   async function connect() {
-    if (!status.ready || !rendererReady || state !== "idle") return;
+    if (!statusRef.current.ready || !rendererReady || state !== "idle") return;
+    manualDisconnectRef.current = false;
+    clearReconnectTimers();
+    setManualDisconnected(false);
     setSaving(true);
     setMessage("");
     setState("connecting");
@@ -321,6 +401,7 @@ export default function WebSSHPanel({
     sessionAbort.current = sessionRequest;
     try {
       const session = await api.post<{ ticket: string }>(`${path}/sessions`, {}, { signal: sessionRequest.signal });
+      if (!mounted.current || sessionRequest.signal.aborted) return;
       let openedReady = false;
       const socket = new WebSocket(`wss://${location.host}/api/plugins/webssh/browser`);
       socket.binaryType = "arraybuffer";
@@ -332,6 +413,11 @@ export default function WebSSHPanel({
         if (typeof event.data === "string") {
           if (event.data === "ready") {
             openedReady = true;
+            reconnectAttemptRef.current = 0;
+            clearReconnectTimers();
+            setDisconnected(false);
+            setManualDisconnected(false);
+            setMessage("");
             setState("online");
             terminalPort.current?.postMessage({ type: "status", online: true });
             postResize();
@@ -346,9 +432,12 @@ export default function WebSSHPanel({
           terminalPort.current?.postMessage({ type: "output", data: buffer }, [buffer]);
         }
       };
-      socket.onclose = (event) => closeSession(event.reason || (!openedReady ? "终端连接已关闭" : ""));
+      socket.onclose = (event) => {
+        if (socketRef.current !== socket) return;
+        closeSession(event?.reason || (!openedReady ? "终端连接已关闭" : "终端连接已断开"));
+      };
     } catch (error) {
-      if (!mounted.current) return;
+      if (!mounted.current || sessionRequest.signal.aborted) return;
       if (error instanceof ApiError && error.status === 404) {
         onUninstalledRef.current?.();
         return;
@@ -361,11 +450,10 @@ export default function WebSSHPanel({
   connectRef.current = connect;
 
   useEffect(() => {
-    if (status.ready && rendererReady && state === "idle" && !autoConnectDone.current) {
-      autoConnectDone.current = true;
+    if (status.ready && rendererReady && state === "idle" && !manualDisconnectRef.current && reconnectTimerRef.current === null && !disconnected) {
       void connectRef.current();
     }
-  }, [rendererReady, state, status.ready]);
+  }, [disconnected, rendererReady, state, status.ready]);
 
   async function fullscreen() {
     const element = viewport.current;
@@ -497,11 +585,11 @@ export default function WebSSHPanel({
     return entries.filter((entry) => entry.name.toLowerCase().includes(needle));
   }, [entries, fileFilter]);
 
-  const statusTone = blocked
+  const statusTone = blocked || (disconnected && state === "idle")
     ? "is-blocked"
     : state === "online"
       ? "is-online"
-      : state === "connecting"
+      : state === "connecting" || (status.ready && state === "idle")
         ? "is-connecting"
         : "";
   const statusLabel = blocked
@@ -510,7 +598,11 @@ export default function WebSSHPanel({
       ? "已连接"
       : state === "connecting"
         ? "正在连接"
-        : "未连接";
+        : disconnected
+          ? (manualDisconnected ? "已断开" : reconnectIn !== null ? `已断开 · ${reconnectIn}s 后自动重连` : "已断开")
+          : status.ready
+            ? "正在准备终端"
+            : "未连接";
 
   return (
     <div className="webssh-panel" ref={viewport}>
@@ -530,10 +622,15 @@ export default function WebSSHPanel({
         </div>
 
         <div className="webssh-topbar-actions">
-          {state === "online" ? (
-            <Button type="button" variant="secondary" onClick={() => socketRef.current?.close()}>
+          {state === "online" || state === "connecting" ? (
+            <Button type="button" variant="secondary" onClick={disconnect}>
               <X size={15} />
               断开连接
+            </Button>
+          ) : status.ready && state === "idle" && disconnected ? (
+            <Button type="button" className="webssh-primary-action" disabled={saving || !rendererReady} onClick={() => void connect()}>
+              <PlugZap size={15} />
+              重新连接
             </Button>
           ) : null}
           <Button
@@ -613,8 +710,11 @@ export default function WebSSHPanel({
         </div>
       ) : null}
       {message ? (
-        <div className="webssh-banner-notice is-info" role="status">
-          <span>{message}</span>
+        <div className={`webssh-banner-notice${disconnected && state === "idle" ? "" : " is-info"}`} role="status">
+          <span>
+            {message}
+            {disconnected && !manualDisconnected && reconnectIn !== null ? `（${reconnectIn} 秒后自动重连...）` : ""}
+          </span>
         </div>
       ) : null}
       {status.ready && rendererFailed ? (
@@ -980,22 +1080,6 @@ export default function WebSSHPanel({
 
         <div className="webssh-terminal-shell">
           <div className="webssh-terminal-stage">
-            {status.ready && state === "idle" ? (
-              <div className="webssh-connect-overlay">
-                <div className="webssh-connect-card">
-                  <span className="webssh-icon-box" aria-hidden="true">
-                    <TerminalSquare size={22} />
-                  </span>
-                  <strong>{serverName} · 远程交互终端</strong>
-                  <p>已就绪，通过 Master ↔ Agent 加密通道直连 PTY，无需两步验证码，可随时展开左侧文件管理。</p>
-                  <Button type="button" className="webssh-primary-action" disabled={saving || !rendererReady} onClick={() => void connect()}>
-                    <PlugZap size={16} />
-                    连接终端
-                  </Button>
-                  {!rendererReady ? <p style={{ fontSize: "0.75rem" }}>正在初始化隔离终端渲染器...</p> : null}
-                </div>
-              </div>
-            ) : null}
             <iframe
               ref={renderer}
               className="webssh-viewport"

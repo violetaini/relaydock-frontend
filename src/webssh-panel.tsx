@@ -166,6 +166,7 @@ export default function WebSSHPanel({
   const statusRef = useRef(status);
   statusRef.current = status;
   const manualDisconnectRef = useRef(false);
+  const connectingRef = useRef(false);
   const reconnectAttemptRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
@@ -195,6 +196,7 @@ export default function WebSSHPanel({
   useEffect(() => {
     mounted.current = true;
     manualDisconnectRef.current = false;
+    connectingRef.current = false;
     reconnectAttemptRef.current = 0;
     clearReconnectTimers();
     setDisconnected(false);
@@ -389,7 +391,8 @@ export default function WebSSHPanel({
   }
 
   async function connect() {
-    if (!statusRef.current.ready || !rendererReady || state !== "idle") return;
+    if (!statusRef.current.ready || !rendererReady || connectingRef.current || state !== "idle") return;
+    connectingRef.current = true;
     manualDisconnectRef.current = false;
     clearReconnectTimers();
     setManualDisconnected(false);
@@ -413,6 +416,7 @@ export default function WebSSHPanel({
         if (typeof event.data === "string") {
           if (event.data === "ready") {
             openedReady = true;
+            connectingRef.current = false;
             reconnectAttemptRef.current = 0;
             clearReconnectTimers();
             setDisconnected(false);
@@ -434,9 +438,11 @@ export default function WebSSHPanel({
       };
       socket.onclose = (event) => {
         if (socketRef.current !== socket) return;
+        connectingRef.current = false;
         closeSession(event?.reason || (!openedReady ? "终端连接已关闭" : "终端连接已断开"));
       };
     } catch (error) {
+      connectingRef.current = false;
       if (!mounted.current || sessionRequest.signal.aborted) return;
       if (error instanceof ApiError && error.status === 404) {
         onUninstalledRef.current?.();
@@ -444,6 +450,9 @@ export default function WebSSHPanel({
       }
       closeSession(statusError(error, "无法建立终端连接"));
     } finally {
+      if (socketRef.current === null) {
+        connectingRef.current = false;
+      }
       if (mounted.current) setSaving(false);
     }
   }

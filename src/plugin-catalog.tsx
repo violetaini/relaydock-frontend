@@ -129,7 +129,9 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
                   </div>
                 </div>
                 <div className="plugin-marketplace-badges">
-                  {plugin.installed ? <Badge tone="good">已安装 v{plugin.version}</Badge> : <Badge tone="neutral">官方扩展</Badge>}
+                  {plugin.installed ? (
+                    webssh ? <Badge tone={plugin.enabled ? "good" : "neutral"}>{plugin.enabled ? "全局已启用" : "全局已关闭"}</Badge> : <Badge tone="good">已安装 v{plugin.version}</Badge>
+                  ) : <Badge tone="neutral">官方扩展</Badge>}
                 </div>
               </div>
               <div className="plugin-marketplace-card-body">
@@ -141,10 +143,9 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
                 {saveError?.id === plugin.id ? <p className="plugin-marketplace-error" role="alert">{saveError.message}</p> : null}
               </div>
               <footer className="plugin-marketplace-card-footer">
-                <span className="plugin-marketplace-meta">
-                  {plugin.installed && webssh ? <Badge tone={plugin.enabled ? "good" : "neutral"}>{plugin.enabled ? "全局已启用" : "全局已关闭"}</Badge> : null}
+                {(!plugin.installed || !webssh || !plugin.can_manage) ? <span className="plugin-marketplace-meta">
                   {!plugin.installed ? <span className="plugin-marketplace-publisher-note">{plugin.publisher} · v{plugin.version}</span> : !webssh ? <span className="plugin-marketplace-publisher-note">{plugin.publisher} · 已就绪</span> : !plugin.can_manage ? <span className="plugin-marketplace-publisher-note">仅安装创建者可管理</span> : null}
-                </span>
+                </span> : null}
                 {plugin.can_manage ? <div className="plugin-marketplace-actions">
                   {!plugin.installed ? <Button
                     disabled={busy || failed || !plugin.can_install}

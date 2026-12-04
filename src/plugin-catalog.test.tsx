@@ -28,7 +28,8 @@ it("installs directly from the card and confirms uninstall inline", async () => 
   const install = await screen.findByRole("button", { name: "安装" });
   expect(post).not.toHaveBeenCalled();
   fireEvent.click(install);
-  await screen.findByText("已安装 v1.0.0");
+  await screen.findByText("全局已启用");
+  expect(screen.queryByText("已安装 v1.0.0")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(post).toHaveBeenCalledWith("/api/admin/plugins/webssh/install");
   fireEvent.click(screen.getByRole("button", { name: /^卸载$/ }));

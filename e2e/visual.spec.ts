@@ -1023,7 +1023,6 @@ for (const [name, width, theme] of [
     expect(installRequests).toBe(0);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await webssh.getByRole("button", { name: "安装", exact: true }).click();
-    await expect(webssh.getByText("已安装 v1.0.0")).toBeVisible();
     await expect(webssh.getByText("全局已启用")).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(installRequests).toBe(1);

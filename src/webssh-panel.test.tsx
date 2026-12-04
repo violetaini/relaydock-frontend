@@ -293,3 +293,43 @@ it("holds PTY input until ready and does not auto-reconnect over a replacement",
     vi.useRealTimers();
   }
 });
+
+it("uses the parent clipboard only from the focused renderer and keeps pasted frames within the transport limit", async () => {
+  const readText = vi.fn().mockResolvedValue("a long paste");
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { readText, writeText }, userActivation: { isActive: true } });
+  post.mockResolvedValue({ ticket: "clipboard-ticket" });
+  render(<WebSSHPanel serverId={7} serverName="Clipboard Node" initialStatus={available} />);
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  const [socket] = Socket.instances;
+  const frame = screen.getByTitle("Clipboard Node 终端") as HTMLIFrameElement;
+  vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  const [renderer] = RendererChannel.instances;
+  await act(async () => {
+    renderer.port1.onmessage({ data: { type: "ready" } });
+    frame.focus();
+    renderer.port1.onmessage({ data: { type: "clipboard-paste" } });
+  });
+  expect(readText).not.toHaveBeenCalled();
+  await act(async () => {
+    socket.onmessage?.({ data: "ready" });
+    screen.getByRole("button", { name: "文件管理" }).focus();
+    renderer.port1.onmessage({ data: { type: "clipboard-paste" } });
+  });
+  expect(readText).not.toHaveBeenCalled();
+  await act(async () => {
+    frame.focus();
+    renderer.port1.onmessage({ data: { type: "clipboard-copy", data: "selected" } });
+    renderer.port1.onmessage({ data: { type: "clipboard-paste" } });
+  });
+  expect(writeText).toHaveBeenCalledWith("selected");
+  expect(readText).toHaveBeenCalledOnce();
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "clipboard-text", data: "a long paste" });
+
+  const pasted = "字".repeat(3000);
+  renderer.port1.onmessage({ data: { type: "input", data: pasted } });
+  const frames = socket.send.mock.calls.map(([data]) => data as Uint8Array);
+  expect(frames.map((data) => data.length)).toEqual([8192, 808]);
+  expect(new TextDecoder().decode(new Uint8Array(frames.flatMap((data) => Array.from(data))))).toBe(pasted);
+});

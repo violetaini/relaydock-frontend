@@ -56,6 +56,7 @@ type DirectoryListingResponse = {
 type TerminalState = "idle" | "connecting" | "online";
 
 const MAX_PENDING_OUTPUT_BYTES = 256 * 1024;
+const MAX_TERMINAL_FRAME_BYTES = 8 * 1024;
 
 const QUICK_COMMANDS: Array<{ label: string; command: string }> = [
   { label: "ls -la", command: "ls -la\n" },
@@ -133,6 +134,7 @@ export default function WebSSHPanel({
   const [reconnectIn, setReconnectIn] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
+  const [clipboardMessage, setClipboardMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [rendererReady, setRendererReady] = useState(false);
   const [rendererFailed, setRendererFailed] = useState(false);
@@ -336,6 +338,30 @@ export default function WebSSHPanel({
     }
   }
 
+  async function handleTerminalClipboard(port: MessagePort, selection?: string) {
+    if (document.activeElement !== renderer.current || navigator.userActivation?.isActive === false) return;
+    const socket = socketRef.current;
+    if (selection === undefined && (!terminalOnline.current || socket?.readyState !== WebSocket.OPEN)) return;
+    setClipboardMessage("");
+    try {
+      if (selection !== undefined) {
+        await navigator.clipboard.writeText(selection);
+      } else {
+        const text = await navigator.clipboard.readText();
+        if (text && port === terminalPort.current && terminalOnline.current &&
+            socket === socketRef.current && socket?.readyState === WebSocket.OPEN) {
+          port.postMessage({ type: "clipboard-text", data: text });
+        }
+      }
+    } catch {
+      if (port === terminalPort.current) {
+        setClipboardMessage(selection === undefined
+          ? "无法读取剪贴板，可用 Ctrl+V 或 ⌘V 粘贴。"
+          : "无法写入剪贴板，可用 Ctrl+C 或 ⌘C 复制。");
+      }
+    }
+  }
+
   function connectRenderer() {
     const win = renderer.current?.contentWindow;
     if (!win) return;
@@ -370,8 +396,19 @@ export default function WebSSHPanel({
         postResize();
         return;
       }
+      if (data.type === "clipboard-copy" && typeof data.data === "string" && data.data) {
+        void handleTerminalClipboard(channel.port1, data.data);
+        return;
+      }
+      if (data.type === "clipboard-paste") {
+        void handleTerminalClipboard(channel.port1);
+        return;
+      }
       if (data.type === "input" && typeof data.data === "string" && terminalOnline.current && socketRef.current?.readyState === WebSocket.OPEN) {
-        socketRef.current.send(new TextEncoder().encode(data.data));
+        const bytes = new TextEncoder().encode(data.data);
+        for (let offset = 0; offset < bytes.length; offset += MAX_TERMINAL_FRAME_BYTES) {
+          socketRef.current.send(bytes.subarray(offset, offset + MAX_TERMINAL_FRAME_BYTES));
+        }
       }
     };
     win.postMessage("relaydock-terminal-v1", "*", [channel.port2]);
@@ -1144,7 +1181,7 @@ export default function WebSSHPanel({
             />
           </div>
           <div className="webssh-terminal-footer">
-            <span>WebSSH · TLS</span>
+            <span role="status">{clipboardMessage || "WebSSH · TLS"}</span>
             <span>{status.files_supported ? "远程文件管理已开启" : "仅终端模式（升级 Agent 启用文件管理）"}</span>
           </div>
         </div>

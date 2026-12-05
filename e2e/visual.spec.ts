@@ -987,6 +987,11 @@ for (const [name, width, theme] of [
     await expect(page.getByRole("heading", { name: "系统设置" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "插件市场" })).toHaveCount(0);
     if (width === 390) await page.getByRole("button", { name: "打开导航" }).click();
+    const navigation = page.getByRole("navigation", { name: "主导航" });
+    const utility = navigation.locator(".nav-utility .nav-item > span");
+    await expect(utility.nth(-2)).toHaveText("插件市场");
+    await expect(utility.nth(-1)).toHaveText("系统设置");
+    await expect(navigation.getByRole("button", { name: "系统设置" })).toHaveAttribute("aria-current", "page");
     const marketplace = page.getByRole("button", { name: "插件市场", exact: true });
     await marketplace.click();
     await expect(page).toHaveURL(/#\/plugins$/);

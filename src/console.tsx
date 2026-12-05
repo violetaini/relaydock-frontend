@@ -434,8 +434,8 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
             {pageAllowed("certificates", profile.is_admin, userPages) ? <NavItem active={page === "certificates"} loading={switchingTarget === "certificates"} icon={<ShieldCheck size={18} />} label="证书管理" onClick={() => navigate("certificates")} onMouseEnter={() => preloadPageModule("certificates")} /> : null}
             {pageAllowed("templates", profile.is_admin, userPages) ? <NavItem active={page === "templates"} loading={switchingTarget === "templates"} icon={<Clipboard size={18} />} label="模板管理" onClick={() => navigate("templates")} onMouseEnter={() => preloadPageModule("templates")} /> : null}
             {pageAllowed("subscribeFiles", profile.is_admin, userPages) ? <NavItem active={page === "subscribeFiles"} loading={switchingTarget === "subscribeFiles"} icon={<FileText size={18} />} label="订阅管理" onClick={() => navigate("subscribeFiles")} onMouseEnter={() => preloadPageModule("subscribeFiles")} /> : null}
-            {profile.is_admin ? <NavItem active={page === "settings"} loading={switchingTarget === "settings"} icon={<Settings size={18} />} label="系统设置" onClick={() => navigate("settings")} onMouseEnter={() => preloadPageModule("settings")} /> : null}
             {profile.is_admin ? <NavItem active={page === "plugins"} loading={switchingTarget === "plugins"} icon={<Puzzle size={18} />} label="插件市场" onClick={() => navigate("plugins")} onMouseEnter={() => preloadPageModule("plugins")} /> : null}
+            {profile.is_admin ? <NavItem active={page === "settings"} loading={switchingTarget === "settings"} icon={<Settings size={18} />} label="系统设置" onClick={() => navigate("settings")} onMouseEnter={() => preloadPageModule("settings")} /> : null}
           </NavGroup>
         </nav>
         <div className="sidebar-footer">

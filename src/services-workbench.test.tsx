@@ -80,6 +80,7 @@ function mockServerReads(servers: RemoteServer[] = [onlineServer, offlineServer]
   warpStatus?: Record<string, unknown>;
   plugins?: Array<Record<string, unknown>>;
   webSSHStatus?: Record<string, unknown>;
+  probeSwitchStatus?: Record<string, unknown>;
 } = {}) {
   let ddnsStatusRead = 0;
   return vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
@@ -94,6 +95,10 @@ function mockServerReads(servers: RemoteServer[] = [onlineServer, offlineServer]
       files_supported: true,
     }) as T;
     if (path.startsWith("/api/admin/plugins")) return { plugins: resources.plugins ?? [] } as T;
+    if (path.startsWith("/api/admin/remote-servers/probe-switch?server_id=")) {
+      if (!resources.probeSwitchStatus) throw new Error("forbidden");
+      return resources.probeSwitchStatus as T;
+    }
     if (path === "/api/admin/remote-servers") return { success: true, servers } as T;
     if (path.startsWith("/api/admin/remote-servers/delete-impact?server_id=")) {
       const serverID = Number(new URLSearchParams(path.split("?")[1]).get("server_id"));
@@ -412,7 +417,7 @@ describe("service management workbench", () => {
     fireEvent.change(within(dialog).getByRole("textbox", { name: "服务器名称" }), { target: { value: "Edge Singapore" } });
     fireEvent.change(within(dialog).getByRole("textbox", { name: /公网 IPv4 \/ 初始地址/ }), { target: { value: "203.0.113.13" } });
     fireEvent.change(within(dialog).getByRole("spinbutton", { name: /流量限额（GB）/ }), { target: { value: "500" } });
-    fireEvent.change(within(dialog).getByRole("combobox", { name: "Xray 模式" }), { target: { value: "embedded" } });
+    expect(within(dialog).getByRole("combobox", { name: "部署模式" })).toHaveValue("embedded");
     fireEvent.click(within(dialog).getByRole("button", { name: "创建并生成命令" }));
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/create", expect.objectContaining({
@@ -430,6 +435,61 @@ describe("service management workbench", () => {
       steal_self: false,
     })));
     expect(await screen.findByRole("dialog", { name: "Edge Singapore 接入凭据" })).toBeInTheDocument();
+  });
+
+  it("creates a monitoring-only probe and hides proxy controls", async () => {
+    const probe = { ...onlineServer, id: 14, name: "Probe HK", xray_mode: "probe" };
+    mockServerReads([onlineServer, probe], {
+      plugins: [{ id: "webssh", installed: true, enabled: true, can_manage: true }],
+      webSSHStatus: { enabled: true, plugin_enabled: true, agent_state: "ready", ready: true, files_supported: false },
+    });
+    const post = vi.spyOn(api, "post").mockResolvedValue({
+      success: true,
+      server: probe,
+      install_command: "install-probe",
+    });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    const overview = await screen.findByRole("button", { name: "探针概览" });
+    fireEvent.click(overview);
+    const probeDialog = screen.getByRole("dialog", { name: "Probe HK" });
+    expect(within(probeDialog).getByText("网卡流量")).toBeInTheDocument();
+    expect(await within(probeDialog).findByRole("tab", { name: "终端" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "进入 Probe HK SSH" })).toBeInTheDocument();
+    expect(within(probeDialog).queryByText("Xray 设置")).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    fireEvent.click(screen.getByRole("button", { name: "添加服务器" }));
+    const dialog = screen.getByRole("dialog", { name: "添加服务器" });
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "部署模式" }), { target: { value: "probe" } });
+    expect(within(dialog).queryByRole("spinbutton", { name: "Agent 监听端口" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("radiogroup", { name: "Nginx 管理模式" })).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "服务器名称" }), { target: { value: "Probe HK" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "创建并生成命令" }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/create", expect.objectContaining({
+      name: "Probe HK", xray_mode: "probe", connection_mode: "websocket", listen_port: 0,
+      traffic_source: "system", auto_update_agent: false, ddns_enabled: false,
+    })));
+    expect(await screen.findByText(/纯探针安装命令/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["embedded", "纯探针", "probe"],
+    ["probe", "全托管（带 Xray）", "embedded"],
+  ])("starts a reversible switch for %s", async (currentMode, destination, targetMode) => {
+    const node = { ...onlineServer, xray_mode: currentMode };
+    mockServerReads([node], { probeSwitchStatus: { status: "idle", supported: true } });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true, status: "switching" });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: currentMode === "probe" ? "探针概览" : "管理" }));
+    fireEvent.click(await screen.findByRole("button", { name: "切换为" + destination }));
+    const dialog = screen.getByRole("dialog", { name: "切换为" + destination });
+    fireEvent.click(within(dialog).getByRole("button", { name: "确认切换" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/probe-switch", {
+      id: node.id, mode: targetMode,
+    }));
+    expect(await screen.findByText("正在等待目标模式上线…")).toBeInTheDocument();
   });
 
   it("creates a server in existing Nginx reuse mode", async () => {

@@ -1231,7 +1231,7 @@ function RouteLine({ hops, bidirectional = false }: { hops: Array<{ name: string
 }
 
 function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templateGroup?: TunnelTemplateGroup; servers: RemoteServer[]; onClose: () => void; onComplete: () => Promise<void> }) {
-  const eligible = servers.filter((server) => !server.is_federated);
+  const eligible = servers.filter((server) => !server.is_federated && server.xray_mode !== "probe");
   const [draft, setDraft] = useState<TemplateDraft>(() => templateGroup ? templateDraftFrom(templateGroup) : defaultTemplateDraft());
   const [nextServer, setNextServer] = useState(String(eligible[0]?.id || ""));
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);

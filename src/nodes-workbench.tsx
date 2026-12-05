@@ -2947,6 +2947,7 @@ function userCreationGrant(server: RemoteServer | undefined): UserManagedCreatio
 }
 
 function serverCreateReady(server: RemoteServer, isAdmin: boolean): boolean {
+  if (server.xray_mode === "probe") return false;
   if (!serverReady(server)) return false;
   if (isAdmin) return true;
   if (server.xray_mode !== "embedded") return false;

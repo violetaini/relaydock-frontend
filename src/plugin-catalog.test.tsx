@@ -51,3 +51,18 @@ it("reflects the persisted global switch for the founder", async () => {
   expect(screen.getByRole("button", { name: "前往服务管理" })).toHaveTextContent("服务管理");
   expect(put).toHaveBeenCalledWith("/api/admin/plugins/webssh", { enabled: false });
 });
+
+it("offers one-click plugin upgrade directly from catalog without rebuilding the panel", async () => {
+  vi.spyOn(api, "get").mockResolvedValue({
+    plugins: [{ ...plugin, version: "1.0.3", capability: "webssh.v1", latest_version: "2.0.0", update_available: true, can_manage: true }],
+  });
+  const post = vi.spyOn(api, "post").mockResolvedValue({
+    ...plugin, version: "2.0.0", capability: "webssh.v2", latest_version: "2.0.0", update_available: false, can_manage: true,
+  });
+  render(<PluginsMarketplacePage onOpenAgents={vi.fn()} />);
+  const upgradeBtn = await screen.findByRole("button", { name: "更新至 v2.0.0" });
+  fireEvent.click(upgradeBtn);
+  await screen.findByText("v2.0.0");
+  expect(post).toHaveBeenCalledWith("/api/admin/plugins/webssh/upgrade");
+  expect(screen.queryByRole("button", { name: /更新至/ })).toBeNull();
+});

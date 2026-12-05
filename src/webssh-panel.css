@@ -27,6 +27,15 @@
   background: #000000;
 }
 
+.webssh-panel.is-plugin-v2 {
+  padding: 0;
+}
+
+.webssh-panel.is-plugin-v2 .webssh-workbench {
+  height: min(68vh, 640px);
+  min-height: 460px;
+}
+
 .webssh-topbar {
   display: flex;
   flex-wrap: wrap;

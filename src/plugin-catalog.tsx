@@ -15,12 +15,15 @@ type OfficialPlugin = {
   enabled: boolean;
   can_manage: boolean;
   can_install: boolean;
+  latest_version?: string;
+  update_available?: boolean;
 };
 
-type PluginAction = "install" | "uninstall" | "enable" | "disable";
+type PluginAction = "install" | "upgrade" | "uninstall" | "enable" | "disable";
 
 const actionMessages: Record<PluginAction, { pending: string; failure: string }> = {
   install: { pending: "正在安装…", failure: "安装失败，请刷新目录后重试。" },
+  upgrade: { pending: "正在更新…", failure: "更新失败，请刷新目录后重试。" },
   uninstall: { pending: "正在卸载…", failure: "暂时无法卸载插件，请重试。" },
   enable: { pending: "正在启用…", failure: "暂时无法启用 WebSSH，请重试。" },
   disable: { pending: "正在关闭…", failure: "暂时无法关闭 WebSSH，请重试。" },
@@ -39,7 +42,8 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
 
   useEffect(() => {
     const request = new AbortController();
-    api.get<{ plugins: OfficialPlugin[]; catalog_unavailable?: boolean }>("/api/admin/plugins", { signal: request.signal }).then((result) => {
+    const query = revision > 0 ? "?refresh=1" : "";
+    api.get<{ plugins: OfficialPlugin[]; catalog_unavailable?: boolean }>(`/api/admin/plugins${query}`, { signal: request.signal }).then((result) => {
       if (!request.signal.aborted) {
         setPlugins(result.plugins);
         setCatalogUnavailable(result.catalog_unavailable === true);
@@ -68,6 +72,8 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
       let updated: OfficialPlugin;
       if (action === "install") {
         updated = await api.post<OfficialPlugin>(`${path}/install`);
+      } else if (action === "upgrade") {
+        updated = await api.post<OfficialPlugin>(`${path}/upgrade`);
       } else if (action === "uninstall") {
         await api.delete<void>(`${path}/installation`);
         updated = { ...plugin, installed: false, enabled: false, can_install: false };
@@ -110,7 +116,9 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
           const action = pending?.id === plugin.id ? pending.action : undefined;
           const webssh = plugin.id === "webssh";
           const switchAction = plugin.enabled ? "disable" : "enable";
-          const capabilityLabel = plugin.capability === "webssh.v1" ? "终端 · webssh.v1" : plugin.capability;
+          const capabilityLabel = plugin.capability === "webssh.v1" || plugin.capability === "webssh.v2"
+            ? `终端 · ${plugin.capability}`
+            : plugin.capability;
           return <li key={plugin.id}>
             <article
               className={`plugin-marketplace-card${plugin.installed ? " is-installed" : ""}${plugin.installed && plugin.enabled ? " is-enabled" : ""}`}
@@ -160,6 +168,11 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
                       {action === "uninstall" ? actionMessages.uninstall.pending : "确认卸载"}
                     </Button>
                   </> : <>
+                    {plugin.update_available && plugin.latest_version ? (
+                      <Button disabled={busy || failed} onClick={() => void runAction(plugin, "upgrade")}>
+                        {action === "upgrade" ? <Spinner size={14} label={actionMessages.upgrade.pending} /> : <><Download size={15} /><span>更新至 v{plugin.latest_version}</span></>}
+                      </Button>
+                    ) : null}
                     {webssh ? <>
                       <Button variant="secondary" disabled={busy || failed} onClick={() => void runAction(plugin, switchAction)}
                         title={plugin.enabled ? "全局关闭会断开现有终端" : undefined}

@@ -248,6 +248,7 @@ export default function WebSSHPanel({
   const [saving, setSaving] = useState(false);
   const [rendererReady, setRendererReady] = useState(false);
   const [rendererFailed, setRendererFailed] = useState(false);
+  const [pluginV2, setPluginV2] = useState(false);
 
   const filesPaneId = useId();
   const [filesOpen, setFilesOpen] = useState(false);
@@ -478,6 +479,123 @@ export default function WebSSHPanel({
     }
   }
 
+  const blocked = blockedReason(status, serverName);
+  const statusTone = blocked || (disconnected && state === "idle")
+    ? "is-blocked"
+    : state === "online"
+      ? "is-online"
+      : state === "connecting" || (status.ready && state === "idle")
+        ? "is-connecting"
+        : "";
+  const statusLabel = blocked
+    ? "未就绪"
+    : state === "online"
+      ? "已连接"
+      : state === "connecting"
+        ? "正在连接"
+        : disconnected
+          ? (manualDisconnected ? "已断开" : reconnectIn !== null ? `已断开 · ${reconnectIn}s 后自动重连` : "已断开")
+          : status.ready
+            ? "正在准备终端"
+            : "未连接";
+
+  const hostStatePayload = useMemo(() => ({
+    type: "host-state",
+    serverName,
+    status,
+    terminalState: state,
+    disconnected,
+    manualDisconnected,
+    statusTone,
+    statusLabel,
+    blockedText: blocked
+      ? `${blocked}${status.agent_state === "unsupported" && status.agent_detail ? `（${formatWebSSHDetail(status.agent_detail)}）` : ""}`
+      : "",
+    messageText: message
+      ? `${message}${disconnected && !manualDisconnected && reconnectIn !== null ? `（${reconnectIn} 秒后自动重连...）` : ""}`
+      : "",
+    clipboardMessage,
+    saving,
+  }), [blocked, clipboardMessage, disconnected, manualDisconnected, message, reconnectIn, saving, serverName, state, status, statusLabel, statusTone]);
+
+  const hostStateRef = useRef(hostStatePayload);
+  hostStateRef.current = hostStatePayload;
+
+  useEffect(() => {
+    if (pluginV2 && terminalPort.current) {
+      terminalPort.current.postMessage(hostStatePayload);
+    }
+  }, [hostStatePayload, pluginV2]);
+
+  useEffect(() => {
+    if (pluginV2 && terminalPort.current) {
+      terminalPort.current.postMessage({ ...hostStateRef.current, resetFiles: true });
+    }
+  }, [path, pluginV2]);
+
+  async function bridgeFilesList(port: MessagePort, requestId: number, targetDir?: unknown) {
+    if (!statusRef.current.files_supported || !statusRef.current.ready) {
+      port.postMessage({ type: "files-list-result", requestId, error: "当前节点未就绪或不支持文件管理。" });
+      return;
+    }
+    try {
+      const target = typeof targetDir === "string" && targetDir ? targetDir : "~";
+      const listing = await api.get<DirectoryListingResponse>(`${path}/files?path=${encodeURIComponent(target)}`);
+      if (port === terminalPort.current) {
+        port.postMessage({ type: "files-list-result", requestId, listing });
+      }
+    } catch (error) {
+      if (port === terminalPort.current) {
+        port.postMessage({ type: "files-list-result", requestId, error: statusError(error, "读取目录失败") });
+      }
+    }
+  }
+
+  async function bridgeFileMutation(port: MessagePort, requestId: number, action: string, run: () => Promise<unknown>, fallbackErr: string) {
+    try {
+      await run();
+      if (port === terminalPort.current) {
+        port.postMessage({ type: "files-action-result", requestId, action, ok: true });
+      }
+    } catch (error) {
+      if (port === terminalPort.current) {
+        port.postMessage({ type: "files-action-result", requestId, action, ok: false, error: statusError(error, fallbackErr) });
+      }
+    }
+  }
+
+  async function bridgeFilesUpload(port: MessagePort, requestId: number, dir: unknown, packed: unknown) {
+    const uploadDir = typeof dir === "string" ? dir : "";
+    const items = Array.isArray(packed) ? packed as Array<{ name?: string; type?: string; buffer?: ArrayBuffer }> : [];
+    if (!uploadDir.startsWith("/") || items.length === 0) {
+      port.postMessage({ type: "files-action-result", requestId, action: "upload", ok: false, error: "上传参数无效" });
+      return;
+    }
+    try {
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i];
+        const name = item.name || "file";
+        if (port === terminalPort.current) {
+          port.postMessage({ type: "files-transfer-status", status: `正在上传 ${name} (${i + 1}/${items.length})...` });
+        }
+        const form = new FormData();
+        form.append("dir", uploadDir);
+        const file = new File([item.buffer ?? new ArrayBuffer(0)], name, { type: item.type || "application/octet-stream" });
+        form.append("file", file, name);
+        await api.post(`${path}/files/upload?dir=${encodeURIComponent(uploadDir)}`, form, { timeoutMs: 120_000 });
+      }
+      if (port === terminalPort.current) {
+        port.postMessage({ type: "files-transfer-status", status: "" });
+        port.postMessage({ type: "files-action-result", requestId, action: "upload", ok: true });
+      }
+    } catch (error) {
+      if (port === terminalPort.current) {
+        port.postMessage({ type: "files-transfer-status", status: "" });
+        port.postMessage({ type: "files-action-result", requestId, action: "upload", ok: false, error: statusError(error, "上传文件失败") });
+      }
+    }
+  }
+
   function connectRenderer() {
     const win = renderer.current?.contentWindow;
     if (!win) return;
@@ -487,6 +605,7 @@ export default function WebSSHPanel({
     rendererReadyRef.current = false;
     setRendererReady(false);
     setRendererFailed(false);
+    setPluginV2(false);
     channel.port1.onmessage = (event) => {
       if (terminalPort.current !== channel.port1) return;
       const data = event.data;
@@ -495,9 +614,12 @@ export default function WebSSHPanel({
         if (typeof data.rows === "number" && typeof data.cols === "number") {
           sizeRef.current = { rows: data.rows, cols: data.cols };
         }
+        const isV2 = data.capability === "webssh.v2";
         rendererReadyRef.current = true;
         setRendererReady(true);
         setRendererFailed(false);
+        setPluginV2(isV2);
+        if (isV2) channel.port1.postMessage(hostStateRef.current);
         channel.port1.postMessage({ type: "status", online: terminalOnline.current });
         for (const buffer of pendingOutput.current.frames) {
           channel.port1.postMessage({ type: "output", data: buffer }, [buffer]);
@@ -510,6 +632,49 @@ export default function WebSSHPanel({
       if (data.type === "size" && typeof data.rows === "number" && typeof data.cols === "number") {
         sizeRef.current = { rows: data.rows, cols: data.cols };
         postResize();
+        return;
+      }
+      if (data.type === "connect") {
+        void connectRef.current();
+        return;
+      }
+      if (data.type === "disconnect") {
+        disconnect();
+        return;
+      }
+      if (data.type === "node-toggle") {
+        void changeNodeSetting();
+        return;
+      }
+      if (data.type === "fullscreen") {
+        void fullscreen();
+        return;
+      }
+      if (data.type === "files-list") {
+        void bridgeFilesList(channel.port1, Number(data.requestId) || 0, data.path);
+        return;
+      }
+      if (data.type === "files-mkdir" && typeof data.path === "string") {
+        void bridgeFileMutation(channel.port1, Number(data.requestId) || 0, "mkdir", () =>
+          api.post(`${path}/files`, { action: "mkdir", path: data.path }), "新建文件夹失败");
+        return;
+      }
+      if (data.type === "files-rename" && typeof data.path === "string" && typeof data.target === "string") {
+        void bridgeFileMutation(channel.port1, Number(data.requestId) || 0, "rename", () =>
+          api.post(`${path}/files`, { action: "rename", path: data.path, target: data.target }), "重命名失败");
+        return;
+      }
+      if (data.type === "files-delete" && typeof data.path === "string") {
+        void bridgeFileMutation(channel.port1, Number(data.requestId) || 0, "delete", () =>
+          api.delete(`${path}/files?path=${encodeURIComponent(data.path)}&recursive=1`), "删除失败");
+        return;
+      }
+      if (data.type === "files-download" && typeof data.path === "string" && typeof data.name === "string") {
+        void downloadFile({ name: data.name, path: data.path, is_dir: false, size: 0, mode: "", mod_time: "" }).catch(() => {});
+        return;
+      }
+      if (data.type === "files-upload") {
+        void bridgeFilesUpload(channel.port1, Number(data.requestId) || 0, data.dir, data.files);
         return;
       }
       if (data.type === "clipboard-copy" && typeof data.data === "string" && data.data) {
@@ -819,7 +984,6 @@ export default function WebSSHPanel({
     }
   }
 
-  const blocked = blockedReason(status, serverName);
   const breadcrumbs = useMemo(() => buildBreadcrumbs(currentDir === "~" ? "/" : currentDir), [currentDir]);
   const filteredEntries = useMemo(() => {
     const needle = fileFilter.trim().toLowerCase();
@@ -827,30 +991,12 @@ export default function WebSSHPanel({
     return entries.filter((entry) => entry.name.toLowerCase().includes(needle));
   }, [entries, fileFilter]);
 
-  const statusTone = blocked || (disconnected && state === "idle")
-    ? "is-blocked"
-    : state === "online"
-      ? "is-online"
-      : state === "connecting" || (status.ready && state === "idle")
-        ? "is-connecting"
-        : "";
-  const statusLabel = blocked
-    ? "未就绪"
-    : state === "online"
-      ? "已连接"
-      : state === "connecting"
-        ? "正在连接"
-        : disconnected
-          ? (manualDisconnected ? "已断开" : reconnectIn !== null ? `已断开 · ${reconnectIn}s 后自动重连` : "已断开")
-          : status.ready
-            ? "正在准备终端"
-            : "未连接";
-
   return (
     <div
-      className={"webssh-panel" + (filesOpen ? " is-files-open" : "") + (virtualKeysOpen ? " has-virtual-keys" : "")}
+      className={"webssh-panel" + (filesOpen ? " is-files-open" : "") + (virtualKeysOpen ? " has-virtual-keys" : "") + (pluginV2 ? " is-plugin-v2" : "")}
       ref={viewport}
       onKeyDown={(event) => {
+        if (pluginV2) return;
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "f" && state === "online") {
           event.preventDefault();
           setSearchOpen(true);
@@ -861,7 +1007,7 @@ export default function WebSSHPanel({
         }
       }}
     >
-      <div className="webssh-topbar">
+      {!pluginV2 ? <div className="webssh-topbar">
         <div className="webssh-identity">
           <span className={`webssh-status-dot ${statusTone}`} aria-hidden="true" />
           <span className="webssh-icon-box" aria-hidden="true">
@@ -982,9 +1128,9 @@ export default function WebSSHPanel({
             {status.enabled ? "关闭此 Agent 的 WebSSH" : "启用此 Agent 的 WebSSH"}
           </Button>
         </div>
-      </div>
+      </div> : null}
 
-      {status.ready && quickOpen ? (
+      {!pluginV2 && status.ready && quickOpen ? (
         <div className="webssh-toolbar-strip">
           <div className="webssh-quick-cmds">
             <span className="webssh-quick-label">快捷指令</span>
@@ -1003,7 +1149,7 @@ export default function WebSSHPanel({
         </div>
       ) : null}
 
-      {blocked ? (
+      {!pluginV2 && blocked ? (
         <div className="webssh-banner-notice" role="status">
           <span>
             {blocked}
@@ -1013,7 +1159,7 @@ export default function WebSSHPanel({
           </span>
         </div>
       ) : null}
-      {message ? (
+      {!pluginV2 && message ? (
         <div className={`webssh-banner-notice${disconnected && state === "idle" ? "" : " is-info"}`} role="status">
           <span>
             {message}
@@ -1021,16 +1167,16 @@ export default function WebSSHPanel({
           </span>
         </div>
       ) : null}
-      {status.ready && rendererFailed ? (
+      {!pluginV2 && status.ready && rendererFailed ? (
         <div className="webssh-banner-notice" role="alert">
           <span>终端组件未能启动，请重新打开终端。</span>
         </div>
       ) : null}
 
-      <div className={`webssh-workbench${filesOpen ? " with-files" : ""}`}>
+      <div className={`webssh-workbench${!pluginV2 && filesOpen ? " with-files" : ""}`}>
         <div className="webssh-terminal-shell">
           <div className="webssh-terminal-stage">
-            {searchOpen && state === "online" ? (
+            {!pluginV2 && searchOpen && state === "online" ? (
               <div className="webssh-floating-search" role="search" aria-label="终端输出搜索">
                 <input
                   ref={searchInputRef}
@@ -1100,11 +1246,11 @@ export default function WebSSHPanel({
               sandbox="allow-scripts"
               src="/api/plugins/webssh/renderer"
               title={`${serverName} 终端`}
-              hidden={!status.ready && state === "idle"}
+              hidden={!pluginV2 && !status.ready && state === "idle"}
               onLoad={connectRenderer}
             />
 
-            {status.files_supported ? (
+            {!pluginV2 && status.files_supported ? (
               <button
                 type="button"
                 className="webssh-drawer-tab"
@@ -1117,7 +1263,7 @@ export default function WebSSHPanel({
             ) : null}
           </div>
 
-          {virtualKeysOpen && status.ready ? (
+          {!pluginV2 && virtualKeysOpen && status.ready ? (
             <div className="webssh-virtual-keys" role="toolbar" aria-label="SSH 虚拟快捷按键">
               <button
                 type="button"
@@ -1166,7 +1312,7 @@ export default function WebSSHPanel({
             </div>
           ) : null}
 
-          <div className="webssh-terminal-footer">
+          {!pluginV2 ? <div className="webssh-terminal-footer">
             <span role="status">
               {clipboardMessage ||
                 (ctrlModifier || altModifier
@@ -1174,10 +1320,10 @@ export default function WebSSHPanel({
                   : "WebSSH · TLS")}
             </span>
             {!status.files_supported ? <span>升级 Agent 后可使用文件管理</span> : null}
-          </div>
+          </div> : null}
         </div>
 
-        {filesOpen ? (
+        {!pluginV2 && filesOpen ? (
           <section
             id={filesPaneId}
             aria-label="远程文件管理"

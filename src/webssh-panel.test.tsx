@@ -408,3 +408,65 @@ it("sends mobile SSH virtual keys, sticky Ctrl modifiers, and floating terminal 
   fireEvent.click(screen.getByRole("button", { name: "清空屏幕" }));
   expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "clear" });
 });
+
+it("bridges capability commands and file operations for standalone webssh.v2 plugins", async () => {
+  get.mockImplementation(async (url: string) => {
+    if (url === "/api/admin/plugins/webssh/7") return available;
+    if (url === "/api/admin/plugins/webssh/7/files?path=%2Froot") {
+      return { success: true, path: "/root", parent: "/", entries: [] };
+    }
+    throw new Error(`unexpected GET ${url}`);
+  });
+  post.mockResolvedValue({ ticket: "v2-ticket" });
+  del.mockResolvedValue({ success: true });
+  render(<WebSSHPanel serverId={7} serverName="Plugin V2 Node" initialStatus={available} />);
+
+  const frame = screen.getByTitle("Plugin V2 Node 终端") as HTMLIFrameElement;
+  vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  const [renderer] = RendererChannel.instances;
+
+  await act(async () => {
+    renderer.port1.onmessage({ data: { type: "ready", capability: "webssh.v2", rows: 28, cols: 100 } });
+  });
+
+  // Duplicate host topbar chrome collapses once webssh.v2 plugin renders the workspace
+  expect(screen.queryByRole("button", { name: "文件管理" })).not.toBeInTheDocument();
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+    type: "host-state",
+    serverName: "Plugin V2 Node",
+  }));
+
+  // File operations forwarded across MessagePort bridge cleanly
+  await act(async () => {
+    renderer.port1.onmessage({ data: { type: "files-list", requestId: 1, path: "/root" } });
+    renderer.port1.onmessage({ data: { type: "files-mkdir", requestId: 2, path: "/root/logs" } });
+    renderer.port1.onmessage({ data: { type: "files-delete", requestId: 3, path: "/root/old" } });
+    renderer.port1.onmessage({
+      data: {
+        type: "files-upload",
+        requestId: 4,
+        dir: "/root",
+        files: [{ name: "a.txt", type: "text/plain", buffer: new TextEncoder().encode("hi").buffer }],
+      },
+    });
+  });
+
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+    type: "files-list-result",
+    requestId: 1,
+  }));
+  expect(post).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files", { action: "mkdir", path: "/root/logs" });
+  expect(del).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/files?path=%2Froot%2Fold&recursive=1");
+  expect(post).toHaveBeenCalledWith(
+    "/api/admin/plugins/webssh/7/files/upload?dir=%2Froot",
+    expect.any(FormData),
+    expect.objectContaining({ timeoutMs: 120_000 }),
+  );
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+    type: "files-action-result",
+    requestId: 4,
+    action: "upload",
+    ok: true,
+  }));
+});

@@ -720,6 +720,78 @@
 .service-operation-tabs button.is-active { color: var(--accent); border-bottom-color: var(--accent); }
 
 .xray-settings-shell { min-height: clamp(470px, 64vh, 690px); display: flex; flex-direction: column; gap: 14px; }
+.service-webssh-shell {
+  display: flex;
+  flex-direction: column;
+  height: min(68vh, 640px);
+  min-height: 460px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0b0d10;
+  color: #e6e6e6;
+  overflow: hidden;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.34);
+}
+.service-webssh-shell-head {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  background: #141414;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.service-webssh-shell-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.service-webssh-shell-identity strong {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #f3f4f6;
+}
+.service-webssh-shell-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
+  flex: none;
+}
+.service-webssh-shell-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #34d399;
+  flex: none;
+}
+.service-webssh-shell-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+}
+.service-webssh-shell-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000000;
+  color: #9ca3af;
+}
+.service-webssh-shell-body .spinner-label { color: #cbd5e1; }
 .xray-settings-tabs { display: flex; align-items: center; overflow-x: auto; border: 1px solid var(--border); background: var(--surface-muted); }
 .xray-settings-tabs button { min-height: 44px; padding: 0 18px; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; border-right: 1px solid var(--border); color: var(--text-soft); background: transparent; font-size: 15px; font-weight: 650; }
 .xray-settings-tabs button:last-child { border-right: 0; }
@@ -1421,6 +1493,7 @@
   .service-ddns-panel dl { grid-template-columns: 1fr; }
   .service-operation-tabs { overflow-x: auto; }
   .service-operation-tabs button { flex: 0 0 auto; }
+  .service-webssh-shell { min-height: 360px; height: min(62vh, 520px); }
   .xray-settings-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .xray-settings-summary > div { border-top: 1px solid var(--border); border-right: 1px solid var(--border); }
   .xray-settings-summary > div:nth-child(-n + 2) { border-top: 0; }

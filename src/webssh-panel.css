@@ -319,6 +319,18 @@
   background: #000000;
 }
 
+.webssh-viewport-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0b0d10;
+  color: #9ca3af;
+  font-size: 0.84rem;
+  pointer-events: none;
+}
+
 .webssh-viewport[hidden] {
   display: none;
 }
@@ -512,7 +524,7 @@
   background: var(--ssh-panel);
   color: var(--ssh-text);
   overflow: hidden;
-  font-family: system-ui, -apple-system, sans-serif;
+  font-family: inherit;
 }
 
 .webssh-files-pane.is-drag-active::after {

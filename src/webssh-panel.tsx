@@ -35,6 +35,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api, ApiError, getToken } from "./api";
+import { useBranding } from "./brand";
 import { Button } from "./ui";
 import "./webssh-panel.css";
 
@@ -499,8 +500,14 @@ export default function WebSSHPanel({
             ? "正在准备终端"
             : "未连接";
 
+  const branding = useBranding();
+  const fontPreset = branding.font_preset === "classic-serif" || (typeof document !== "undefined" && document.documentElement.dataset.fontPreset === "classic-serif")
+    ? "classic-serif"
+    : "default";
+
   const hostStatePayload = useMemo(() => ({
     type: "host-state",
+    fontPreset,
     serverName,
     status,
     terminalState: state,
@@ -516,7 +523,7 @@ export default function WebSSHPanel({
       : "",
     clipboardMessage,
     saving,
-  }), [blocked, clipboardMessage, disconnected, manualDisconnected, message, reconnectIn, saving, serverName, state, status, statusLabel, statusTone]);
+  }), [blocked, clipboardMessage, disconnected, fontPreset, manualDisconnected, message, reconnectIn, saving, serverName, state, status, statusLabel, statusTone]);
 
   const hostStateRef = useRef(hostStatePayload);
   hostStateRef.current = hostStatePayload;
@@ -1254,6 +1261,11 @@ export default function WebSSHPanel({
               hidden={!pluginV2 && !status.ready && state === "idle"}
               onLoad={connectRenderer}
             />
+            {!rendererReady && !rendererFailed && !blocked && (status.ready || state !== "idle") ? (
+              <div className="webssh-viewport-loading" aria-hidden="true">
+                <span>正在加载终端界面...</span>
+              </div>
+            ) : null}
 
             {!pluginV2 && status.files_supported ? (
               <button

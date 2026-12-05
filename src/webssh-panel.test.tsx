@@ -470,3 +470,27 @@ it("bridges capability commands and file operations for standalone webssh.v2 plu
     ok: true,
   }));
 });
+
+it("forwards classic-serif fontPreset in host-state for webssh.v2 plugins", async () => {
+  post.mockResolvedValue({ ticket: "v2-font-ticket" });
+  document.documentElement.dataset.fontPreset = "classic-serif";
+  try {
+    render(<WebSSHPanel serverId={7} serverName="Font Sync Node" initialStatus={available} />);
+    const frame = screen.getByTitle("Font Sync Node 终端") as HTMLIFrameElement;
+    vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+    fireEvent.load(frame);
+    const [renderer] = RendererChannel.instances;
+
+    await act(async () => {
+      renderer.port1.onmessage({ data: { type: "ready", capability: "webssh.v2", rows: 28, cols: 100 } });
+    });
+
+    expect(renderer.port1.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: "host-state",
+      fontPreset: "classic-serif",
+      serverName: "Font Sync Node",
+    }));
+  } finally {
+    delete document.documentElement.dataset.fontPreset;
+  }
+});

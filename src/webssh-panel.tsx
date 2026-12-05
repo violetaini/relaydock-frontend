@@ -571,6 +571,11 @@ export default function WebSSHPanel({
       port.postMessage({ type: "files-action-result", requestId, action: "upload", ok: false, error: "上传参数无效" });
       return;
     }
+    const maxFileBytes = 100 * 1024 * 1024;
+    if (items.some((item) => (item.buffer?.byteLength ?? 0) > maxFileBytes)) {
+      port.postMessage({ type: "files-action-result", requestId, action: "upload", ok: false, error: "单个上传文件超过 100 MiB 限制" });
+      return;
+    }
     try {
       for (let i = 0; i < items.length; i += 1) {
         const item = items[i];

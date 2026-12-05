@@ -802,6 +802,16 @@
 .service-ddns-panel dd { margin: 0; overflow-wrap: anywhere; text-align: right; }
 .service-ddns-panel dd.is-error { color: var(--red); }
 .service-ddns-actions { display: flex; justify-content: flex-end; padding-top: 2px; }
+.service-mode-switch-card { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.service-mode-switch-head { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.service-mode-switch-title { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.service-mode-switch-title strong { font-size: 15px; }
+.service-mode-switch-title small { color: var(--text-soft); font-size: 12.5px; line-height: 1.45; }
+.service-mode-switch-options button.is-active:disabled { opacity: 1; cursor: default; color: var(--text); }
+.service-mode-switch-options button:not(.is-active):disabled { opacity: .55; cursor: not-allowed; }
+.service-mode-switch-status { padding-top: 2px; display: flex; align-items: center; gap: 8px; }
+.service-mode-switch-reason { padding: 9px 11px; display: flex; align-items: flex-start; gap: 8px; border: 1px solid color-mix(in srgb, var(--amber) 34%, var(--border)); border-radius: 6px; color: var(--amber); background: var(--amber-soft); font-size: 12.5px; line-height: 1.5; }
+.service-mode-switch-reason svg { flex: 0 0 auto; margin-top: 2px; }
 
 .service-control-stack { display: flex; flex-direction: column; gap: 10px; }
 .service-nginx-mode,
@@ -1314,6 +1324,7 @@
   .routing-rule-fields > div:last-child { grid-column: auto; border-bottom: 0; }
   .secure-inbound-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .xray-resource-dialog .form-grid.three { grid-template-columns: 1fr; }
+  .service-mode-switch-head { align-items: flex-start; flex-direction: column; }
 }
 
 @media (max-width: 560px) {

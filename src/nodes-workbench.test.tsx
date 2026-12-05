@@ -1383,7 +1383,7 @@ describe("node workbench permissions", () => {
       servers: [
         grantedServer,
         { ...grantedServer, id: 4, name: "未授权服务器", grant: undefined },
-        { ...grantedServer, id: 5, name: "外置 Xray 服务器", xray_mode: "external" },
+        { ...grantedServer, id: 5, name: "纯探针服务器", xray_mode: "probe" },
       ],
       certificates: [],
       creations: [],
@@ -1407,7 +1407,7 @@ describe("node workbench permissions", () => {
     const dialog = screen.getByRole("dialog", { name: "在服务器创建节点" });
     expect(within(dialog).getByText("获授权香港入口")).toBeInTheDocument();
     expect(within(dialog).queryByText("未授权服务器")).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: /外置 Xray 服务器/ })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: /纯探针服务器/ })).toBeDisabled();
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "下一步" })).not.toBeDisabled());
     fireEvent.click(within(dialog).getByRole("button", { name: "下一步" }));
 

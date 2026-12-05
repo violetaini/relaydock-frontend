@@ -31,7 +31,7 @@ const onlineServer: RemoteServer = {
   current_download_speed: 2048,
   xray_running: true,
   xray_version: "Xray 25.1",
-  xray_mode: "external",
+  xray_mode: "embedded",
   country_code: "HK",
   cpu_pct: 12.4,
   loadavg: "0.12 0.08 0.03",
@@ -476,20 +476,39 @@ describe("service management workbench", () => {
 
   it.each([
     ["embedded", "纯探针", "probe"],
-    ["probe", "全托管（带 Xray）", "embedded"],
+    ["probe", "Agent（全托管）", "embedded"],
   ])("starts a reversible switch for %s", async (currentMode, destination, targetMode) => {
     const node = { ...onlineServer, xray_mode: currentMode };
     mockServerReads([node], { probeSwitchStatus: { status: "idle", supported: true } });
     const post = vi.spyOn(api, "post").mockResolvedValue({ success: true, status: "switching" });
     render(<ServicesWorkbenchPage notify={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: currentMode === "probe" ? "探针概览" : "管理" }));
-    fireEvent.click(await screen.findByRole("button", { name: "切换为" + destination }));
+    const overviewDialog = screen.getByRole("dialog", { name: node.name });
+    fireEvent.click(await within(overviewDialog).findByRole("button", { name: new RegExp(destination.replace(/[()（）]/g, "\\$&")) }));
     const dialog = screen.getByRole("dialog", { name: "切换为" + destination });
     fireEvent.click(within(dialog).getByRole("button", { name: "确认切换" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/probe-switch", {
       id: node.id, mode: targetMode,
     }));
     expect(await screen.findByText("正在等待目标模式上线…")).toBeInTheDocument();
+  });
+
+  it("shows the probe-switch reason inside the overview panel before footer actions", async () => {
+    const reason = "Agent 未启用加密 WebSocket（请检查节点 config.yaml 中的 master_public_key 或重新安装 Agent）";
+    const embeddedServer = { ...onlineServer, xray_mode: "embedded" };
+    mockServerReads([embeddedServer], { probeSwitchStatus: { status: "idle", supported: false, reason } });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "管理" }));
+    const dialog = screen.getByRole("dialog", { name: embeddedServer.name });
+    const switchButton = await within(dialog).findByRole("button", { name: /纯探针/ });
+    const overviewPanel = dialog.querySelector("#service-panel-overview");
+    expect(overviewPanel).not.toBeNull();
+    expect(switchButton).toBeDisabled();
+    expect(switchButton).toHaveAttribute("title", reason);
+    expect(within(dialog).getByText(reason)).toBeInTheDocument();
+    expect(overviewPanel).toContainElement(switchButton);
+    const refreshButton = within(dialog).getByRole("button", { name: "刷新状态" });
+    expect(Boolean(switchButton.compareDocumentPosition(refreshButton) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
   it("creates a server in existing Nginx reuse mode", async () => {
@@ -657,101 +676,25 @@ describe("service management workbench", () => {
     }));
   });
 
-  it("installs a missing external Xray directly from the server card", async () => {
-    mockServerReads([{ ...onlineServer, xray_version: "", xray_running: false }], {
-      serviceStatus: {
-        success: true,
-        xray: { installed: false, running: false, version: "" },
-        nginx: { installed: true, running: true, version: "nginx/1.26" },
-      },
-    });
-    const fetchMock = vi.fn().mockResolvedValue(new Response('data: {"type":"output","data":"Installing Xray"}\n\ndata: {"type":"complete","success":true,"message":"installed"}\n\n', {
-      status: 200,
-      headers: { "content-type": "text/event-stream" },
-    }));
-    vi.stubGlobal("fetch", fetchMock);
-    const notify = vi.fn();
-    render(<ServicesWorkbenchPage notify={notify} />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "安装 Edge Hong Kong Xray" }));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/admin/remote/xray/install-stream?server_id=11");
-    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ method: "POST" }));
-    const terminal = await screen.findByRole("dialog", { name: "安装 Xray" });
-    expect(within(terminal).getByRole("log", { name: "远端执行日志" })).toHaveTextContent("Installing Xray");
-    expect(within(terminal).getByText("执行完成")).toBeInTheDocument();
-    expect(notify).toHaveBeenCalledWith("Xray 安装完成");
-  });
-
-  it("opens running Xray card controls for restart, pause and update", async () => {
+  it("opens running Xray card controls for restart and pause", async () => {
     mockServerReads([onlineServer]);
-    const fetchMock = vi.fn().mockResolvedValue(new Response('data: {"type":"output","data":"Updating Xray"}\n\ndata: {"type":"complete","success":true,"message":"updated"}\n\n', {
-      status: 200,
-      headers: { "content-type": "text/event-stream" },
-    }));
-    vi.stubGlobal("fetch", fetchMock);
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
     render(<ServicesWorkbenchPage notify={vi.fn()} />);
 
-    const xrayButton = await screen.findByRole("button", { name: "管理 Edge Hong Kong Xray v25.1" });
+    const xrayButton = await screen.findByRole("button", { name: "管理 Edge Hong Kong 内嵌 Xray" });
     expect(within(xrayButton).getByText("Xray")).toBeInTheDocument();
-    expect(within(xrayButton).queryByText("25.1")).not.toBeInTheDocument();
     fireEvent.click(xrayButton);
-    expect(fetchMock).not.toHaveBeenCalled();
     const menu = screen.getByRole("menu", { name: "Edge Hong Kong Xray 快捷操作" });
     expect(within(menu).getByRole("menuitem", { name: "重启 Xray" })).toBeInTheDocument();
     expect(within(menu).getByRole("menuitem", { name: "暂停 Xray" })).toBeInTheDocument();
-    fireEvent.click(await within(menu).findByRole("menuitem", { name: "更新到 v26.3.27" }));
-    const confirm = screen.getByRole("dialog", { name: "更新 Xray" });
-    fireEvent.click(await within(confirm).findByRole("button", { name: "更新到 v26.3.27" }));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/admin/remote/xray/install-stream?server_id=11");
-    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ method: "POST" }));
-    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ body: JSON.stringify({ version: "v26.3.27" }) }));
-  });
-
-  it("lets the operator select an official Xray prerelease explicitly", async () => {
-    mockServerReads([onlineServer]);
-    const fetchMock = vi.fn().mockResolvedValue(new Response('data: {"type":"complete","success":true,"message":"updated"}\n\n', {
-      status: 200,
-      headers: { "content-type": "text/event-stream" },
+    expect(within(menu).queryByRole("menuitem", { name: /选择 \/ 重装核心/ })).not.toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "重启 Xray" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote/services/control?server_id=11", {
+      service: "xray", action: "restart",
     }));
-    vi.stubGlobal("fetch", fetchMock);
-    render(<ServicesWorkbenchPage notify={vi.fn()} />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "管理 Edge Hong Kong Xray v25.1" }));
-    fireEvent.click(within(screen.getByRole("menu", { name: "Edge Hong Kong Xray 快捷操作" })).getByRole("menuitem", { name: "选择 / 重装核心" }));
-    const dialog = screen.getByRole("dialog", { name: "更新 Xray" });
-    fireEvent.click(await within(dialog).findByRole("radio", { name: /v26\.7\.28/ }));
-
-    expect(within(dialog).getByText(/尚未通过 Arcway 完整协议验收/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "更新到 v26.7.28" }));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ body: JSON.stringify({ version: "v26.7.28" }) }));
   });
 
-  it("blocks version selection until the external-Xray Agent is upgraded", async () => {
-    mockServerReads([onlineServer], {
-      xrayVersions: {
-        success: true,
-        version_selection_supported: false,
-        support_error: "当前 Agent 不支持指定 Xray 版本，请先升级 Agent",
-        versions: [],
-      },
-    });
-    render(<ServicesWorkbenchPage notify={vi.fn()} />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "管理 Edge Hong Kong Xray v25.1" }));
-    fireEvent.click(within(screen.getByRole("menu", { name: "Edge Hong Kong Xray 快捷操作" })).getByRole("menuitem", { name: "选择 / 重装核心" }));
-    const dialog = screen.getByRole("dialog", { name: "更新 Xray" });
-
-    expect(await within(dialog).findByText("请先升级 Agent")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "选择版本" })).toBeDisabled();
-  });
-
-  it("offers start and update from a stopped Xray card menu", async () => {
+  it("offers start from a stopped Xray card menu", async () => {
     mockServerReads([{ ...onlineServer, xray_running: false }], {
       serviceStatus: {
         success: true,
@@ -761,44 +704,11 @@ describe("service management workbench", () => {
     });
     render(<ServicesWorkbenchPage notify={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "管理 Edge Hong Kong Xray v25.1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "管理 Edge Hong Kong 内嵌 Xray" }));
 
     const menu = screen.getByRole("menu", { name: "Edge Hong Kong Xray 快捷操作" });
     expect(within(menu).getByRole("menuitem", { name: "开启 Xray" })).toBeInTheDocument();
-    expect(await within(menu).findByRole("menuitem", { name: "更新到 v26.3.27" })).toBeEnabled();
-    expect(within(menu).getByRole("menuitem", { name: "选择 / 重装核心" })).toBeEnabled();
     expect(within(menu).queryByRole("menuitem", { name: "暂停 Xray" })).not.toBeInTheDocument();
-  });
-
-  it("disables one-click Xray update when the installed core is already current", async () => {
-    const currentServer = { ...onlineServer, xray_version: "Xray 26.3.27" };
-    mockServerReads([currentServer], {
-      serviceStatus: {
-        success: true,
-        xray: { installed: true, running: true, version: "Xray 26.3.27" },
-        nginx: { installed: true, running: true, version: "nginx/1.26" },
-      },
-      xrayVersions: {
-        success: true,
-        version_selection_supported: true,
-        latest: "v26.7.28",
-        latest_stable: "v26.3.27",
-        versions: [
-          { version: "v26.7.28", name: "v26.7.28", prerelease: true },
-          { version: "v26.3.27", name: "v26.3.27", prerelease: false },
-        ],
-      },
-    });
-    render(<ServicesWorkbenchPage notify={vi.fn()} />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "管理 Edge Hong Kong Xray v26.3.27" }));
-    const menu = screen.getByRole("menu", { name: "Edge Hong Kong Xray 快捷操作" });
-
-    expect(await within(menu).findByRole("menuitem", { name: "已是最新版 v26.3.27" })).toBeDisabled();
-    const selector = within(menu).getByRole("menuitem", { name: "选择 / 重装核心" });
-    expect(selector).toBeEnabled();
-    fireEvent.click(selector);
-    expect(screen.getByRole("dialog", { name: "更新 Xray" })).toBeInTheDocument();
   });
 
   it("shows the Agent upgrade indicator and requires confirmation before upgrading", async () => {
@@ -1141,64 +1051,12 @@ describe("service management workbench", () => {
     expect(within(dialog).getByRole("textbox", { name: "Xray 配置 JSON" })).toHaveValue(initialJSON);
   });
 
-  it("updates an external Xray core only after confirmation", async () => {
-    mockServerReads([onlineServer]);
-    const fetchMock = vi.fn().mockResolvedValue(new Response('data: {"type":"output","data":"Downloading Xray"}\n\ndata: {"type":"complete","success":true,"message":"updated"}\n\n', {
-      status: 200,
-      headers: { "content-type": "text/event-stream" },
-    }));
-    vi.stubGlobal("fetch", fetchMock);
-    const notify = vi.fn();
-    render(<ServicesWorkbenchPage notify={notify} />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "管理" }));
-    const dialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
-    await waitFor(() => expect(within(dialog).getByText("0.3.0")).toBeInTheDocument());
-    fireEvent.click(within(dialog).getByRole("tab", { name: "服务控制" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "更新 Xray" }));
-
-    expect(fetchMock).not.toHaveBeenCalled();
-    const confirm = screen.getByRole("dialog", { name: "更新 Xray" });
-    fireEvent.click(await within(confirm).findByRole("button", { name: "更新到 v26.3.27" }));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/admin/remote/xray/install-stream?server_id=11");
-    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ method: "POST" }));
-    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ body: JSON.stringify({ version: "v26.3.27" }) }));
-    const terminal = screen.getByRole("dialog", { name: "更新 Xray" });
-    expect(within(terminal).getByRole("log", { name: "远端执行日志" })).toHaveTextContent("Downloading Xray");
-    expect(within(terminal).getByText("执行完成")).toBeInTheDocument();
-    expect(notify).toHaveBeenCalledWith("Xray 更新完成");
-  });
-
-  it("shows the external Xray missing state and a full install action", async () => {
-    mockServerReads([{ ...onlineServer, xray_version: "", xray_running: false }], {
-      serviceStatus: {
-        success: true,
-        xray: { installed: false, running: false, version: "" },
-        nginx: { installed: true, running: true, version: "nginx/1.26" },
-      },
-    });
-    render(<ServicesWorkbenchPage notify={vi.fn()} />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "管理" }));
-    const dialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
-    await waitFor(() => expect(within(dialog).getByText("0.3.0")).toBeInTheDocument());
-    fireEvent.click(within(dialog).getByRole("tab", { name: "服务控制" }));
-
-    const xrayHeading = within(dialog).getByRole("heading", { name: "Xray" });
-    const xrayCard = xrayHeading.closest(".service-control-card");
-    expect(xrayCard).toHaveClass("is-missing");
-    expect(within(xrayCard as HTMLElement).getByText("未安装")).toBeInTheDocument();
-    expect(within(xrayCard as HTMLElement).getByRole("button", { name: "安装 Xray" })).toBeEnabled();
-  });
-
   it("streams fragmented install output into a locked terminal until completion", async () => {
-    mockServerReads([{ ...onlineServer, xray_version: "", xray_running: false }], {
+    mockServerReads([onlineServer], {
       serviceStatus: {
         success: true,
-        xray: { installed: false, running: false, version: "" },
-        nginx: { installed: true, running: true, version: "nginx/1.26" },
+        xray: { installed: true, running: true, version: "Xray 25.1" },
+        nginx: { installed: false, running: false, version: "" },
       },
     });
     let controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -1214,16 +1072,16 @@ describe("service management workbench", () => {
     const management = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
     await waitFor(() => expect(within(management).getByText("0.3.0")).toBeInTheDocument());
     fireEvent.click(within(management).getByRole("tab", { name: "服务控制" }));
-    fireEvent.click(within(management).getByRole("button", { name: "安装 Xray" }));
+    fireEvent.click(within(management).getByRole("button", { name: "安装 Nginx" }));
 
-    const terminal = await screen.findByRole("dialog", { name: "安装 Xray" });
+    const terminal = await screen.findByRole("dialog", { name: "安装 Nginx" });
     expect(within(terminal).queryByRole("button", { name: "关闭" })).not.toBeInTheDocument();
     expect(within(terminal).getByRole("button", { name: "正在执行" })).toBeDisabled();
 
     const encoder = new TextEncoder();
     controller.enqueue(encoder.encode('data: {"type":"output","data":"Down'));
-    controller.enqueue(encoder.encode('loading Xray"}\n\n'));
-    await waitFor(() => expect(within(terminal).getByRole("log", { name: "远端执行日志" })).toHaveTextContent("Downloading Xray"));
+    controller.enqueue(encoder.encode('loading Nginx"}\n\n'));
+    await waitFor(() => expect(within(terminal).getByRole("log", { name: "远端执行日志" })).toHaveTextContent("Downloading Nginx"));
     expect(terminal.querySelector(".service-terminal-status")).toHaveTextContent("正在执行");
 
     controller.enqueue(encoder.encode('data: {"type":"complete","success":true,"message":"installed"}\n'));
@@ -1231,7 +1089,7 @@ describe("service management workbench", () => {
     controller.close();
     await waitFor(() => expect(within(terminal).getByText("执行完成")).toBeInTheDocument());
     expect(within(terminal).getAllByRole("button", { name: "关闭" }).every((button) => !button.hasAttribute("disabled"))).toBe(true);
-    expect(notify).toHaveBeenCalledWith("Xray 安装完成");
+    expect(notify).toHaveBeenCalledWith("Nginx 安装完成");
   });
 
   it("rejects an error event even when the stream later claims completion", async () => {

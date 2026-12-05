@@ -13,7 +13,6 @@ import {
   Code2,
   Copy,
   Cpu,
-  Download,
   Eye,
   FileKey2,
   Gauge,
@@ -332,37 +331,11 @@ interface CachedAgentVersion extends Partial<AgentVersionResponse> {
   loaded: boolean;
 }
 
-type XrayQuickAction = "start" | "stop" | "restart" | "install" | "update";
+type XrayQuickAction = "start" | "stop" | "restart";
 
 interface QuickXrayConfirmation {
   server: ManagedServer;
-  action: "stop" | "update";
-}
-
-interface XrayReleaseOption {
-  version: string;
-  name?: string;
-  prerelease: boolean;
-  published_at?: string;
-}
-
-interface XrayVersionsResponse extends ActionResponse {
-  versions?: XrayReleaseOption[];
-  releases?: XrayReleaseOption[];
-  latest?: string;
-  latest_stable?: string;
-  version_selection_supported?: boolean;
-  support_error?: string;
-  stale?: boolean;
-  warning?: string;
-}
-
-interface XrayUpdateCheck {
-  checking: boolean;
-  checked: boolean;
-  supported: boolean;
-  latestStable: string;
-  error: string;
+  action: "stop";
 }
 
 interface SystemInfoResponse extends ActionResponse {
@@ -1964,57 +1937,16 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     await Promise.all([load(true), refreshAgentVersions(targets.map((server) => server.id))]);
   };
 
-  const executeXrayAction = async (server: ManagedServer, action: XrayQuickAction, version?: string) => {
-    const actionLabel = action === "install" ? "安装" : action === "update" ? "更新" : action === "start" ? "开启" : action === "stop" ? "暂停" : "重启";
-    const streamed = action === "install" || action === "update";
-    let streamCompleted = false;
+  const executeXrayAction = async (server: ManagedServer, action: XrayQuickAction) => {
+    const actionLabel = action === "start" ? "开启" : action === "stop" ? "暂停" : "重启";
     setQuickWorking({ serverId: server.id, action });
     setQuickConfirm(null);
-    if (streamed) {
-      setQuickTerminal({
-        title: `${actionLabel} Xray`,
-        description: `${server.name} · 远端实时执行日志`,
-        output: `正在连接 ${server.name}...\n`,
-        running: true,
-        outcome: "running",
-      });
-    }
     try {
-      if (streamed) {
-        const response = await requestStream(`/api/admin/remote/xray/install-stream?server_id=${server.id}`, {
-          method: "POST",
-          headers: { Accept: "text/event-stream" },
-          body: action === "update" && version ? JSON.stringify({ version }) : undefined,
-        });
-        const completionMessage = await consumeRemoteServiceStream(response, (output) => {
-          setQuickTerminal((current) => current ? {
-            ...current,
-            output: `${current.output}${current.output.endsWith("\n") ? "" : "\n"}${output}${output.endsWith("\n") ? "" : "\n"}`,
-          } : current);
-        });
-        streamCompleted = true;
-        setQuickTerminal((current) => current ? {
-          ...current,
-          output: `${current.output}${current.output.endsWith("\n") ? "" : "\n"}[完成] ${completionMessage}\n`,
-          running: false,
-          outcome: "success",
-        } : current);
-      } else {
-        assertSuccess(await api.post<ActionResponse>(`/api/admin/remote/services/control?server_id=${server.id}`, { service: "xray", action }), `Xray ${actionLabel}失败`);
-      }
+      assertSuccess(await api.post<ActionResponse>(`/api/admin/remote/services/control?server_id=${server.id}`, { service: "xray", action }), `Xray ${actionLabel}失败`);
       notify(`Xray ${actionLabel}完成`);
       await Promise.all([refreshServiceStatuses([server.id]), load(true)]);
     } catch (reason) {
-      const message = messageFrom(reason, `Xray ${actionLabel}失败`);
-      if (streamed && !streamCompleted) {
-        setQuickTerminal((current) => current ? {
-          ...current,
-          output: `${current.output}${current.output.endsWith("\n") ? "" : "\n"}[失败] ${message}\n`,
-          running: false,
-          outcome: "error",
-        } : current);
-      }
-      notify(message, "error");
+      notify(messageFrom(reason, `Xray ${actionLabel}失败`), "error");
     } finally {
       setQuickWorking(null);
     }
@@ -2029,7 +1961,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
       notify("共享服务器只能查看 Xray 状态", "error");
       return;
     }
-    if (action === "stop" || action === "update") {
+    if (action === "stop") {
       setQuickConfirm({ server, action });
       return;
     }
@@ -2110,7 +2042,6 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
       {deleting ? <DeleteServerDialog server={deleting} working={deleteWorking} error={deleteError} refreshVersion={deleteRefreshVersion} onCancel={closeDeleteServer} onConfirm={(shared) => void deleteServer(shared)} /> : null}
       {upgradeConfirm ? <ConfirmDialog title="升级 Agent" description={upgradeConfirm.length === 1 ? `${upgradeConfirm[0].server.name} 将从 ${upgradeConfirm[0].current === "未知" ? "未知版本" : `v${upgradeConfirm[0].current}`} 升级到 v${upgradeConfirm[0].latest}。升级期间 Agent 会短暂重启。` : `将把 ${upgradeConfirm.length} 台 Agent 升级到 ${[...new Set(upgradeConfirm.map((candidate) => `v${candidate.latest}`))].join("、")}。升级期间 Agent 会依次短暂重启。`} confirmLabel="确认升级" tone="primary" onCancel={() => setUpgradeConfirm(null)} onConfirm={() => { const targets = upgradeConfirm.map((candidate) => candidate.server); setUpgradeConfirm(null); void runUpgrade(targets); }} /> : null}
       {upgrade ? <UpgradeDialog state={upgrade} servers={servers} onClose={() => !upgrade.running && setUpgrade(null)} /> : null}
-      {quickConfirm?.action === "update" ? <XrayVersionDialog server={quickConfirm.server} currentVersion={serviceStatuses[quickConfirm.server.id]?.xray?.version || quickConfirm.server.xray_version} working={Boolean(quickWorking)} onCancel={() => !quickWorking && setQuickConfirm(null)} onConfirm={(version) => void executeXrayAction(quickConfirm.server, "update", version)} /> : null}
       {quickConfirm?.action === "stop" ? <ConfirmDialog title="暂停 Xray" description={`暂停 ${quickConfirm.server.name} 上的 Xray 会立即中断由它承载的连接。`} confirmLabel="确认暂停" working={Boolean(quickWorking)} onCancel={() => !quickWorking && setQuickConfirm(null)} onConfirm={() => void executeXrayAction(quickConfirm.server, "stop")} /> : null}
       {quickTerminal ? <RemoteServiceTerminalDialog terminal={quickTerminal} onClose={() => !quickTerminal.running && setQuickTerminal(null)} /> : null}
     </div>
@@ -2247,7 +2178,7 @@ function DeleteServerDialog({ server, working, error, refreshVersion, onCancel, 
 
         <div className="service-delete-runtime-note" role="note">
           <TriangleAlert size={16} />
-          <span>{xrayMode === "embedded" ? "当前为全托管 Xray：卸载 Agent 后代理服务会停止，现有连接将中断，但 Xray 配置文件仍会保留。" : "当前为接管外部 Xray：卸载 Agent 不会停止 Xray，它仍可能继续监听并提供代理服务。"}</span>
+          <span>当前为全托管 Agent：卸载 Agent 后代理服务会停止，现有连接将中断，但 Xray 配置文件仍会保留。</span>
         </div>
       </> : <div className="service-delete-shared-note"><Network size={17} /><span><strong>远端保持原状</strong><small>不会卸载服务器拥有方的 Agent，也不会修改其 Xray、Nginx、防火墙或证书。</small></span></div>}
 
@@ -2293,107 +2224,6 @@ function cleanXrayVersion(value: string | undefined): string {
   const match = (value ?? "").trim().match(/^xray\s+v?(\d+(?:\.\d+){1,3}(?:[-+][0-9A-Za-z.-]+)?)/i)
     ?? (value ?? "").trim().match(/^v?(\d+(?:\.\d+){1,3}(?:[-+][0-9A-Za-z.-]+)?)/i);
   return match?.[1] ?? "";
-}
-
-function compareVersionTags(left: string, right: string): number {
-  const a = left.replace(/^v/i, "").split(".").map((part) => Number.parseInt(part, 10));
-  const b = right.replace(/^v/i, "").split(".").map((part) => Number.parseInt(part, 10));
-  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    const difference = (a[index] || 0) - (b[index] || 0);
-    if (difference) return difference;
-  }
-  return 0;
-}
-
-function preferredStableXrayVersion(result: XrayVersionsResponse): string {
-  const releases = result.versions ?? result.releases ?? [];
-  return result.latest_stable || releases.find((release) => !release.prerelease)?.version || result.latest || releases[0]?.version || "";
-}
-
-function XrayVersionDialog({ server, currentVersion, working, onCancel, onConfirm }: {
-  server: ManagedServer;
-  currentVersion?: string;
-  working: boolean;
-  onCancel: () => void;
-  onConfirm: (version: string) => void;
-}) {
-  const [result, setResult] = useState<XrayVersionsResponse | null>(null);
-  const [selected, setSelected] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [reload, setReload] = useState(0);
-  const current = cleanXrayVersion(currentVersion);
-  const currentTag = current ? `v${current}` : "";
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError("");
-    void api.get<XrayVersionsResponse>(`/api/admin/remote/xray/versions?server_id=${server.id}`)
-      .then((response) => {
-        if (!active) return;
-        const checked = assertSuccess(response, "读取 Xray 版本失败");
-        const releases = checked.versions ?? checked.releases ?? [];
-        const preferred = [checked.latest_stable, checked.latest, releases[0]?.version]
-          .find((version) => Boolean(version && releases.some((release) => release.version === version))) ?? "";
-        setResult(checked);
-        setSelected(preferred);
-      })
-      .catch((reason) => {
-        if (!active) return;
-        setResult(null);
-        setSelected("");
-        setError(messageFrom(reason, "读取 Xray 版本失败"));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [reload, server.id]);
-
-  const releases = result?.versions ?? result?.releases ?? [];
-  const selectedRelease = releases.find((release) => release.version === selected);
-  const supported = result?.version_selection_supported !== false;
-  const reinstall = Boolean(selected && currentTag && selected === currentTag);
-  const downgrade = Boolean(selected && currentTag && compareVersionTags(selected, currentTag) < 0);
-  const confirmLabel = reinstall ? `重装 ${selected}` : selected ? `更新到 ${selected}` : "选择版本";
-
-  return <Dialog title="更新 Xray" description={`${server.name}${current ? ` · 当前 v${current}` : " · 当前版本未知"}`} onClose={onCancel} dismissible={!working} wide>
-    {loading ? <div className="center-state"><Spinner label="正在读取官方版本" /></div> : null}
-    {!loading && error ? <ErrorState message={error} onRetry={() => setReload((value) => value + 1)} /> : null}
-    {!loading && !error && !supported ? <div className="xray-version-blocker" role="alert"><TriangleAlert size={19} /><span><strong>请先升级 Agent</strong><small>{result?.support_error || "当前 Agent 不支持指定 Xray 内核版本，已阻止不确定的更新操作。"}</small></span></div> : null}
-    {!loading && !error && supported && releases.length ? <>
-      <div className="xray-version-summary">
-        <span><HardDriveDownload size={18} /><strong>{result?.latest_stable || result?.latest || releases[0].version}</strong><small>默认稳定版</small></span>
-        {result?.latest && result.latest !== result.latest_stable ? <span><TriangleAlert size={18} /><strong>{result.latest}</strong><small>最新预览版</small></span> : null}
-      </div>
-      <div className="xray-version-options" role="radiogroup" aria-label="Xray 内核版本">
-        {releases.map((release) => {
-          const isCurrent = currentTag === release.version;
-          const isLatestStable = result?.latest_stable === release.version;
-          const published = release.published_at ? new Date(release.published_at).toLocaleDateString("zh-CN") : "";
-          return <label key={release.version} className={selected === release.version ? "is-selected" : ""}>
-            <input type="radio" name={`xray-version-${server.id}`} value={release.version} checked={selected === release.version} onChange={() => setSelected(release.version)} />
-            <span><strong>{release.version}</strong><small>{published || release.name || "官方 Release"}</small></span>
-            <span className="xray-version-flags">
-              {isCurrent ? <Badge tone="neutral">当前</Badge> : null}
-              {isLatestStable ? <Badge tone="good">稳定</Badge> : null}
-              {release.prerelease ? <Badge tone="warn">预览</Badge> : null}
-            </span>
-          </label>;
-        })}
-      </div>
-      {result?.stale || result?.warning ? <div className="xray-version-note" role="status"><RefreshCw size={15} /><span>{result.warning || "GitHub 暂时不可达，正在使用最近一次成功同步的官方版本列表。"}</span></div> : null}
-      {selectedRelease?.prerelease || downgrade ? <div className="xray-version-warning" role="alert"><TriangleAlert size={16} /><span>{selectedRelease?.prerelease ? `${selected} 是预览版，尚未通过 Arcway 完整协议验收。` : `${selected} 低于当前 ${currentTag}，确认后将执行降级安装。`}</span></div> : null}
-    </> : null}
-    {!loading && !error && supported && !releases.length ? <ErrorState message="官方版本列表为空，请稍后重试" onRetry={() => setReload((value) => value + 1)} /> : null}
-    <div className="dialog-actions">
-      <Button type="button" variant="secondary" onClick={onCancel} disabled={working}>取消</Button>
-      <Button type="button" onClick={() => onConfirm(selected)} disabled={working || loading || Boolean(error) || !supported || !selected}>
-        {working ? <Spinner label="正在处理" /> : confirmLabel}
-      </Button>
-    </div>
-  </Dialog>;
 }
 
 function connectionPolicyLabel(mode: string): string {
@@ -2456,15 +2286,11 @@ function XrayQuickControl({ server, status, working, compact = false, onAction }
   onAction: (action: XrayQuickAction) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [updateCheck, setUpdateCheck] = useState<XrayUpdateCheck>({ checking: false, checked: false, supported: true, latestStable: "", error: "" });
   const menuRef = useRef<HTMLDivElement>(null);
-  const embedded = server.xray_mode === "embedded";
   const live = status?.loaded ? status.xray : undefined;
-  const installed = embedded || (live?.installed ?? Boolean(server.xray_running || server.xray_version));
   const running = live?.running ?? Boolean(server.xray_running);
-  const state = running ? "running" : installed ? "stopped" : "missing";
+  const state = running ? "running" : "stopped";
   const version = cleanXrayVersion(live?.version || server.xray_version);
-  const label = state === "missing" ? "安装 Xray" : "Xray";
   const disabled = !isConnected(server) || server.is_federated || working;
   const loading = status?.loading && !status.loaded;
 
@@ -2477,81 +2303,29 @@ function XrayQuickControl({ server, status, working, compact = false, onAction }
     return () => document.removeEventListener("pointerdown", close);
   }, [menuOpen]);
 
-  useEffect(() => {
-    if (!menuOpen || compact || embedded || !installed) return;
-    let active = true;
-    setUpdateCheck({ checking: true, checked: false, supported: true, latestStable: "", error: "" });
-    void api.get<XrayVersionsResponse>(`/api/admin/remote/xray/versions?server_id=${server.id}`)
-      .then((response) => {
-        if (!active) return;
-        const checked = assertSuccess(response, "检查 Xray 更新失败");
-        setUpdateCheck({
-          checking: false,
-          checked: true,
-          supported: checked.version_selection_supported !== false,
-          latestStable: preferredStableXrayVersion(checked),
-          error: "",
-        });
-      })
-      .catch((reason) => {
-        if (!active) return;
-        setUpdateCheck({ checking: false, checked: true, supported: false, latestStable: "", error: messageFrom(reason, "检查 Xray 更新失败") });
-      });
-    return () => { active = false; };
-  }, [compact, embedded, installed, menuOpen, server.id]);
-
   const choose = (action: XrayQuickAction) => {
     setMenuOpen(false);
     onAction(action);
   };
-  const directAction: XrayQuickAction = !installed ? "install" : !running ? "start" : embedded ? "restart" : "update";
-  const latestStable = cleanXrayVersion(updateCheck.latestStable);
-  const updateAvailable = updateCheck.checked
-    && updateCheck.supported
-    && Boolean(version && latestStable)
-    && compareVersionTags(latestStable, version) > 0;
-  const updateLabel = updateCheck.checking
-    ? "检查更新..."
-    : updateCheck.error
-      ? "检查更新失败"
-      : updateCheck.checked && !updateCheck.supported
-        ? "需升级 Agent"
-        : !updateCheck.checked
-          ? "检查更新"
-          : !version
-            ? "当前版本未知"
-            : updateAvailable
-              ? `更新到 v${latestStable}`
-              : `已是最新版 v${version}`;
+  const directAction: XrayQuickAction = !running ? "start" : "restart";
   const ariaLabel = loading
     ? `正在读取 ${server.name} Xray 状态`
-    : !installed
-      ? `安装 ${server.name} Xray`
-      : compact && !running
-        ? `启动 ${server.name} Xray`
-        : compact && !embedded
-          ? `更新 ${server.name} Xray${version ? ` v${version}` : ""}`
-          : embedded
-        ? `管理 ${server.name} 内嵌 Xray`
-        : `管理 ${server.name} Xray${version ? ` v${version}` : ""}`;
+    : compact && !running
+      ? `启动 ${server.name} Xray`
+      : `管理 ${server.name} 内嵌 Xray`;
   const versionTitle = version ? ` v${version}` : "";
 
   return <div ref={menuRef} className={`service-xray-quick ${compact ? "is-compact" : ""}`}>
-    <button type="button" className={`service-xray-state is-${loading ? "loading" : state}`} aria-label={ariaLabel} aria-haspopup={!compact && installed ? "menu" : undefined} aria-expanded={!compact && installed ? menuOpen : undefined} title={loading ? "正在读取 Xray 状态" : `Xray${versionTitle} · ${installed ? "点击打开快捷操作" : "未安装，点击安装"}`} disabled={disabled || loading} onClick={() => compact || !installed ? choose(directAction) : setMenuOpen((open) => !open)}>
-      {working || loading ? <RefreshCw className="service-spin" size={13} /> : state === "missing" ? <Download size={13} /> : <i />}
+    <button type="button" className={`service-xray-state is-${loading ? "loading" : state}`} aria-label={ariaLabel} aria-haspopup={!compact ? "menu" : undefined} aria-expanded={!compact ? menuOpen : undefined} title={loading ? "正在读取 Xray 状态" : `内嵌 Xray${versionTitle} · 点击打开快捷操作`} disabled={disabled || loading} onClick={() => compact ? choose(directAction) : setMenuOpen((open) => !open)}>
+      {working || loading ? <RefreshCw className="service-spin" size={13} /> : <i />}
       <span className="service-xray-copy">
-        <b>{working ? "处理中" : label}</b>
+        <b>{working ? "处理中" : "Xray"}</b>
       </span>
-      {compact && running && !embedded && !working && !loading ? <HardDriveDownload className="service-xray-update-icon" size={13} /> : null}
-      {!compact && installed && !working ? <ChevronDown size={12} /> : null}
+      {!compact && !working ? <ChevronDown size={12} /> : null}
     </button>
     {menuOpen && !compact ? <div className="service-xray-menu" role="menu" aria-label={`${server.name} Xray 快捷操作`}>
       {running ? <button role="menuitem" onClick={() => choose("restart")}><RotateCw size={14} />重启 Xray</button> : <button role="menuitem" onClick={() => choose("start")}><Play size={14} />开启 Xray</button>}
       {running ? <button role="menuitem" className="is-danger" onClick={() => choose("stop")}><Square size={14} />暂停 Xray</button> : null}
-      {!embedded ? <>
-        <button role="menuitem" disabled={!updateAvailable} title={updateCheck.error || (!version ? "无法识别当前 Xray 版本" : undefined)} onClick={() => choose("update")}><HardDriveDownload size={14} />{updateLabel}</button>
-        <button role="menuitem" onClick={() => choose("update")}><Settings2 size={14} />选择 / 重装核心</button>
-      </> : null}
     </div> : null}
   </div>;
 }
@@ -2696,7 +2470,7 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
       </div>
       <div className="service-badges">
         {server.is_federated ? <Badge tone="info">共享</Badge> : null}
-        <Badge tone={server.xray_mode === "embedded" ? "good" : "neutral"}>{probe ? "纯探针" : server.xray_mode === "embedded" ? "全托管 Xray" : "接管外部 Xray"}</Badge>
+        <Badge tone={probe ? "neutral" : "good"}>{probe ? "纯探针" : "Agent 全托管"}</Badge>
         {server.encrypted ? <Badge tone="good"><ShieldCheck size={12} />加密连接</Badge> : null}
         {server.warp_installed ? <Badge tone="info">WARP</Badge> : null}
       </div>
@@ -2914,11 +2688,10 @@ function ServerFormFields({ form, setForm, editing = false }: { form: CreateServ
       <Field label="服务器名称">
         <input required autoFocus value={form.name} onChange={(event) => patch("name", event.target.value)} placeholder="Hong Kong 01" />
       </Field>
-      <Field label="部署模式" hint={probe ? "监控在线状态、CPU、内存、磁盘和网卡流量。启用 WebSSH 插件后，创始管理员可打开终端。" : form.xrayMode === "embedded" ? "由 RelayDock 管理 Xray，支持多用户凭据隔离与自动限速" : "管理已有的 3x-ui 或 Xray 环境"}>
-        <select aria-label="部署模式" value={form.xrayMode} disabled={editing && probe} onChange={(event) => patch("xrayMode", event.target.value)}>
-          <option value="embedded">RelayDock 全托管（推荐 · 自带 Xray，支持多用户与限速）</option>
-          <option value="external">接管现有环境（3x-ui / 裸 Xray 共存 · 仅管理员自用）</option>
-          {(!editing || probe) && <option value="probe">纯探针（无 Xray）</option>}
+      <Field label="部署模式" hint={editing ? "已部署节点请在服务器「概览」的运行模式卡片中切换 Agent / 纯探针" : probe ? "仅采集在线状态、CPU、内存、磁盘和网卡流量，并保留创始管理员 WebSSH 终端" : "由 Agent 内嵌并托管 Xray 核心，支持多用户凭据隔离、限速与转发"}>
+        <select aria-label="部署模式" value={form.xrayMode} disabled={editing} onChange={(event) => patch("xrayMode", event.target.value)}>
+          <option value="embedded">Agent（全托管 · 自带 Xray，支持多用户与限速）</option>
+          <option value="probe">纯探针（无 Xray · 仅监控与终端）</option>
         </select>
       </Field>
     </div>
@@ -3198,7 +2971,7 @@ function formFromServer(server: ManagedServer): CreateServerForm {
     connectionMode: server.connection_mode || "websocket",
     listenPort: String(server.listen_port || 23889),
     domain: server.domain ?? (server.pull_address ?? ""),
-    xrayMode: server.xray_mode || "embedded",
+    xrayMode: server.xray_mode === "probe" ? "probe" : "embedded",
     nginxMode: server.nginx_mode || "managed",
     trafficLimitGB: bytesToGB(server.traffic_limit),
     trafficUsedGB: "",
@@ -3266,7 +3039,7 @@ function EditServerDialog({ server, onClose, onSaved }: { server: ManagedServer;
       setWorking(false);
     }
   };
-  return <Dialog title={`编辑 ${server.name}`} description={server.xray_mode === "probe" ? "管理探针名称、地址与统计设置" : "保存后流量口径和 Xray 模式会同步到 Agent"} onClose={() => !working && onClose()} wide><form className="form-stack" onSubmit={submit}>{error ? <ErrorState message={error} /> : null}<ServerFormFields form={form} setForm={setForm} editing /><div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在保存" /> : <><Check size={16} />保存更改</>}</Button></div></form></Dialog>;
+  return <Dialog title={`编辑 ${server.name}`} description={server.xray_mode === "probe" ? "管理探针名称、地址与统计设置" : "保存后名称、地址与流量口径会同步到 Agent"} onClose={() => !working && onClose()} wide><form className="form-stack" onSubmit={submit}>{error ? <ErrorState message={error} /> : null}<ServerFormFields form={form} setForm={setForm} editing /><div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在保存" /> : <><Check size={16} />保存更改</>}</Button></div></form></Dialog>;
 }
 
 function AddSharedServerDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
@@ -3532,11 +3305,11 @@ function ProbeSwitchControl({ server, notify, onChanged }: {
 }) {
   const [status, setStatus] = useState<ProbeSwitchStatus>("idle");
   const [supported, setSupported] = useState<boolean | null>(null);
-  const [confirm, setConfirm] = useState(false);
+  const [reason, setReason] = useState("");
+  const [confirmTarget, setConfirmTarget] = useState<"probe" | "embedded" | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const probe = server.xray_mode === "probe";
-  const destination = probe ? "全托管（带 Xray）" : "纯探针";
   const endpoint = "/api/admin/remote-servers/probe-switch";
 
   useEffect(() => {
@@ -3544,9 +3317,10 @@ function ProbeSwitchControl({ server, notify, onChanged }: {
     let timer: number | undefined;
     async function readStatus() {
       try {
-        const result = await api.get<{ status: ProbeSwitchStatus; supported: boolean }>(endpoint + "?server_id=" + server.id, { signal: controller.signal });
+        const result = await api.get<{ status: ProbeSwitchStatus; supported: boolean; reason?: string }>(endpoint + "?server_id=" + server.id, { signal: controller.signal });
         if (controller.signal.aborted) return;
         setSupported(Boolean(result.supported));
+        setReason(result.reason ?? "");
         setStatus(result.status || "idle");
         if (result.status === "switching") {
           timer = window.setTimeout(() => void readStatus(), 2500);
@@ -3554,8 +3328,8 @@ function ProbeSwitchControl({ server, notify, onChanged }: {
         }
         if (status === "switching") {
           void onChanged();
-          if (result.status === "success") notify("探针模式已切换");
-          else setError(result.status === "timeout" ? "等待 Agent 确认超时，请刷新节点状态。" : "探针切换失败，请检查服务器上的切换服务日志。");
+          if (result.status === "success") notify("运行模式已切换");
+          else setError(result.status === "timeout" ? "等待 Agent 确认超时，请刷新节点状态。" : "模式切换失败，请检查服务器上的切换服务日志。");
         }
       } catch {
         if (!controller.signal.aborted && status === "switching") {
@@ -3569,22 +3343,23 @@ function ProbeSwitchControl({ server, notify, onChanged }: {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [server.id, status, onChanged, notify]);
+  }, [server.id, server.status, server.encrypted, server.xray_mode, status, onChanged, notify]);
 
   const submit = async () => {
+    if (!confirmTarget) return;
     setSubmitting(true);
     setError("");
     try {
       const result = assertSuccess(await api.post<ActionResponse & { status: ProbeSwitchStatus }>(endpoint, {
         id: server.id,
-        mode: probe ? "embedded" : "probe",
+        mode: confirmTarget,
       }), "无法开始切换");
-      setConfirm(false);
+      setConfirmTarget(null);
       setStatus(result.status);
       if (result.status === "success") void onChanged();
     } catch (reason) {
       setError(messageFrom(reason, "无法开始切换"));
-      setConfirm(false);
+      setConfirmTarget(null);
     } finally {
       setSubmitting(false);
     }
@@ -3592,30 +3367,72 @@ function ProbeSwitchControl({ server, notify, onChanged }: {
 
   if (supported === null) return null;
   const switching = status === "switching";
+  const confirmDestination = confirmTarget === "embedded" ? "Agent（全托管）" : "纯探针";
+  const agentDisabled = !probe || !supported || switching;
+  const probeDisabled = probe || !supported || switching;
   return <>
-    <div className="service-nginx-reuse-notice" role="status">
-      <Settings2 size={18} />
-      <span>
-        <strong>探针类型</strong>
-        <small>{switching ? "正在等待目标模式上线…" : probe ? "纯探针" : "全托管（带 Xray）"}</small>
-      </span>
-      <Button type="button" variant="secondary" onClick={() => setConfirm(true)} disabled={!supported || switching}>
-        {switching ? <Spinner label="切换中" /> : "切换为" + destination}
-      </Button>
-    </div>
+    <Surface className="service-mode-switch-card" role="region" aria-label="运行模式切换">
+      <div className="service-mode-switch-head">
+        <span className="service-mode-switch-title">
+          <strong>运行模式</strong>
+          <small>支持在线双向切换，切换期间会保留节点凭据、配置与 ID</small>
+        </span>
+        <Badge tone={switching ? "warn" : supported ? "good" : "neutral"}>
+          {switching ? "切换中…" : probe ? "当前：纯探针" : "当前：Agent 全托管"}
+        </Badge>
+      </div>
+      <div className="service-nginx-mode-options service-mode-switch-options" role="group" aria-label="运行模式选项">
+        <button
+          type="button"
+          className={!probe ? "is-active" : ""}
+          aria-pressed={!probe}
+          title={!probe ? "当前已处于 Agent 全托管模式" : !supported ? reason || "当前节点暂不支持切换" : "切换为 Agent（全托管）"}
+          disabled={agentDisabled}
+          onClick={() => setConfirmTarget("embedded")}
+        >
+          <Server size={18} />
+          <span>
+            <strong>Agent（全托管）</strong>
+            <small>内嵌 Xray 核心，支持多用户、限速与转发</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          className={probe ? "is-active" : ""}
+          aria-pressed={probe}
+          title={probe ? "当前已处于纯探针模式" : !supported ? reason || "当前节点暂不支持切换" : "切换为纯探针"}
+          disabled={probeDisabled}
+          onClick={() => setConfirmTarget("probe")}
+        >
+          <Activity size={18} />
+          <span>
+            <strong>纯探针</strong>
+            <small>不运行 Xray，仅采集主机监控并保留终端</small>
+          </span>
+        </button>
+      </div>
+      {switching ? (
+        <div className="service-mode-switch-status"><Spinner label="正在等待目标模式上线…" /></div>
+      ) : !supported && reason ? (
+        <div className="service-mode-switch-reason" role="note">
+          <TriangleAlert size={15} />
+          <span>{reason}</span>
+        </div>
+      ) : null}
+    </Surface>
     {error ? <ErrorState message={error} /> : null}
-    {confirm ? <ConfirmDialog
-      title={"切换为" + destination}
-      description={probe ? "面板会恢复原有 Xray 配置。首次启用时会补齐全托管组件，期间 Agent 会短暂重启。" : "暂停 Xray 会中断当前代理连接。Xray 配置和节点凭据会保留，切回全托管时恢复。"}
+    {confirmTarget ? <ConfirmDialog
+      title={"切换为" + confirmDestination}
+      description={confirmTarget === "embedded" ? "面板会恢复原有 Xray 配置。首次启用时会补齐全托管组件，期间 Agent 会短暂重启。" : "暂停 Xray 会中断当前代理连接。Xray 配置和节点凭据会保留，切回 Agent 全托管时恢复。"}
       confirmLabel="确认切换"
       working={submitting}
-      onCancel={() => !submitting && setConfirm(false)}
+      onCancel={() => !submitting && setConfirmTarget(null)}
       onConfirm={() => void submit()}
     /> : null}
   </>;
 }
 
-function ProbeOverview({ server, onRefresh }: { server: ManagedServer; onRefresh: () => Promise<void> }) {
+function ProbeOverview({ server, notify, onRefresh }: { server: ManagedServer; notify: Notify; onRefresh: () => Promise<void> }) {
   const connected = isConnected(server);
   return <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview">
     <div className="service-overview-grid">
@@ -3629,6 +3446,7 @@ function ProbeOverview({ server, onRefresh }: { server: ManagedServer; onRefresh
       <div><dt>下行速度</dt><dd>{formatBytes(server.current_download_speed, true)}</dd></div>
       <div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}</dd></div>
     </dl></Surface>
+    {!server.is_federated ? <ProbeSwitchControl server={server} notify={notify} onChanged={onRefresh} /> : null}
     <div className="dialog-actions"><Button variant="secondary" onClick={() => void onRefresh()}><RefreshCw size={16} />刷新状态</Button></div>
   </div>;
 }
@@ -3669,7 +3487,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
   const [error, setError] = useState("");
   const [working, setWorking] = useState("");
   const [terminal, setTerminal] = useState<ServiceTerminalState | null>(null);
-  const [confirm, setConfirm] = useState<{ service: "xray" | "nginx"; action: "stop" | "remove" | "update" } | null>(null);
+  const [confirm, setConfirm] = useState<{ service: "xray" | "nginx"; action: "stop" | "remove" } | null>(null);
   const [config, setConfig] = useState("");
   const [savedConfig, setSavedConfig] = useState("");
   const [configPath, setConfigPath] = useState("");
@@ -3744,15 +3562,15 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
     }
   };
 
-  const serviceAction = async (service: "xray" | "nginx", action: "start" | "stop" | "restart" | "install" | "remove" | "update", version?: string) => {
+  const serviceAction = async (service: "xray" | "nginx", action: "start" | "stop" | "restart" | "install" | "remove") => {
     if (service === "nginx" && reusesExistingNginx) {
       setError("当前服务器复用系统已有 Nginx，Arcway 不会安装、卸载或控制该服务。");
       return;
     }
     const key = `${service}-${action}`;
     const serviceLabel = service === "xray" ? "Xray" : "Nginx";
-    const actionLabel = action === "install" ? "安装" : action === "update" ? "更新" : action === "remove" ? "卸载" : action === "start" ? "启动" : action === "stop" ? "停止" : "重启";
-    const streamed = action === "install" || action === "remove" || action === "update";
+    const actionLabel = action === "install" ? "安装" : action === "remove" ? "卸载" : action === "start" ? "启动" : action === "stop" ? "停止" : "重启";
+    const streamed = service === "nginx" && (action === "install" || action === "remove");
     let streamCompleted = false;
     setWorking(key);
     setError("");
@@ -3771,7 +3589,6 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
         const response = await requestStream(`/api/admin/remote/${service}/${action === "remove" ? "remove-stream" : "install-stream"}?server_id=${server.id}`, {
           method: "POST",
           headers: { Accept: "text/event-stream" },
-          body: service === "xray" && action === "update" && version ? JSON.stringify({ version }) : undefined,
         });
         const completionMessage = await consumeRemoteServiceStream(response, (output) => {
           setTerminal((current) => current ? {
@@ -4099,20 +3916,17 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
   const dnsConfig = xrayConfigSection(config, "dns");
   const dnsServers = Array.isArray(dnsConfig.servers) ? dnsConfig.servers : [];
   const confirmServiceLabel = confirm?.service === "xray" ? "Xray" : "Nginx";
-  const confirmTitle = confirm?.action === "update" ? "更新 Xray" : confirm?.action === "remove" ? `卸载 ${confirmServiceLabel}` : `停止 ${confirmServiceLabel}`;
-  const confirmDescription = confirm?.action === "update"
-    ? `将通过目标服务器上的外置 Xray 安装程序更新或重装核心，${server.name} 的代理连接会短暂中断。`
-    : confirm?.action === "remove"
-      ? `将从 ${server.name} 卸载 ${confirmServiceLabel}，现有配置和节点可能立即不可用。`
-      : `停止 ${confirmServiceLabel} 会中断由该服务承载的连接。`;
+  const confirmTitle = confirm?.action === "remove" ? `卸载 ${confirmServiceLabel}` : `停止 ${confirmServiceLabel}`;
+  const confirmDescription = confirm?.action === "remove"
+    ? `将从 ${server.name} 卸载 ${confirmServiceLabel}，现有配置和节点可能立即不可用。`
+    : `停止 ${confirmServiceLabel} 会中断由该服务承载的连接。`;
   const needsExtraWideDialog = tab === "xray" || tab === "webssh";
   const agentUpgradeAvailable = Boolean(version?.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
   const agentVersionCurrent = Boolean(version && !version.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
 
   return <Dialog title={server.name} description={`${probe ? "纯探针 · " : ""}${server.domain || server.ip_address || server.ip_address_v6 || "地址待上报"} · ${isConnected(server) ? "Agent 在线" : "Agent 离线"}`} onClose={() => requestDiscardIntent({ kind: "close" })} wide extraWide={needsExtraWideDialog}><div className="service-operation-tabs" role="tablist" aria-label="服务器管理分类">{tabs.map((item) => <button type="button" id={`service-operation-${item.key}`} data-tab-key={item.key} key={item.key} role="tab" tabIndex={tab === item.key ? 0 : -1} aria-selected={tab === item.key} aria-controls={`service-panel-${item.key}`} className={tab === item.key ? "is-active" : ""} disabled={hotMutationWorking && tab !== item.key} onKeyDown={(event) => handleTabKey(event, tabs.map((entry) => entry.key), tab, selectOperationTab)} onClick={() => selectOperationTab(item.key)}>{item.icon}{item.label}</button>)}</div>{error && tab !== "webssh" ? <ErrorState message={error} onRetry={() => tab === "xray" ? requestDiscardIntent({ kind: "reload" }) : void loadStatus()} /> : null}{loading && tab !== "webssh" ? <div className="center-state"><Spinner label="正在读取 Agent 状态" /></div> : null}
-    {!loading && tab === "overview" ? probe ? <ProbeOverview server={server} onRefresh={onChanged} /> : <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview"><div className="service-overview-grid"><InfoTile label="连接状态" value={isConnected(server) ? "在线" : "离线"} detail={server.encrypted ? "加密 WebSocket" : server.connection_mode} icon={<Wifi size={18} />} /><InfoTile label="Agent 版本" value={version?.current || system?.agent_version || "未知"} detail={version?.latest ? `最新 ${version.latest}` : version?.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /><InfoTile label="主机名" value={system?.hostname || server.name} detail={system?.uptime ? `运行 ${Math.floor(Number(system.uptime) / 3600)} 小时` : relativeTime(server.last_heartbeat)} icon={<Server size={18} />} /><InfoTile label="系统负载" value={system?.loadavg?.split(" ").slice(0, 3).join(" / ") || "暂无"} detail={system?.memory?.MemAvailable ? `可用内存 ${system.memory.MemAvailable}` : "Agent 未上报内存"} icon={<Gauge size={18} />} /></div><Surface className="service-address-panel"><h3>连接与流量</h3><dl><div><dt>IPv4</dt><dd>{server.ip_address || "未上报"}</dd></div><div><dt>IPv6</dt><dd>{server.ipv6_enabled ? server.ip_address_v6 || "未上报" : "已关闭"}</dd></div><div><dt>节点域名</dt><dd>{server.domain || "未设置"}</dd></div><div><dt>Agent 端口</dt><dd>{server.listen_port || 23889}</dd></div><div><dt>统计口径</dt><dd>{server.traffic_source === "system" ? "系统网卡" : "Xray 聚合"} / {server.traffic_stats_mode || "both"}</dd></div><div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}{server.traffic_limit ? ` / ${formatBytes(server.traffic_limit)}` : "（不限）"}</dd></div></dl></Surface><DDNSOverviewPanel status={ddnsStatus} working={working === "ddns-test"} onRetry={() => void triggerDDNS()} /><div className="dialog-actions"><Button variant="secondary" onClick={() => void loadStatus()}><RefreshCw size={16} />刷新状态</Button><Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version?.latest)}` : agentVersionCurrent ? "当前已是最新版" : version?.latest_error || "未读取到可用的新版本"} onClick={() => version && onUpgrade(version)} disabled={!isConnected(server) || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button></div></div> : null}
-    {tab === "overview" && !server.is_federated && (probe || server.xray_mode === "embedded") ? <ProbeSwitchControl server={server} notify={notify} onChanged={onChanged} /> : null}
-    {!loading && tab === "services" ? <div id="service-panel-services" role="tabpanel" aria-labelledby="service-operation-services" className="service-control-stack">{reusesExistingNginx ? <div className="service-nginx-reuse-notice" role="note"><ShieldCheck size={18} /><span><strong>正在复用系统已有 Nginx</strong><small>Arcway 仅下发独立站点配置并执行预检与安全重载，不安装、不卸载、不覆盖主配置，也不接管服务启停。</small></span></div> : null}<ServiceControlCard name="Xray" state={status?.xray} fallbackVersion={server.xray_version} working={working} embeddedCore={server.xray_mode === "embedded"} allowCoreMaintenance={!server.is_federated} onAction={(action) => action === "stop" ? setConfirm({ service: "xray", action }) : void serviceAction("xray", action)} onUpdate={() => setConfirm({ service: "xray", action: "update" })} onRemove={() => setConfirm({ service: "xray", action: "remove" })} /><ServiceControlCard name="Nginx" state={status?.nginx} working={working} externallyManaged={reusesExistingNginx} onAction={(action) => action === "stop" ? setConfirm({ service: "nginx", action }) : void serviceAction("nginx", action)} onRemove={() => setConfirm({ service: "nginx", action: "remove" })} /></div> : null}
+    {!loading && tab === "overview" ? probe ? <ProbeOverview server={server} notify={notify} onRefresh={onChanged} /> : <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview"><div className="service-overview-grid"><InfoTile label="连接状态" value={isConnected(server) ? "在线" : "离线"} detail={server.encrypted ? "加密 WebSocket" : server.connection_mode} icon={<Wifi size={18} />} /><InfoTile label="Agent 版本" value={version?.current || system?.agent_version || "未知"} detail={version?.latest ? `最新 ${version.latest}` : version?.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /><InfoTile label="主机名" value={system?.hostname || server.name} detail={system?.uptime ? `运行 ${Math.floor(Number(system.uptime) / 3600)} 小时` : relativeTime(server.last_heartbeat)} icon={<Server size={18} />} /><InfoTile label="系统负载" value={system?.loadavg?.split(" ").slice(0, 3).join(" / ") || "暂无"} detail={system?.memory?.MemAvailable ? `可用内存 ${system.memory.MemAvailable}` : "Agent 未上报内存"} icon={<Gauge size={18} />} /></div><Surface className="service-address-panel"><h3>连接与流量</h3><dl><div><dt>IPv4</dt><dd>{server.ip_address || "未上报"}</dd></div><div><dt>IPv6</dt><dd>{server.ipv6_enabled ? server.ip_address_v6 || "未上报" : "已关闭"}</dd></div><div><dt>节点域名</dt><dd>{server.domain || "未设置"}</dd></div><div><dt>Agent 端口</dt><dd>{server.listen_port || 23889}</dd></div><div><dt>统计口径</dt><dd>{server.traffic_source === "system" ? "系统网卡" : "Xray 聚合"} / {server.traffic_stats_mode || "both"}</dd></div><div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}{server.traffic_limit ? ` / ${formatBytes(server.traffic_limit)}` : "（不限）"}</dd></div></dl></Surface><DDNSOverviewPanel status={ddnsStatus} working={working === "ddns-test"} onRetry={() => void triggerDDNS()} />{!server.is_federated && server.xray_mode === "embedded" ? <ProbeSwitchControl server={server} notify={notify} onChanged={onChanged} /> : null}<div className="dialog-actions"><Button variant="secondary" onClick={() => void loadStatus()}><RefreshCw size={16} />刷新状态</Button><Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version?.latest)}` : agentVersionCurrent ? "当前已是最新版" : version?.latest_error || "未读取到可用的新版本"} onClick={() => version && onUpgrade(version)} disabled={!isConnected(server) || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button></div></div> : null}
+    {!loading && tab === "services" ? <div id="service-panel-services" role="tabpanel" aria-labelledby="service-operation-services" className="service-control-stack">{reusesExistingNginx ? <div className="service-nginx-reuse-notice" role="note"><ShieldCheck size={18} /><span><strong>正在复用系统已有 Nginx</strong><small>Arcway 仅下发独立站点配置并执行预检与安全重载，不安装、不卸载、不覆盖主配置，也不接管服务启停。</small></span></div> : null}<ServiceControlCard name="Xray" state={status?.xray} fallbackVersion={server.xray_version} working={working} embeddedCore allowCoreMaintenance={!server.is_federated} onAction={(action) => action === "stop" ? setConfirm({ service: "xray", action }) : void serviceAction("xray", action)} onRemove={() => {}} /><ServiceControlCard name="Nginx" state={status?.nginx} working={working} externallyManaged={reusesExistingNginx} onAction={(action) => action === "stop" ? setConfirm({ service: "nginx", action }) : void serviceAction("nginx", action)} onRemove={() => setConfirm({ service: "nginx", action: "remove" })} /></div> : null}
     {!loading && tab === "speedtest" ? <div id="service-panel-speedtest" role="tabpanel" aria-labelledby="service-operation-speedtest"><ServerSpeedtestPanel server={server} notify={notify} /></div> : null}
     {tab === "webssh" ? <div id="service-panel-webssh" role="tabpanel" aria-labelledby="service-operation-webssh">{webSSH ? <Suspense fallback={<Spinner label="正在加载终端" />}><WebSSHPanel key={server.id} serverId={server.id} serverName={server.name} initialStatus={webSSH} onUninstalled={() => { setWebSSH(null); setWebSSHState("unavailable"); setTab("overview"); }} /></Suspense> : webSSHState === "loading" ? <div className="center-state"><Spinner label="正在检查 WebSSH 状态" /></div> : <EmptyState icon={<TerminalSquare size={22} />} title="WebSSH 暂不可用" description="WebSSH 插件未安装、已被卸载或当前账号无权访问此节点终端。" action={<Button variant="secondary" onClick={() => setTab("overview")}>返回概览</Button>} />}</div> : null}
     {!loading && tab === "xray" ? <div id="service-panel-xray" role="tabpanel" aria-labelledby="service-operation-xray" className="xray-settings-shell">
@@ -4162,8 +3976,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
       </div> : null}
     </div> : null}
     {!loading && tab === "sharing" ? <div id="service-panel-sharing" role="tabpanel" aria-labelledby="service-operation-sharing" className="service-sharing"><form onSubmit={createShare} className="service-share-create"><Field label="令牌备注"><input required value={shareLabel} onChange={(event) => setShareLabel(event.target.value)} placeholder="提供给分控制端 A" /></Field><Button type="submit" disabled={working === "share-create"}>{working === "share-create" ? <Spinner label="生成中" /> : <><FileKey2 size={16} />生成分享令牌</>}</Button></form>{newShareToken ? <div className="credential-warning"><KeyRound size={19} /><span><strong>仅显示一次</strong><code>{newShareToken}</code></span><IconButton label="复制新分享令牌" onClick={() => navigator.clipboard.writeText(newShareToken).then(() => notify("分享令牌已复制")).catch(() => notify("复制失败", "error"))}><Copy size={17} /></IconButton></div> : null}<div className="service-share-list">{shares.length ? shares.map((share) => <div key={share.id}><span><strong>{share.label || `令牌 #${share.id}`}</strong><small>{share.revoked_at ? `已于 ${share.revoked_at} 吊销` : `创建于 ${share.created_at}`}</small></span><Badge tone={share.revoked_at ? "neutral" : "good"}>{share.revoked_at ? "已吊销" : "有效"}</Badge>{!share.revoked_at ? <IconButton label={`吊销 ${share.label || share.id}`} onClick={() => void revokeShare(share.id)} disabled={working === `share-${share.id}`}><Trash2 size={16} /></IconButton> : null}</div>) : <EmptyState icon={<FileKey2 size={22} />} title="暂无分享令牌" description="生成后可在其他 Arcway 控制端接入这台服务器" />}</div></div> : null}
-    {confirm?.service === "xray" && confirm.action === "update" ? <XrayVersionDialog server={server} currentVersion={status?.xray?.version || server.xray_version} working={Boolean(working)} onCancel={() => !working && setConfirm(null)} onConfirm={(selectedVersion) => void serviceAction("xray", "update", selectedVersion)} /> : null}
-    {confirm && !(confirm.service === "xray" && confirm.action === "update") ? <ConfirmDialog title={confirmTitle} description={confirmDescription} confirmLabel={confirm.action === "remove" ? "确认卸载" : "确认停止"} working={Boolean(working)} onCancel={() => !working && setConfirm(null)} onConfirm={() => void serviceAction(confirm.service, confirm.action)} /> : null}
+    {confirm ? <ConfirmDialog title={confirmTitle} description={confirmDescription} confirmLabel={confirm.action === "remove" ? "确认卸载" : "确认停止"} working={Boolean(working)} onCancel={() => !working && setConfirm(null)} onConfirm={() => void serviceAction(confirm.service, confirm.action)} /> : null}
     {resetBasicConfirm ? <ConfirmDialog title="恢复 Xray 基础默认值" description="只恢复常规策略、统计、日志和本页快捷路由；数据库入站、DNS、自定义复杂路由及其他出站不会改变。恢复后仍需保存并应用。" confirmLabel="确认恢复" working={false} onCancel={() => setResetBasicConfirm(false)} onConfirm={() => { updateConfigObject((draft) => applyXrayBasicDefaults(draft)); setResetBasicConfirm(false); }} /> : null}
     {discardIntent ? <ConfirmDialog title="丢弃未保存的 Xray 配置" description="当前修改尚未写入 Agent。继续后将恢复最近一次保存的配置。" confirmLabel="丢弃修改" working={false} onCancel={() => setDiscardIntent(null)} onConfirm={() => performDiscardIntent(discardIntent)} /> : null}
     {terminal ? <RemoteServiceTerminalDialog terminal={terminal} onClose={() => !terminal.running && setTerminal(null)} /> : null}
@@ -5274,7 +5087,7 @@ function InfoTile({ label, value, detail, icon }: { label: string; value: string
   return <Surface className="service-info-tile"><span>{icon}</span><div><small>{label}</small><strong>{value}</strong><p>{detail}</p></div></Surface>;
 }
 
-function ServiceControlCard({ name, state, fallbackVersion, working, externallyManaged = false, embeddedCore = false, allowCoreMaintenance = true, onAction, onUpdate, onRemove }: { name: "Xray" | "Nginx"; state?: ServiceState; fallbackVersion?: string; working: string; externallyManaged?: boolean; embeddedCore?: boolean; allowCoreMaintenance?: boolean; onAction: (action: "start" | "stop" | "restart" | "install") => void; onUpdate?: () => void; onRemove: () => void }) {
+function ServiceControlCard({ name, state, fallbackVersion, working, externallyManaged = false, embeddedCore = false, allowCoreMaintenance = true, onAction, onRemove }: { name: "Xray" | "Nginx"; state?: ServiceState; fallbackVersion?: string; working: string; externallyManaged?: boolean; embeddedCore?: boolean; allowCoreMaintenance?: boolean; onAction: (action: "start" | "stop" | "restart" | "install") => void; onRemove: () => void }) {
   const key = name.toLowerCase();
   const installed = state?.installed ?? (name === "Xray" && Boolean(fallbackVersion));
   const running = state?.running ?? false;
@@ -5286,7 +5099,7 @@ function ServiceControlCard({ name, state, fallbackVersion, working, externallyM
   const activeAction = working.startsWith(`${key}-`) ? working.slice(key.length + 1) : "";
   const visualState = activeAction ? "working" : running ? "running" : installed ? "stopped" : "missing";
   const statusLabel = activeAction
-    ? `${activeAction === "install" ? "安装" : activeAction === "update" ? "更新" : activeAction === "remove" ? "卸载" : activeAction === "start" ? "启动" : activeAction === "stop" ? "停止" : "重启"}中`
+    ? `${activeAction === "install" ? "安装" : activeAction === "remove" ? "卸载" : activeAction === "start" ? "启动" : activeAction === "stop" ? "停止" : "重启"}中`
     : running ? "运行中" : installed ? "已停止" : "未安装";
   const actionContent = (action: string, label: string, icon: ReactNode) => activeAction === action
     ? <Spinner label={`${label}中`} />
@@ -5306,7 +5119,6 @@ function ServiceControlCard({ name, state, fallbackVersion, working, externallyM
         <Button variant="secondary" aria-label={`启动 ${name}`} onClick={() => onAction("start")} disabled={controlsLocked || running}>{actionContent("start", "启动", <Play size={15} />)}</Button>
         <Button variant="secondary" aria-label={`停止 ${name}`} onClick={() => onAction("stop")} disabled={controlsLocked || !running}>{actionContent("stop", "停止", <Square size={14} />)}</Button>
         <Button variant="secondary" aria-label={`重启 ${name}`} onClick={() => onAction("restart")} disabled={controlsLocked}>{actionContent("restart", "重启", <RotateCw size={15} />)}</Button>
-        {name === "Xray" && !xrayCoreLocked ? <Button variant="secondary" aria-label="更新 Xray" onClick={onUpdate} disabled={controlsLocked}>{actionContent("update", "更新", <HardDriveDownload size={15} />)}</Button> : null}
         {!xrayCoreLocked ? <Button variant="danger" aria-label={`卸载 ${name}`} onClick={onRemove} disabled={controlsLocked}>{actionContent("remove", "卸载", <Trash2 size={15} />)}</Button> : null}
       </>}
     </div>

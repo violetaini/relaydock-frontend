@@ -903,4 +903,85 @@ describe("settings workbench", () => {
     expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(notify).toHaveBeenCalledWith("已关闭面板自动更新");
   });
+
+  it("loads all settings in a single bundle request and defers maintenance probes until opening the maintenance tab", async () => {
+    const requestedPaths: string[] = [];
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      requestedPaths.push(path);
+      if (path === "/api/admin/system-settings/bundle") {
+        return {
+          success: true,
+          data: {
+            master_url: { master_url: "https://fast.example.com" },
+            default_theme: { default_theme: "flat" },
+            login_wallpaper: { login_wallpaper: "" },
+            branding: { name: "RelayDock", logo: "", favicon: "" },
+            intervals: { speed_collect_interval: 3, traffic_collect_interval: 60, traffic_check_interval: 120, heartbeat_interval: 30, report_interval: 5 },
+            refetch_interval: { refetch_interval_ms: 5000 },
+            probe_disguise: { enabled: false, title: "", server_ids: [], show_name: false },
+            remote_servers: { success: true, servers: [] },
+            short_link: { enable_short_link: true },
+            node_name_multiplier_prefix: { enabled: false, left: "[", right: "]" },
+            override_scripts: { enable_override_scripts: false },
+            subscription_output_format: { subscription_output_format: "yaml" },
+            silent_mode: { silent_mode: false, silent_mode_timeout: 15 },
+            management_features: { enable_management_features: true },
+            root_short_links: { enable_root_short_links: false },
+            agent_log: { agent_log_enabled: false },
+            rule_templates: { templates: [] },
+            default_template: { default_template_filename: "" },
+            redeem_template: { redeem_template: "" },
+            security_settings: {
+              login_rate_max_attempts: 5, login_rate_window_minutes: 60, login_rate_lock_minutes: 60,
+              brute_force_enabled: true, brute_force_max_failures: 5, brute_force_window_minutes: 1440,
+              brute_force_block_minutes: 1440, sub_rate_enabled: true, sub_rate_limit: 60,
+              sub_rate_window_minutes: 1, skip_local_ip: true, turnstile_site_key: "", turnstile_secret_key: "",
+            },
+            require_encryption: { require_encryption: false },
+            user_permissions: { config: { pages: [], quota_template: 0, quota_override: 0, quota_subscribe: 0, routed_outbound_enabled: false, quota_routed_outbound: 2, daily_limit_routed_outbound: 5 } },
+            notify_config: { notify_enabled: false },
+            tgbot: { enabled: false, bot_token: "", admin_tg_ids: [], webapp_dev_preview: false, running: false, bot_url: "" },
+            api_token: { token: "" },
+            user_config: {
+              force_sync_external: true, match_rule: "server_port", sync_scope: "saved_only",
+              keep_node_name: true, cache_expire_minutes: 30, sync_traffic: true,
+              node_name_filter: "", append_sub_info: false, custom_rules_enabled: true,
+              enable_short_link: true, use_new_template_system: true, enable_proxy_provider: false,
+              node_order: [], proxy_groups_source_url: "", client_compatibility_mode: true,
+            },
+            oauth_config: {
+              github_enabled: false, github_client_id: "", github_client_secret: "",
+              google_enabled: false, google_client_id: "", google_client_secret: "",
+              oidc_enabled: false, oidc_issuer: "", oidc_client_id: "", oidc_client_secret: "", oidc_display_name: "OIDC",
+              auto_register: true, auto_link_email: true, callback_urls: { github: "", google: "", oidc: "" },
+            },
+            panel_auto_update: { auto_update_panel: true },
+          },
+        } as T;
+      }
+      if (path === "/api/admin/update/check") {
+        return {
+          current_version: "0.6.75", latest_version: "0.6.75", has_update: false,
+          release_url: "", download_url: "", release_notes: "",
+          deployment_mode: "standalone", update_scope: "full", external_web_root: false, can_apply: true,
+        } as T;
+      }
+      if (path === "/api/admin/speedtest/mihomo-status") {
+        return {
+          success: true,
+          status: { ready: true, path: "data/bin/mihomo", source: "managed", current_version: "1.19.29", target_version: "1.19.29", manageable: true, update_available: false },
+        } as T;
+      }
+      if (path === "/api/user/debug/status") return { enabled: false } as T;
+      throw new Error(`unexpected GET ${path}`);
+    });
+
+    render(<SettingsWorkbenchPage notify={vi.fn()} />);
+    await waitFor(() => expect(screen.getByDisplayValue("https://fast.example.com")).toBeInTheDocument());
+    expect(requestedPaths).toEqual(["/api/admin/system-settings/bundle"]);
+
+    await openSettingsGroup("维护");
+    await waitFor(() => expect(requestedPaths).toContain("/api/admin/update/check"));
+    expect(requestedPaths).toContain("/api/admin/speedtest/mihomo-status");
+  });
 });

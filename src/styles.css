@@ -276,7 +276,7 @@ small { color: var(--text-soft); }
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   color: var(--text);
-  background: var(--surface);
+  background-color: var(--surface);
   font-size: 14.5px;
   transition: border-color .15s ease, box-shadow .15s ease;
 }
@@ -2295,7 +2295,7 @@ td { min-height: 62px; }
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   color: var(--text);
-  background: var(--surface);
+  background-color: var(--surface);
   box-shadow: none;
 }
 :root[data-style-theme="flat"] :is(

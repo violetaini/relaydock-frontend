@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { getViewCache, setViewCache } from "./view-cache";
 import {
   Activity,
   ArrowDown,
@@ -1588,12 +1589,13 @@ function outboundTransportSummary(resource: XrayResource): { network: string; se
 }
 
 export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: Notify; focusServer?: string }) {
-  const [servers, setServers] = useState<ManagedServer[]>([]);
+  const initialCachedServers = useMemo(() => getViewCache<ManagedServer[]>("services:servers"), []);
+  const [servers, setServers] = useState<ManagedServer[]>(() => initialCachedServers ?? []);
   const [webSSHPlugin, setWebSSHPlugin] = useState<{ installed: boolean; enabled: boolean } | null>(null);
   const [serviceStatuses, setServiceStatuses] = useState<Record<number, CachedServiceStatus>>({});
   const [agentVersions, setAgentVersions] = useState<Record<number, CachedAgentVersion>>({});
   const [dashboardConnected, setDashboardConnected] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCachedServers);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StatusFilter>(() => focusServer === "offline" || focusServer === "xray" ? focusServer : "all");
@@ -1661,8 +1663,10 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
       try {
         const response = assertSuccess(await api.get<ServerListResponse>("/api/admin/remote-servers"), "服务器列表加载失败");
         if (generation !== serverListGeneration.current) return;
-        setServers((response.servers ?? []) as ManagedServer[]);
-        setSelected((current) => current.filter((id) => (response.servers ?? []).some((server) => server.id === id)));
+        const nextServers = (response.servers ?? []) as ManagedServer[];
+        setServers(nextServers);
+        setViewCache("services:servers", nextServers);
+        setSelected((current) => current.filter((id) => nextServers.some((server) => server.id === id)));
       } catch (reason) {
         if (!quiet) setError(messageFrom(reason, "服务器列表加载失败"));
       } finally {
@@ -1678,9 +1682,9 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
   }, []);
 
   useEffect(() => {
-    void load();
+    void load(Boolean(initialCachedServers));
     void refreshWebSSHPlugin();
-  }, [load, refreshWebSSHPlugin]);
+  }, [initialCachedServers, load, refreshWebSSHPlugin]);
 
   useEffect(() => {
     if (webSSHPlugin?.installed) {
@@ -1757,7 +1761,9 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     const message = payload as RealtimeMessage;
     if (message.type === "realtime" && message.servers) {
       serverListGeneration.current += 1;
-      setServers(message.servers as ManagedServer[]);
+      const nextServers = message.servers as ManagedServer[];
+      setServers(nextServers);
+      setViewCache("services:servers", nextServers);
       return;
     }
     if (message.type === "server-status" && message.serverId && message.services?.success !== false) {

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { getViewCache, invalidateViewCache, setViewCache } from "./view-cache";
 import {
   Bell,
   Bot,
@@ -693,46 +694,84 @@ function settingsTabID(groupID: SettingsGroupID): string {
   return `${groupID}-tab`;
 }
 
+interface SettingsBundleResponse {
+  success?: boolean;
+  data?: Record<string, unknown>;
+  errors?: Record<string, string>;
+}
+
+interface SettingsWorkbenchCache {
+  masterURL: string;
+  theme: string;
+  wallpaper: string;
+  branding: Branding;
+  intervals: { speed_collect_interval: number; traffic_collect_interval: number; traffic_check_interval: number; heartbeat_interval: number; report_interval: number };
+  dashboardRefreshMs: number;
+  probe: ProbeDisguiseSettings;
+  servers: RemoteServer[];
+  shortLink: boolean;
+  prefix: { enabled: boolean; left: string; right: string };
+  overrideScripts: boolean;
+  outputFormat: "yaml" | "json";
+  silent: { silent_mode: boolean; silent_mode_timeout: number };
+  features: boolean;
+  rootShortLinks: boolean;
+  agentLog: boolean;
+  defaultTemplate: string;
+  templates: string[];
+  redeemTemplate: string;
+  security: SecuritySettings;
+  requireEncryption: boolean;
+  permissions: PermissionSettings;
+  notifications: NotificationSettings;
+  tgBot: TGBotSettings;
+  apiToken: string;
+  userSubscription: UserSubscriptionConfig;
+  oauthConfig: OAuthConfigState;
+  panelAutoUpdate: boolean;
+}
+
 export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperChange, telegramGroup = false }: { notify: Notify; telegramGroup?: boolean; onBrandingChange?: (branding: Branding) => void; onWallpaperChange?: (wallpaper: string) => void }) {
-  const [loading, setLoading] = useState(true);
-  const [loaded, setLoaded] = useState(false);
+  const initialCache = useMemo(() => getViewCache<SettingsWorkbenchCache>("settings-workbench"), []);
+  const [loading, setLoading] = useState(() => !initialCache);
+  const [loaded, setLoaded] = useState(() => Boolean(initialCache));
   const [saving, setSaving] = useState<Set<string>>(() => new Set());
   const savingRef = useRef<Set<string>>(new Set());
   const [error, setError] = useState("");
   const [loadFailures, setLoadFailures] = useState<string[]>([]);
-  const [masterURL, setMasterURL] = useState("");
-  const [theme, setTheme] = useState("flat");
-  const [wallpaper, setWallpaper] = useState("");
-  const [branding, setBranding] = useState<Branding>(DEFAULT_BRANDING);
-  const [intervals, setIntervals] = useState({ speed_collect_interval: 3, traffic_collect_interval: 60, traffic_check_interval: 120, heartbeat_interval: 30, report_interval: 1 });
-  const [dashboardRefreshMs, setDashboardRefreshMs] = useState(1000);
-  const [probe, setProbe] = useState<ProbeDisguiseSettings>(defaultProbeDisguise);
-  const [servers, setServers] = useState<RemoteServer[]>([]);
+  const [masterURL, setMasterURL] = useState(() => initialCache?.masterURL ?? "");
+  const [theme, setTheme] = useState(() => initialCache?.theme ?? "flat");
+  const [wallpaper, setWallpaper] = useState(() => initialCache?.wallpaper ?? "");
+  const [branding, setBranding] = useState<Branding>(() => initialCache?.branding ?? DEFAULT_BRANDING);
+  const [intervals, setIntervals] = useState(() => initialCache?.intervals ?? { speed_collect_interval: 3, traffic_collect_interval: 60, traffic_check_interval: 120, heartbeat_interval: 30, report_interval: 1 });
+  const [dashboardRefreshMs, setDashboardRefreshMs] = useState(() => initialCache?.dashboardRefreshMs ?? 1000);
+  const [probe, setProbe] = useState<ProbeDisguiseSettings>(() => initialCache?.probe ?? defaultProbeDisguise);
+  const [servers, setServers] = useState<RemoteServer[]>(() => initialCache?.servers ?? []);
   const [probeServerPickerOpen, setProbeServerPickerOpen] = useState(false);
   const [probeServerDraft, setProbeServerDraft] = useState<number[]>([]);
   const [probeServerSearch, setProbeServerSearch] = useState("");
-  const [shortLink, setShortLink] = useState(true);
-  const [prefix, setPrefix] = useState({ enabled: false, left: "「", right: "」" });
-  const [overrideScripts, setOverrideScripts] = useState(false);
-  const [outputFormat, setOutputFormat] = useState<"yaml" | "json">("yaml");
-  const [silent, setSilent] = useState({ silent_mode: false, silent_mode_timeout: 15 });
-  const [features, setFeatures] = useState(true);
-  const [rootShortLinks, setRootShortLinks] = useState(false);
-  const [agentLog, setAgentLog] = useState(false);
-  const [defaultTemplate, setDefaultTemplate] = useState("");
-  const [templates, setTemplates] = useState<string[]>([]);
-  const [redeemTemplate, setRedeemTemplate] = useState("");
-  const [security, setSecurity] = useState<SecuritySettings>(defaultSecurity);
-  const [requireEncryption, setRequireEncryption] = useState(false);
-  const [permissions, setPermissions] = useState<PermissionSettings>(defaultPermissions);
-  const [notifications, setNotifications] = useState<NotificationSettings>(defaultNotify);
-  const [tgBot, setTGBot] = useState<TGBotSettings>(defaultTGBot);
-  const [tgBotAdminIDs, setTGBotAdminIDs] = useState<number[]>([]);
+  const [shortLink, setShortLink] = useState(() => initialCache?.shortLink ?? true);
+  const [prefix, setPrefix] = useState(() => initialCache?.prefix ?? { enabled: false, left: "「", right: "」" });
+  const [overrideScripts, setOverrideScripts] = useState(() => initialCache?.overrideScripts ?? false);
+  const [outputFormat, setOutputFormat] = useState<"yaml" | "json">(() => initialCache?.outputFormat ?? "yaml");
+  const [silent, setSilent] = useState(() => initialCache?.silent ?? { silent_mode: false, silent_mode_timeout: 15 });
+  const [features, setFeatures] = useState(() => initialCache?.features ?? true);
+  const [rootShortLinks, setRootShortLinks] = useState(() => initialCache?.rootShortLinks ?? false);
+  const [agentLog, setAgentLog] = useState(() => initialCache?.agentLog ?? false);
+  const [defaultTemplate, setDefaultTemplate] = useState(() => initialCache?.defaultTemplate ?? "");
+  const [templates, setTemplates] = useState<string[]>(() => initialCache?.templates ?? []);
+  const [redeemTemplate, setRedeemTemplate] = useState(() => initialCache?.redeemTemplate ?? "");
+  const [security, setSecurity] = useState<SecuritySettings>(() => initialCache?.security ?? defaultSecurity);
+  const [requireEncryption, setRequireEncryption] = useState(() => initialCache?.requireEncryption ?? false);
+  const [permissions, setPermissions] = useState<PermissionSettings>(() => initialCache?.permissions ?? defaultPermissions);
+  const [notifications, setNotifications] = useState<NotificationSettings>(() => initialCache?.notifications ?? defaultNotify);
+  const [tgBot, setTGBot] = useState<TGBotSettings>(() => initialCache?.tgBot ?? defaultTGBot);
+  const [tgBotAdminIDs, setTGBotAdminIDs] = useState<number[]>(() => initialCache?.tgBot.admin_tg_ids ?? []);
   const [tgBotAdminIDDraft, setTGBotAdminIDDraft] = useState("");
   const tgBotPreviewURL = localMiniAppPreviewURL();
-  const [userSubscription, setUserSubscription] = useState<UserSubscriptionConfig>(defaultUserSubscription);
-  const [oauthConfig, setOAuthConfig] = useState<OAuthConfigState>(defaultOAuthConfig);
-  const [apiToken, setApiToken] = useState("");
+  const [userSubscription, setUserSubscription] = useState<UserSubscriptionConfig>(() => initialCache?.userSubscription ?? defaultUserSubscription);
+  const [oauthConfig, setOAuthConfig] = useState<OAuthConfigState>(() => initialCache?.oauthConfig ?? defaultOAuthConfig);
+  const [apiToken, setApiToken] = useState(() => initialCache?.apiToken ?? "");
   const [confirmTokenReset, setConfirmTokenReset] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateChecking, setUpdateChecking] = useState(true);
@@ -742,7 +781,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
   const [updateLog, setUpdateLog] = useState<UpdateProgress[]>([]);
   const [updateRunError, setUpdateRunError] = useState("");
   const [confirmUpdate, setConfirmUpdate] = useState(false);
-  const [panelAutoUpdate, setPanelAutoUpdate] = useState(true);
+  const [panelAutoUpdate, setPanelAutoUpdate] = useState(() => initialCache?.panelAutoUpdate ?? true);
   const [panelAutoUpdateSaving, setPanelAutoUpdateSaving] = useState(false);
   const [mihomoStatus, setMihomoStatus] = useState<MihomoCoreStatus | null>(null);
   const [mihomoLoading, setMihomoLoading] = useState(true);
@@ -750,8 +789,18 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
   const [mihomoError, setMihomoError] = useState("");
   const [mihomoVersionModalOpen, setMihomoVersionModalOpen] = useState(false);
   const [activeGroup, setActiveGroup] = useState<SettingsGroupID>(telegramGroup ? "settings-tgbot" : "settings-general");
-  useEffect(() => { if (telegramGroup) setActiveGroup("settings-tgbot"); }, [telegramGroup]);
+  const [visitedGroups, setVisitedGroups] = useState<Set<SettingsGroupID>>(() => new Set([telegramGroup ? "settings-tgbot" : "settings-general"]));
+  useEffect(() => {
+    if (telegramGroup) {
+      setActiveGroup("settings-tgbot");
+      setVisitedGroups((prev) => prev.has("settings-tgbot") ? prev : new Set(prev).add("settings-tgbot"));
+    }
+  }, [telegramGroup]);
+  useEffect(() => {
+    setVisitedGroups((prev) => prev.has(activeGroup) ? prev : new Set(prev).add(activeGroup));
+  }, [activeGroup]);
   const groupTabRefs = useRef<Partial<Record<SettingsGroupID, HTMLButtonElement | null>>>({});
+  const maintenanceLoadedRef = useRef(false);
 
   const selectSettingsGroup = (groupID: SettingsGroupID, focus = false) => {
     setActiveGroup(groupID);
@@ -802,11 +851,175 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
     setProbeServerDraft(allProbeServersSelected ? [] : knownProbeServerIDs);
   };
 
-  const load = useCallback(async () => {
-    setLoading(true); setLoaded(false); setError(""); setLoadFailures([]);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) {
+      setLoading(true);
+      setLoaded(false);
+    }
+    setError("");
+    setLoadFailures([]);
     try {
       const failures: string[] = [];
       let successes = 0;
+      let panelAutoUpdateValue: boolean | undefined;
+
+      const applyLoadedSettings = (
+        master: { master_url: string },
+        themeData: { default_theme: string },
+        wall: { login_wallpaper: string },
+        brandingData: Branding,
+        intervalData: typeof intervals,
+        refreshData: { refetch_interval_ms: number },
+        probeData: ProbeDisguiseSettings,
+        serverData: ServerListResponse,
+        shortData: { enable_short_link: boolean },
+        prefixData: typeof prefix,
+        overrideData: { enable_override_scripts: boolean },
+        formatData: { subscription_output_format: string },
+        silentData: typeof silent,
+        featureData: { enable_management_features: boolean },
+        rootLinksData: { enable_root_short_links: boolean },
+        logData: { agent_log_enabled: boolean },
+        templateData: { templates?: string[] },
+        defaultTemplateData: { default_template_filename: string },
+        redeemData: { redeem_template: string },
+        secData: SecuritySettings,
+        encryptData: { require_encryption: boolean },
+        permissionData: { config: PermissionSettings },
+        notifyData: NotificationSettings,
+        tgBotData: TGBotSettings,
+        tokenData: { token: string },
+        userSubscriptionData: UserSubscriptionConfig,
+        oauthData: OAuthConfigState,
+      ) => {
+        const loadedServers = serverData.servers ?? [];
+        const loadedProbe = normalizeProbeDisguise(probeData);
+        const loadedServerIDs = new Set(loadedServers.map((server) => server.id));
+        const loadedBranding = normalizeBranding(brandingData);
+        const nextMasterURL = master.master_url || location.origin;
+        const nextProbe: ProbeDisguiseSettings = {
+          ...loadedProbe,
+          server_ids: loadedProbe.server_ids_default
+            ? loadedServers.map((server) => server.id)
+            : loadedProbe.server_ids.filter((id) => loadedServerIDs.has(id)),
+        };
+        const nextOutputFormat: "yaml" | "json" = formatData.subscription_output_format === "json" ? "json" : "yaml";
+        const nextPermissions: PermissionSettings = {
+          ...permissionData.config,
+          pages: [...new Set(permissionData.config.pages.map(page => page === "generator" ? "subscribe-files" : page))],
+        };
+        const nextTGBot: TGBotSettings = { ...defaultTGBot, ...tgBotData, admin_tg_ids: tgBotData.admin_tg_ids ?? [] };
+
+        setMasterURL(nextMasterURL); setTheme(themeData.default_theme); setWallpaper(wall.login_wallpaper); setBranding(loadedBranding);
+        if (!failures.includes("默认主题")) document.documentElement.dataset.styleTheme = themeData.default_theme;
+        if (!failures.includes("项目品牌")) onBrandingChange?.(loadedBranding);
+        if (!failures.includes("登录壁纸")) onWallpaperChange?.(wall.login_wallpaper);
+        setIntervals(intervalData); setDashboardRefreshMs(refreshData.refetch_interval_ms); setProbe(nextProbe); setServers(loadedServers); setShortLink(shortData.enable_short_link);
+        setPrefix(prefixData); setOverrideScripts(overrideData.enable_override_scripts); setOutputFormat(nextOutputFormat);
+        setSilent(silentData); setFeatures(featureData.enable_management_features); setRootShortLinks(rootLinksData.enable_root_short_links); setAgentLog(logData.agent_log_enabled);
+        setTemplates(templateData.templates ?? []); setDefaultTemplate(defaultTemplateData.default_template_filename); setRedeemTemplate(redeemData.redeem_template);
+        setSecurity(secData); setRequireEncryption(encryptData.require_encryption); setPermissions(nextPermissions); setNotifications(notifyData);
+        setTGBot(nextTGBot); setTGBotAdminIDs(tgBotData.admin_tg_ids ?? []); setTGBotAdminIDDraft("");
+        setApiToken(tokenData.token); setUserSubscription(userSubscriptionData); setOAuthConfig(oauthData);
+        if (typeof panelAutoUpdateValue === "boolean") {
+          setPanelAutoUpdate(panelAutoUpdateValue);
+        }
+        setLoaded(successes > 0);
+        setLoadFailures(failures);
+        if (failures.length) {
+          setError(successes > 0
+            ? `部分设置未能加载：${failures.join("、")}。其余设置仍可查看，保存前请先重试。`
+            : "全部设置加载失败，请检查控制端后重试。");
+        } else {
+          setViewCache<SettingsWorkbenchCache>("settings-workbench", {
+            masterURL: nextMasterURL,
+            theme: themeData.default_theme,
+            wallpaper: wall.login_wallpaper,
+            branding: loadedBranding,
+            intervals: intervalData,
+            dashboardRefreshMs: refreshData.refetch_interval_ms,
+            probe: nextProbe,
+            servers: loadedServers,
+            shortLink: shortData.enable_short_link,
+            prefix: prefixData,
+            overrideScripts: overrideData.enable_override_scripts,
+            outputFormat: nextOutputFormat,
+            silent: silentData,
+            features: featureData.enable_management_features,
+            rootShortLinks: rootLinksData.enable_root_short_links,
+            agentLog: logData.agent_log_enabled,
+            defaultTemplate: defaultTemplateData.default_template_filename,
+            templates: templateData.templates ?? [],
+            redeemTemplate: redeemData.redeem_template,
+            security: secData,
+            requireEncryption: encryptData.require_encryption,
+            permissions: nextPermissions,
+            notifications: notifyData,
+            tgBot: nextTGBot,
+            apiToken: tokenData.token,
+            userSubscription: userSubscriptionData,
+            oauthConfig: oauthData,
+            panelAutoUpdate: typeof panelAutoUpdateValue === "boolean" ? panelAutoUpdateValue : panelAutoUpdate,
+          });
+        }
+      };
+
+      // 优先走聚合接口（1 次 HTTP 往返替代 28 次分散请求）；旧版控制端或测试环境自动平滑降级。
+      let bundleData: Record<string, unknown> | null = null;
+      try {
+        const bundle = await api.get<SettingsBundleResponse>("/api/admin/system-settings/bundle");
+        if (bundle?.success && bundle.data && typeof bundle.data === "object") {
+          bundleData = bundle.data;
+        }
+      } catch {
+        bundleData = null;
+      }
+
+      if (bundleData) {
+        const fromBundle = <T,>(key: string, label: string, fallback: T): T => {
+          if (Object.prototype.hasOwnProperty.call(bundleData, key) && bundleData[key] != null) {
+            successes += 1;
+            return bundleData[key] as T;
+          }
+          failures.push(label);
+          return fallback;
+        };
+        const autoUpdateBundle = bundleData.panel_auto_update as { auto_update_panel?: boolean } | undefined;
+        if (typeof autoUpdateBundle?.auto_update_panel === "boolean") {
+          panelAutoUpdateValue = autoUpdateBundle.auto_update_panel;
+        }
+        applyLoadedSettings(
+          fromBundle("master_url", "公开 URL", { master_url: location.origin }),
+          fromBundle("default_theme", "默认主题", { default_theme: "flat" }),
+          fromBundle("login_wallpaper", "登录壁纸", { login_wallpaper: "" }),
+          fromBundle("branding", "项目品牌", DEFAULT_BRANDING),
+          fromBundle("intervals", "采集间隔", { speed_collect_interval: 3, traffic_collect_interval: 60, traffic_check_interval: 120, heartbeat_interval: 30, report_interval: 1 }),
+          fromBundle("refetch_interval", "看板刷新", { refetch_interval_ms: 1000 }),
+          fromBundle("probe_disguise", "公开探针", defaultProbeDisguise),
+          fromBundle("remote_servers", "服务器列表", { success: false, servers: [] }),
+          fromBundle("short_link", "订阅短链", { enable_short_link: true }),
+          fromBundle("node_name_multiplier_prefix", "节点名前缀", { enabled: false, left: "「", right: "」" }),
+          fromBundle("override_scripts", "覆写脚本", { enable_override_scripts: false }),
+          fromBundle("subscription_output_format", "订阅格式", { subscription_output_format: "yaml" }),
+          fromBundle("silent_mode", "静默模式", { silent_mode: false, silent_mode_timeout: 15 }),
+          fromBundle("management_features", "管理功能", { enable_management_features: true }),
+          fromBundle("root_short_links", "根路径短链", { enable_root_short_links: false }),
+          fromBundle("agent_log", "Agent 日志", { agent_log_enabled: false }),
+          fromBundle("rule_templates", "规则模板", { templates: [] }),
+          fromBundle("default_template", "默认模板", { default_template_filename: "" }),
+          fromBundle("redeem_template", "兑换模板", { redeem_template: "" }),
+          fromBundle("security_settings", "登录安全", defaultSecurity),
+          fromBundle("require_encryption", "传输加密", { require_encryption: false }),
+          fromBundle("user_permissions", "用户权限", { config: defaultPermissions }),
+          fromBundle("notify_config", "通知设置", defaultNotify),
+          fromBundle("tgbot", "Telegram Bot", defaultTGBot),
+          fromBundle("api_token", "API Token", { token: "" }),
+          fromBundle("user_config", "用户订阅", defaultUserSubscription),
+          fromBundle("oauth_config", "快捷登录", defaultOAuthConfig),
+        );
+        return;
+      }
+
       const tolerant = async <T,>(label: string, operation: Promise<T>, fallback: T): Promise<T> => {
         try {
           const value = await operation;
@@ -846,33 +1059,16 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         tolerant("用户订阅", api.get<UserSubscriptionConfig>("/api/user/config"), defaultUserSubscription),
         tolerant("快捷登录", api.get<OAuthConfigState>("/api/admin/oauth/config"), defaultOAuthConfig),
       ]);
-      const loadedServers = serverData.servers ?? [];
-      const loadedProbe = normalizeProbeDisguise(probeData);
-      const loadedServerIDs = new Set(loadedServers.map((server) => server.id));
-      const loadedBranding = normalizeBranding(brandingData);
-      setMasterURL(master.master_url || location.origin); setTheme(themeData.default_theme); setWallpaper(wall.login_wallpaper); setBranding(loadedBranding);
-      if (!failures.includes("默认主题")) document.documentElement.dataset.styleTheme = themeData.default_theme;
-      if (!failures.includes("项目品牌")) onBrandingChange?.(loadedBranding);
-      if (!failures.includes("登录壁纸")) onWallpaperChange?.(wall.login_wallpaper);
-      setIntervals(intervalData); setDashboardRefreshMs(refreshData.refetch_interval_ms); setProbe({
-        ...loadedProbe,
-        server_ids: loadedProbe.server_ids_default
-          ? loadedServers.map((server) => server.id)
-          : loadedProbe.server_ids.filter((id) => loadedServerIDs.has(id)),
-      }); setServers(loadedServers); setShortLink(shortData.enable_short_link);
-      setPrefix(prefixData); setOverrideScripts(overrideData.enable_override_scripts); setOutputFormat(formatData.subscription_output_format === "json" ? "json" : "yaml");
-      setSilent(silentData); setFeatures(featureData.enable_management_features); setRootShortLinks(rootLinksData.enable_root_short_links); setAgentLog(logData.agent_log_enabled);
-      setTemplates(templateData.templates ?? []); setDefaultTemplate(defaultTemplateData.default_template_filename); setRedeemTemplate(redeemData.redeem_template);
-      setSecurity(secData); setRequireEncryption(encryptData.require_encryption); setPermissions({ ...permissionData.config, pages: [...new Set(permissionData.config.pages.map(page => page === "generator" ? "subscribe-files" : page))] }); setNotifications(notifyData);
-      setTGBot({ ...defaultTGBot, ...tgBotData, admin_tg_ids: tgBotData.admin_tg_ids ?? [] }); setTGBotAdminIDs(tgBotData.admin_tg_ids ?? []); setTGBotAdminIDDraft("");
-      setApiToken(tokenData.token); setUserSubscription(userSubscriptionData); setOAuthConfig(oauthData);
-      setLoaded(successes > 0);
-      setLoadFailures(failures);
-      if (failures.length) {
-        setError(successes > 0
-          ? `部分设置未能加载：${failures.join("、")}。其余设置仍可查看，保存前请先重试。`
-          : "全部设置加载失败，请检查控制端后重试。");
-      }
+      applyLoadedSettings(master, themeData, wall, brandingData, intervalData, refreshData, probeData, serverData, shortData, prefixData, overrideData, formatData, silentData, featureData, rootLinksData, logData, templateData, defaultTemplateData, redeemData, secData, encryptData, permissionData, notifyData, tgBotData, tokenData, userSubscriptionData, oauthData);
+      void api.get<{ auto_update_panel?: boolean }>("/api/admin/system-settings/panel-auto-update")
+        .then((response) => {
+          if (typeof response?.auto_update_panel === "boolean") {
+            setPanelAutoUpdate(response.auto_update_panel);
+          }
+        })
+        .catch(() => {
+          // Keep default-enabled fallback when optional auto-update endpoint is absent.
+        });
     } catch (reason) {
       setLoadFailures(["全部设置"]);
       setError(messageOf(reason, "设置加载失败"));
@@ -907,17 +1103,6 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
     }
   }, []);
 
-  const loadPanelAutoUpdate = useCallback(async () => {
-    try {
-      const response = await api.get<{ auto_update_panel?: boolean }>("/api/admin/system-settings/panel-auto-update");
-      if (typeof response?.auto_update_panel === "boolean") {
-        setPanelAutoUpdate(response.auto_update_panel);
-      }
-    } catch {
-      // Keep default-enabled fallback when optional auto-update endpoint is absent.
-    }
-  }, []);
-
   const togglePanelAutoUpdate = async (enabled: boolean) => {
     if (panelAutoUpdateSaving) return;
     setPanelAutoUpdateSaving(true);
@@ -927,6 +1112,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
       });
       const next = typeof saved?.auto_update_panel === "boolean" ? saved.auto_update_panel : enabled;
       setPanelAutoUpdate(next);
+      invalidateViewCache("settings-workbench");
       notify(next ? "已开启面板自动更新" : "已关闭面板自动更新");
     } catch (reason) {
       notify(messageOf(reason, "更新面板自动更新设置失败"), "error");
@@ -936,11 +1122,15 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
   };
 
   useEffect(() => {
-    void load();
+    void load(Boolean(initialCache));
+  }, [initialCache, load]);
+
+  useEffect(() => {
+    if (activeGroup !== "settings-maintenance" || maintenanceLoadedRef.current) return;
+    maintenanceLoadedRef.current = true;
     void checkUpdate();
-    void loadPanelAutoUpdate();
     void loadMihomoStatus();
-  }, [checkUpdate, load, loadMihomoStatus, loadPanelAutoUpdate]);
+  }, [activeGroup, checkUpdate, loadMihomoStatus]);
 
   const installMihomo = async (targetVersion?: string) => {
     setMihomoWorking(true);
@@ -978,7 +1168,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
     savingRef.current.add(key);
     setSaving(new Set(savingRef.current));
     setError("");
-    try { await operation(); notify(message); }
+    try { await operation(); invalidateViewCache("settings-workbench"); notify(message); }
     catch (reason) { const text = messageOf(reason, "保存失败"); setError(text); notify(text, "error"); }
     finally {
       savingRef.current.delete(key);
@@ -1365,7 +1555,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
           <SaveRow label="保存用户权限" saving={saving.has("permissions")} disabled={saving.size > 0 || loadFailures.length > 0} />
         </form>
         <SettingSection icon={<KeyRound size={19} />} title="管理 API Token" description="用于可信自动化调用；重新生成后旧 Token 立即失效"><div className="api-token-row"><code>{apiToken || "尚未生成"}</code><IconButton label="复制 API Token" disabled={!apiToken} onClick={() => void navigator.clipboard.writeText(apiToken).then(() => notify("API Token 已复制"))}><Copy size={16} /></IconButton></div><Button type="button" variant="danger" disabled={loadFailures.length > 0 || saving.size > 0} onClick={() => setConfirmTokenReset(true)}>重新生成 Token</Button></SettingSection>
-        <TwoFactorSettings notify={notify} />
+        {visitedGroups.has("settings-permissions") ? <TwoFactorSettings notify={notify} /> : null}
       </section>
 
       <form id="settings-oauth" className="settings-settings-group" role="tabpanel" aria-labelledby={settingsTabID("settings-oauth")} hidden={activeGroup !== "settings-oauth"} tabIndex={0} onSubmit={saveOAuth}>
@@ -1576,7 +1766,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
           onSwitchVersion={() => setMihomoVersionModalOpen(true)}
         />
         <BackupPanel notify={notify} />
-        <DebugLogsPanel notify={notify} />
+        {visitedGroups.has("settings-maintenance") ? <DebugLogsPanel notify={notify} /> : null}
       </section>
     </div> : null}
     {confirmTokenReset ? <ConfirmDialog title="重新生成 API Token" description="所有使用当前 Token 的脚本和集成都会立即失效，需要逐一替换。" confirmLabel="确认重新生成" working={saving.has("token")} onCancel={() => setConfirmTokenReset(false)} onConfirm={() => void regenerateToken()} /> : null}

@@ -253,35 +253,92 @@
   padding-top: 10px;
 }
 
-.nw-server-select {
+.nw-server-select-wrap {
+  position: relative;
   display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-height: 32px;
   height: 32px;
+  padding: 5px 9px 5px 11px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-soft);
-  padding: 3px 10px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-sm, 4px);
   cursor: pointer;
-  outline: none;
   transition: all 0.15s ease;
+  white-space: nowrap;
 }
 
-.nw-server-select:hover {
+.nw-server-select-wrap:hover {
   border-color: var(--border-strong);
   color: var(--text);
 }
 
-.nw-server-select:focus {
+.nw-server-select-wrap:focus-within {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
-.nw-server-select.is-active {
+.nw-server-select-wrap.is-active {
   border-color: color-mix(in srgb, var(--accent) 62%, var(--border-strong));
   background: var(--accent-soft);
   color: var(--accent-readable);
+}
+
+.nw-server-select-icon,
+.nw-server-select-chevron {
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+
+.nw-server-select-chevron {
+  opacity: 0.72;
+  margin-inline-start: -1px;
+}
+
+.nw-server-select-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.nw-server-select-count {
+  color: var(--text-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nw-server-select-wrap.is-active .nw-server-select-count {
+  color: currentColor;
+  opacity: 0.78;
+}
+
+:root .nw-server-filters select.nw-server-select,
+.nw-server-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0 !important;
+  margin: 0;
+  padding: 0 !important;
+  border: 0 !important;
+  opacity: 0;
+  cursor: pointer;
+  appearance: auto;
+  -webkit-appearance: menulist;
+}
+
+.nw-server-select option {
+  background: var(--surface);
+  color: var(--text);
 }
 
 .nw-tag-filters {
@@ -2014,7 +2071,8 @@
   }
 
   .nw-filter-group button,
-  .nw-filter-group select {
+  .nw-filter-group select,
+  .nw-filter-group .nw-server-select-wrap {
     flex: 0 0 auto;
   }
 

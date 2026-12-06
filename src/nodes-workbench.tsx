@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { getViewCache, setViewCache } from "./view-cache";
 import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import {
@@ -888,20 +889,47 @@ function downloadText(filename: string, content: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+interface NodesWorkbenchCache {
+  nodes: WorkbenchNode[];
+  offers: ManagedNodeOffer[];
+  latest: Record<number, SpeedResult>;
+  userConfig: UserNodeConfig | null;
+  userRouted: UserRoutedOutboundStatus | null;
+  userCreationContext: UserManagedCreationContext | null;
+  remoteServers: RemoteServer[];
+  forwards: ForwardRule[];
+  templates: TunnelTemplate[];
+  userGrants: TunnelGrant[];
+}
+
 export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
-  const [nodes, setNodes] = useState<WorkbenchNode[]>([]);
-  const [offers, setOffers] = useState<ManagedNodeOffer[]>([]);
-  const [latest, setLatest] = useState<Record<number, SpeedResult>>({});
+  const cacheKey = isAdmin ? "nodes:admin" : "nodes:user";
+  const initialCache = useMemo(() => getViewCache<NodesWorkbenchCache>(cacheKey), [cacheKey]);
+  const cacheDraftRef = useRef<NodesWorkbenchCache>(initialCache ?? {
+    nodes: [],
+    offers: [],
+    latest: {},
+    userConfig: null,
+    userRouted: null,
+    userCreationContext: null,
+    remoteServers: [],
+    forwards: [],
+    templates: [],
+    userGrants: [],
+  });
+  const [nodes, setNodes] = useState<WorkbenchNode[]>(() => initialCache?.nodes ?? []);
+  const [offers, setOffers] = useState<ManagedNodeOffer[]>(() => initialCache?.offers ?? []);
+  const [latest, setLatest] = useState<Record<number, SpeedResult>>(() => initialCache?.latest ?? {});
   const [tcping, setTCPing] = useState<Record<string | number, TCPingResult>>({});
-  const [userConfig, setUserConfig] = useState<UserNodeConfig | null>(null);
-  const [userRouted, setUserRouted] = useState<UserRoutedOutboundStatus | null>(null);
-  const [userCreationContext, setUserCreationContext] = useState<UserManagedCreationContext | null>(null);
+  const [userConfig, setUserConfig] = useState<UserNodeConfig | null>(() => initialCache?.userConfig ?? null);
+  const [userRouted, setUserRouted] = useState<UserRoutedOutboundStatus | null>(() => initialCache?.userRouted ?? null);
+  const [userCreationContext, setUserCreationContext] = useState<UserManagedCreationContext | null>(() => initialCache?.userCreationContext ?? null);
   const [userCreationError, setUserCreationError] = useState("");
-  const [manualOrder, setManualOrder] = useState<number[]>([]);
+  const [manualOrder, setManualOrder] = useState<number[]>(() => initialCache ? reconcileNodeOrder(initialCache.userConfig?.node_order, initialCache.nodes) : []);
   const [orderDirty, setOrderDirty] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
   const orderDirtyRef = useRef(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [error, setError] = useState("");
   const [viewMode, setViewMode] = useState<"nodes" | "servers">(() => {
     if (typeof window !== "undefined") {
@@ -912,7 +940,7 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
   });
   const [selectedServerName, setSelectedServerName] = useState<string | null>(null);
   const [expandedServers, setExpandedServers] = useState<Set<string>>(() => new Set());
-  const [remoteServers, setRemoteServers] = useState<RemoteServer[]>([]);
+  const [remoteServers, setRemoteServers] = useState<RemoteServer[]>(() => initialCache?.remoteServers ?? []);
   const [search, setSearch] = useState("");
   const [source, setSource] = useState<SourceFilter>("all");
   const [server, setServer] = useState("all");
@@ -921,9 +949,9 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
   const [sort, setSort] = useState<SortMode>("recent");
   const [enabledOnly, setEnabledOnly] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [forwards, setForwards] = useState<ForwardRule[]>([]);
-  const [templates, setTemplates] = useState<TunnelTemplate[]>([]);
-  const [userGrants, setUserGrants] = useState<TunnelGrant[]>([]);
+  const [forwards, setForwards] = useState<ForwardRule[]>(() => initialCache?.forwards ?? []);
+  const [templates, setTemplates] = useState<TunnelTemplate[]>(() => initialCache?.templates ?? []);
+  const [userGrants, setUserGrants] = useState<TunnelGrant[]>(() => initialCache?.userGrants ?? []);
   const [editingForward, setEditingForward] = useState<ForwardRule | undefined>();
   const [deletingForward, setDeletingForward] = useState<ForwardRule | undefined>();
   const [workingForwardID, setWorkingForwardID] = useState<string | number | null>(null);
@@ -943,57 +971,98 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
     if (!quiet) setLoading(true);
     setError("");
     if (!isAdmin) setUserCreationError("");
+
+    const persistCache = (patch: Partial<NodesWorkbenchCache>) => {
+      cacheDraftRef.current = { ...cacheDraftRef.current, ...patch };
+      setViewCache(cacheKey, cacheDraftRef.current);
+    };
+
+    // 全部请求同时发出，但只阻塞首屏渲染所必需的核心数据（节点列表 + 用户配置），
+    // 测速/托管目录/服务器/转发/隧道模板到达后渐进回填，避免任一慢接口拖慢整个模块打开。
+    const nodePromise = api.get<{ nodes?: WorkbenchNode[] }>("/api/admin/nodes");
+    const configPromise = api.get<UserNodeConfig>("/api/user/config");
+    const routedPromise = isAdmin ? Promise.resolve(null) : api.get<UserRoutedOutboundStatus>("/api/user/routed-outbound");
+    const speedPromise = isAdmin
+      ? api.get<{ results?: SpeedResult[] | null }>("/api/admin/speedtest/results?latest=1").catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] as SpeedResult[] });
+    const offerPromise = isAdmin
+      ? api.get<{ offers?: ManagedNodeOffer[] } | ManagedNodeOffer[]>("/api/admin/managed-node-offers").catch(() => ({ offers: [] }))
+      : Promise.resolve({ offers: [] as ManagedNodeOffer[] });
+    const creationPromise = isAdmin
+      ? Promise.resolve({ context: null as UserManagedCreationContext | null, error: "" })
+      : api.get<UserManagedCreationContext>("/api/user/managed-node-creation")
+        .then((context) => ({ context, error: "" }))
+        .catch((reason) => ({ context: null as UserManagedCreationContext | null, error: reasonMessage(reason, "服务器创建授权加载失败") }));
+    const serverPromise = isAdmin
+      ? api.get<ServerListResponse>("/api/admin/remote-servers").catch(() => ({ success: false, servers: [] }))
+      : Promise.resolve({ success: true, servers: [] as RemoteServer[] });
+    const forwardPromise = api.get<{ forwards?: ForwardRule[] }>(isAdmin ? "/api/admin/forwards" : "/api/user/forwards").catch(() => ({ forwards: [] as ForwardRule[] }));
+    const templateOrGrantPromise = isAdmin
+      ? api.get<unknown>("/api/admin/tunnel-templates").catch(() => ({ templates: [] }))
+      : api.get<unknown>("/api/user/tunnel-grants").catch(() => ({ grants: [] }));
+
+    void speedPromise.then((speedResponse) => {
+      if (requestID !== loadRequestRef.current) return;
+      const nextLatest = Object.fromEntries((speedResponse.results ?? []).map((item) => [item.node_id, item]));
+      setLatest(nextLatest);
+      persistCache({ latest: nextLatest });
+    });
+    void offerPromise.then((offerResponse) => {
+      if (requestID !== loadRequestRef.current) return;
+      const nextOffers = Array.isArray(offerResponse) ? offerResponse : offerResponse.offers ?? [];
+      setOffers(nextOffers);
+      persistCache({ offers: nextOffers });
+    });
+    void Promise.all([serverPromise, creationPromise]).then(([serverResponse, creationResponse]) => {
+      if (requestID !== loadRequestRef.current) return;
+      const nextServers = serverResponse?.servers ?? creationResponse?.context?.servers ?? [];
+      setUserCreationContext(creationResponse.context);
+      setUserCreationError(creationResponse.error);
+      setRemoteServers(nextServers);
+      persistCache({ userCreationContext: creationResponse.context, remoteServers: nextServers });
+    });
+    void forwardPromise.then((forwardResponse) => {
+      if (requestID !== loadRequestRef.current) return;
+      const nextForwards = forwardResponse?.forwards ?? [];
+      setForwards(nextForwards);
+      persistCache({ forwards: nextForwards });
+    });
+    void templateOrGrantPromise.then((templateOrGrantPayload) => {
+      if (requestID !== loadRequestRef.current) return;
+      if (isAdmin) {
+        const nextTemplates = extractList<TunnelTemplate>(templateOrGrantPayload, "tunnels", "templates");
+        setTemplates(nextTemplates);
+        persistCache({ templates: nextTemplates });
+      } else {
+        const grts = extractList<TunnelGrant>(templateOrGrantPayload, "grants", "tunnel_grants");
+        const nextTemplates = grts.map((g) => tunnelForGrant(g, [])).filter((item): item is TunnelTemplate => Boolean(item));
+        setUserGrants(grts);
+        setTemplates(nextTemplates);
+        persistCache({ userGrants: grts, templates: nextTemplates });
+      }
+    });
+
     try {
-      const [nodeResponse, speedResponse, configResponse, routedResponse, offerResponse, creationResponse, serverResponse, forwardResponse, templateOrGrantPayload] = await Promise.all([
-        api.get<{ nodes?: WorkbenchNode[] }>("/api/admin/nodes"),
-        isAdmin
-          ? api.get<{ results?: SpeedResult[] | null }>("/api/admin/speedtest/results?latest=1").catch(() => ({ results: [] }))
-          : Promise.resolve({ results: [] as SpeedResult[] }),
-        api.get<UserNodeConfig>("/api/user/config"),
-        isAdmin ? Promise.resolve(null) : api.get<UserRoutedOutboundStatus>("/api/user/routed-outbound"),
-        isAdmin
-          ? api.get<{ offers?: ManagedNodeOffer[] } | ManagedNodeOffer[]>("/api/admin/managed-node-offers").catch(() => ({ offers: [] }))
-          : Promise.resolve({ offers: [] as ManagedNodeOffer[] }),
-        isAdmin
-          ? Promise.resolve({ context: null, error: "" })
-          : api.get<UserManagedCreationContext>("/api/user/managed-node-creation")
-            .then((context) => ({ context, error: "" }))
-            .catch((reason) => ({ context: null, error: reasonMessage(reason, "服务器创建授权加载失败") })),
-        isAdmin
-          ? api.get<ServerListResponse>("/api/admin/remote-servers").catch(() => ({ success: false, servers: [] }))
-          : Promise.resolve({ success: true, servers: [] }),
-        api.get<{ forwards?: ForwardRule[] }>(isAdmin ? "/api/admin/forwards" : "/api/user/forwards").catch(() => ({ forwards: [] as ForwardRule[] })),
-        isAdmin
-          ? api.get<unknown>("/api/admin/tunnel-templates").catch(() => ({ templates: [] }))
-          : api.get<unknown>("/api/user/tunnel-grants").catch(() => ({ grants: [] })),
+      const [nodeResponse, configResponse, routedResponse] = await Promise.all([
+        nodePromise,
+        configPromise,
+        routedPromise,
       ]);
       if (requestID !== loadRequestRef.current) return;
       const list = nodeResponse.nodes ?? [];
       setNodes(list);
-      setForwards(forwardResponse?.forwards ?? []);
-      if (isAdmin) {
-        setTemplates(extractList<TunnelTemplate>(templateOrGrantPayload, "tunnels", "templates"));
-      } else {
-        const grts = extractList<TunnelGrant>(templateOrGrantPayload, "grants", "tunnel_grants");
-        setUserGrants(grts);
-        setTemplates(grts.map((g) => tunnelForGrant(g, [])).filter((item): item is TunnelTemplate => Boolean(item)));
-      }
-      setOffers(Array.isArray(offerResponse) ? offerResponse : offerResponse.offers ?? []);
       setUserConfig(configResponse);
       setUserRouted(routedResponse);
-      setUserCreationContext(creationResponse.context);
-      setUserCreationError(creationResponse.error);
-      setRemoteServers(serverResponse?.servers ?? creationResponse?.context?.servers ?? []);
       setManualOrder((current) => reconcileNodeOrder(orderDirtyRef.current ? current : configResponse.node_order, list));
-      setLatest(Object.fromEntries((speedResponse.results ?? []).map((item) => [item.node_id, item])));
       setSelected((current) => new Set([...current].filter((id) => list.some((node) => node.id === id))));
+      persistCache({ nodes: list, userConfig: configResponse, userRouted: routedResponse });
     } catch (reason) {
       if (requestID !== loadRequestRef.current) return;
       setError(reason instanceof Error ? reason.message : "节点列表加载失败");
     } finally {
       if (requestID === loadRequestRef.current) setLoading(false);
     }
-  }, [isAdmin]);
+  }, [cacheKey, isAdmin]);
 
   const activeGrants: TunnelGrant[] = useMemo(() => {
     if (isAdmin) {
@@ -1115,7 +1184,7 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
     setDialog({ kind: "config", node: syntheticNode, readOnly: true });
   };
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(Boolean(initialCache)); }, [initialCache, load]);
   useEffect(() => {
     if (!showTools) return;
     const closeOnPointerDown = (event: PointerEvent) => {
@@ -2053,19 +2122,29 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
                   <Server size={14} />全部服务器 <span>{sourceScopedNodes.length}</span>
                 </button>
                 {serverFilterOptions.length > 4 ? (
-                  <select
-                    aria-label="快速选择服务器"
-                    className={`nw-server-select ${server !== "all" ? "is-active" : ""}`}
-                    value={server}
-                    onChange={(event) => setServer(event.target.value)}
-                  >
-                    <option value="all">下拉直选 ({serverFilterOptions.length})</option>
-                    {serverFilterOptions.map((item) => (
-                      <option key={item} value={item}>
-                        {item} ({serverCounts[item]})
-                      </option>
-                    ))}
-                  </select>
+                  <span className={`nw-server-select-wrap ${server !== "all" ? "is-active" : ""}`}>
+                    <ListFilter size={14} className="nw-server-select-icon" aria-hidden="true" />
+                    <span className="nw-server-select-label" aria-hidden="true">
+                      {server === "all" ? "下拉直选" : server}
+                      <span className="nw-server-select-count">
+                        {server === "all" ? serverFilterOptions.length : serverCounts[server]}
+                      </span>
+                    </span>
+                    <ChevronDown size={13} className="nw-server-select-chevron" aria-hidden="true" />
+                    <select
+                      aria-label="快速选择服务器"
+                      className={`nw-server-select ${server !== "all" ? "is-active" : ""}`}
+                      value={server}
+                      onChange={(event) => setServer(event.target.value)}
+                    >
+                      <option value="all">下拉直选 ({serverFilterOptions.length})</option>
+                      {serverFilterOptions.map((item) => (
+                        <option key={item} value={item}>
+                          {item} ({serverCounts[item]})
+                        </option>
+                      ))}
+                    </select>
+                  </span>
                 ) : null}
                 {serverFilterOptions.map((item) => (
                   <button key={item} className={server === item ? "is-active" : ""} onClick={() => setServer(item)}>

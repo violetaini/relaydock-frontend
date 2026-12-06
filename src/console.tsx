@@ -43,6 +43,7 @@ import {
 import { api } from "./api";
 import { BrandMark, useBranding, type Branding } from "./brand";
 import { requestNavigation } from "./navigation-guard";
+import { invalidateViewCache } from "./view-cache";
 import { nextThemeMode, normalizeThemeMode, resolveThemeMode, type ThemeMode } from "./theme";
 import { TwoFactorSettings } from "./two-factor";
 import { DailyTrafficBarChart } from "./traffic-chart";
@@ -254,18 +255,10 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
     }
   }, [isPending, switchingTarget]);
 
-  useEffect(() => {
-    const win = typeof window !== "undefined" ? (window as unknown as { requestIdleCallback?: (cb: () => void) => number }) : null;
-    let timer: number | undefined;
-    if (win?.requestIdleCallback) {
-      win.requestIdleCallback(() => preloadAllModules());
-    } else if (typeof window !== "undefined") {
-      timer = window.setTimeout(() => preloadAllModules(), 1500);
-    }
-    return () => {
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, []);
+  const handleLogout = useCallback(() => {
+    invalidateViewCache();
+    onLogout();
+  }, [onLogout]);
 
   useEffect(() => {
     const updateIdentity = (event: Event) => {
@@ -449,7 +442,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
             </span>
             <span><strong>{identity.nickname || identity.username}</strong><small>{profile.is_admin ? "管理员" : "用户"}</small></span>
           </button>
-          <IconButton label="退出登录" onClick={onLogout}><LogOut size={18} /></IconButton>
+          <IconButton label="退出登录" onClick={handleLogout}><LogOut size={18} /></IconButton>
         </div>
       </aside>
 

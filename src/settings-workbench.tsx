@@ -742,6 +742,8 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
   const [updateLog, setUpdateLog] = useState<UpdateProgress[]>([]);
   const [updateRunError, setUpdateRunError] = useState("");
   const [confirmUpdate, setConfirmUpdate] = useState(false);
+  const [panelAutoUpdate, setPanelAutoUpdate] = useState(true);
+  const [panelAutoUpdateSaving, setPanelAutoUpdateSaving] = useState(false);
   const [mihomoStatus, setMihomoStatus] = useState<MihomoCoreStatus | null>(null);
   const [mihomoLoading, setMihomoLoading] = useState(true);
   const [mihomoWorking, setMihomoWorking] = useState(false);
@@ -905,11 +907,40 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
     }
   }, []);
 
+  const loadPanelAutoUpdate = useCallback(async () => {
+    try {
+      const response = await api.get<{ auto_update_panel?: boolean }>("/api/admin/system-settings/panel-auto-update");
+      if (typeof response?.auto_update_panel === "boolean") {
+        setPanelAutoUpdate(response.auto_update_panel);
+      }
+    } catch {
+      // Keep default-enabled fallback when optional auto-update endpoint is absent.
+    }
+  }, []);
+
+  const togglePanelAutoUpdate = async (enabled: boolean) => {
+    if (panelAutoUpdateSaving) return;
+    setPanelAutoUpdateSaving(true);
+    try {
+      const saved = await api.put<{ auto_update_panel?: boolean }>("/api/admin/system-settings/panel-auto-update", {
+        auto_update_panel: enabled,
+      });
+      const next = typeof saved?.auto_update_panel === "boolean" ? saved.auto_update_panel : enabled;
+      setPanelAutoUpdate(next);
+      notify(next ? "已开启面板自动更新" : "已关闭面板自动更新");
+    } catch (reason) {
+      notify(messageOf(reason, "更新面板自动更新设置失败"), "error");
+    } finally {
+      setPanelAutoUpdateSaving(false);
+    }
+  };
+
   useEffect(() => {
     void load();
     void checkUpdate();
+    void loadPanelAutoUpdate();
     void loadMihomoStatus();
-  }, [checkUpdate, load, loadMihomoStatus]);
+  }, [checkUpdate, load, loadMihomoStatus, loadPanelAutoUpdate]);
 
   const installMihomo = async (targetVersion?: string) => {
     setMihomoWorking(true);
@@ -1528,9 +1559,12 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
           progress={updateProgress}
           logs={updateLog}
           runError={updateRunError}
+          autoUpdateEnabled={panelAutoUpdate}
+          autoUpdateSaving={panelAutoUpdateSaving}
           notify={notify}
           onCheck={() => void checkUpdate()}
           onApply={() => setConfirmUpdate(true)}
+          onToggleAutoUpdate={(next) => void togglePanelAutoUpdate(next)}
         />
         <MihomoCorePanel
           status={mihomoStatus}
@@ -1617,7 +1651,7 @@ function BrandAssetField({ label, value, preview, onValueChange, onUpload, onRes
   </div>;
 }
 
-function SystemUpdatePanel({ info, checking, checkError, runState, progress, logs, runError, notify, onCheck, onApply }: {
+function SystemUpdatePanel({ info, checking, checkError, runState, progress, logs, runError, autoUpdateEnabled, autoUpdateSaving, notify, onCheck, onApply, onToggleAutoUpdate }: {
   info: UpdateInfo | null;
   checking: boolean;
   checkError: string;
@@ -1625,9 +1659,12 @@ function SystemUpdatePanel({ info, checking, checkError, runState, progress, log
   progress: UpdateProgress | null;
   logs: UpdateProgress[];
   runError: string;
+  autoUpdateEnabled: boolean;
+  autoUpdateSaving: boolean;
   notify: Notify;
   onCheck: () => void;
   onApply: () => void;
+  onToggleAutoUpdate: (enabled: boolean) => void;
 }) {
   const running = runState === "running" || runState === "restarting";
   const docker = info?.deployment_mode === "docker" || info?.update_scope === "none";
@@ -1700,10 +1737,21 @@ function SystemUpdatePanel({ info, checking, checkError, runState, progress, log
       {logs.length > 1 ? <ol className="system-update-log">{logs.map((entry, index) => <li key={`${entry.step}-${index}`}>{entry.message}</li>)}</ol> : null}
     </div> : null}
 
-    <div className="system-update-actions">
-      {info?.release_url ? <a className="button button-secondary" href={info.release_url} target="_blank" rel="noreferrer"><ExternalLink size={16} />查看发布页</a> : null}
-      <Button type="button" variant="secondary" onClick={onCheck} disabled={checking || running}><RefreshCw size={16} />{checking ? "正在检查" : "检查更新"}</Button>
-      <Button type="button" onClick={onApply} disabled={!canApply || running}><Download size={16} />立即更新</Button>
+    <div className="system-update-footer">
+      <div className="system-update-autoupdate-inline">
+        <Toggle
+          checked={autoUpdateEnabled}
+          disabled={autoUpdateSaving || running}
+          label="自动更新"
+          onChange={onToggleAutoUpdate}
+        />
+        {docker ? <span className="system-update-autoupdate-note">仅非 Docker 生效</span> : null}
+      </div>
+      <div className="system-update-actions">
+        {info?.release_url ? <a className="button button-secondary" href={info.release_url} target="_blank" rel="noreferrer"><ExternalLink size={16} />查看发布页</a> : null}
+        <Button type="button" variant="secondary" onClick={onCheck} disabled={checking || running}><RefreshCw size={16} />{checking ? "正在检查" : "检查更新"}</Button>
+        <Button type="button" onClick={onApply} disabled={!canApply || running}><Download size={16} />立即更新</Button>
+      </div>
     </div>
   </SettingSection>;
 }

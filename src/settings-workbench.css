@@ -115,6 +115,10 @@
 .system-update-progress.is-success .system-update-progress-track > span { background: var(--green); }
 .system-update-progress p { margin: 0; color: var(--text-soft); font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
 .system-update-log { max-height: 132px; margin: 0; padding: 9px 9px 9px 28px; overflow: auto; border-top: 1px solid var(--border); color: var(--text-soft); font-size: 12.5px; line-height: 1.6; }
+.system-update-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; padding-top: 2px; }
+.system-update-autoupdate-inline { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.system-update-autoupdate-inline .toggle-row { color: var(--text); font-weight: 600; font-size: 13.5px; }
+.system-update-autoupdate-note { color: var(--text-soft); font-size: 12px; }
 .system-update-actions { display: flex; justify-content: flex-end; align-items: center; gap: 9px; flex-wrap: wrap; }
 .system-update-actions .button { text-decoration: none; }
 @media (max-width: 680px) {
@@ -130,6 +134,7 @@
   .system-update-versions > div:nth-child(-n + 2) { border-bottom: 1px solid var(--border); }
   .system-update-component { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .system-update-component-state { grid-column: 1 / -1; }
+  .system-update-footer { align-items: stretch; flex-direction: column; }
   .system-update-actions { align-items: stretch; }
   .system-update-actions .button { flex: 1 1 150px; justify-content: center; }
   .tgbot-links { grid-template-columns: 1fr; }

@@ -61,6 +61,7 @@ function mockCompleteSettings(overrides: Record<string, unknown> = {}, failingPa
       },
     },
     "/api/admin/system-settings/api-token": { token: "" },
+    "/api/admin/system-settings/panel-auto-update": { auto_update_panel: true },
     "/api/admin/update/check": {
       current_version: "0.5.0", latest_version: "0.5.0", has_update: false,
       release_url: "https://github.com/violetaini/relaydock/releases/tag/v0.5.0",
@@ -885,5 +886,21 @@ describe("settings workbench", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "发送测试邮件" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/notify-config/test", { channel: "email" }));
+  });
+
+  it("loads and toggles panel auto-update default enabled setting in maintenance tab", async () => {
+    const notify = vi.fn();
+    mockCompleteSettings();
+    const put = vi.spyOn(api, "put").mockResolvedValue({ success: true, auto_update_panel: false } as never);
+    render(<SettingsWorkbenchPage notify={notify} />);
+
+    await openSettingsGroup("维护");
+    const toggle = await screen.findByRole("switch", { name: "自动更新" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/system-settings/panel-auto-update", { auto_update_panel: false }));
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(notify).toHaveBeenCalledWith("已关闭面板自动更新");
   });
 });

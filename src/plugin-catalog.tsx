@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, CheckCircle2, Download, Power, Puzzle, RefreshCw, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
 import { api } from "./api";
-import { Badge, Button, EmptyState, ErrorState, IconButton, PageHeader, Spinner } from "./ui";
+import { Badge, Button, EmptyState, ErrorState, IconButton, PageHeader, Spinner, Toggle } from "./ui";
 import "./plugin-marketplace.css";
 
 type OfficialPlugin = {
@@ -31,6 +31,9 @@ const actionMessages: Record<PluginAction, { pending: string; failure: string }>
 
 export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => void }) {
   const [plugins, setPlugins] = useState<OfficialPlugin[] | null>(null);
+  const [autoUpdateEnabled, setAutoUpdateEnabled] = useState(true);
+  const [autoUpdateSaving, setAutoUpdateSaving] = useState(false);
+  const [autoUpdateError, setAutoUpdateError] = useState("");
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -43,10 +46,14 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
   useEffect(() => {
     const request = new AbortController();
     const query = revision > 0 ? "?refresh=1" : "";
-    api.get<{ plugins: OfficialPlugin[]; catalog_unavailable?: boolean }>(`/api/admin/plugins${query}`, { signal: request.signal }).then((result) => {
+    api.get<{ plugins: OfficialPlugin[]; catalog_unavailable?: boolean; auto_update_enabled?: boolean }>(`/api/admin/plugins${query}`, { signal: request.signal }).then((result) => {
       if (!request.signal.aborted) {
         setPlugins(result.plugins);
         setCatalogUnavailable(result.catalog_unavailable === true);
+        if (typeof result.auto_update_enabled === "boolean") {
+          setAutoUpdateEnabled(result.auto_update_enabled);
+        }
+        setAutoUpdateError("");
       }
     }).catch(() => {
       if (!request.signal.aborted) setFailed(true);
@@ -93,6 +100,21 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
 
   const installedCount = plugins ? plugins.filter((item) => item.installed).length : 0;
   const enabledCount = plugins ? plugins.filter((item) => item.installed && item.enabled).length : 0;
+  const canManagePlugins = Boolean(plugins?.some((item) => item.can_manage));
+
+  async function toggleAutoUpdate(next: boolean) {
+    if (busy || failed || autoUpdateSaving || !canManagePlugins) return;
+    setAutoUpdateSaving(true);
+    setAutoUpdateError("");
+    try {
+      const saved = await api.put<{ enabled?: boolean }>("/api/admin/plugins/auto-update", { enabled: next });
+      setAutoUpdateEnabled(typeof saved?.enabled === "boolean" ? saved.enabled : next);
+    } catch {
+      setAutoUpdateError("暂时无法保存插件自动更新设置，请重试。");
+    } finally {
+      setAutoUpdateSaving(false);
+    }
+  }
 
   return <div className="plugin-marketplace">
     <PageHeader
@@ -106,11 +128,29 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
     {loading && !plugins ? <div className="plugin-marketplace-loading"><Spinner label="正在读取插件状态" /></div> : null}
     {plugins?.length === 0 && !failed && !catalogUnavailable ? <EmptyState icon={<Puzzle size={22} />} title="暂无可用插件" /> : null}
     {plugins?.length ? <>
-      <div className="plugin-marketplace-summary" aria-label="插件统计">
-        <span><Puzzle size={15} aria-hidden="true" />共 {plugins.length} 个扩展</span>
-        <span><CheckCircle2 size={15} aria-hidden="true" />已安装 {installedCount}</span>
-        <span><Power size={15} aria-hidden="true" />运行中 {enabledCount}</span>
+      <div className="plugin-marketplace-toolbar">
+        <div className="plugin-marketplace-summary" aria-label="插件统计">
+          <span><Puzzle size={15} aria-hidden="true" />共 {plugins.length} 个扩展</span>
+          <span><CheckCircle2 size={15} aria-hidden="true" />已安装 {installedCount}</span>
+          <span><Power size={15} aria-hidden="true" />运行中 {enabledCount}</span>
+        </div>
+        <div className="plugin-marketplace-autoupdate-pill" aria-label="插件自动更新策略">
+          {canManagePlugins ? (
+            <Toggle
+              checked={autoUpdateEnabled}
+              disabled={busy || failed || autoUpdateSaving}
+              label="自动更新"
+              onChange={(next) => void toggleAutoUpdate(next)}
+            />
+          ) : (
+            <span className="plugin-marketplace-autoupdate-readonly">
+              <span>自动更新</span>
+              <Badge tone={autoUpdateEnabled ? "good" : "neutral"}>{autoUpdateEnabled ? "开" : "关"}</Badge>
+            </span>
+          )}
+        </div>
       </div>
+      {autoUpdateError ? <p className="plugin-marketplace-error" role="alert">{autoUpdateError}</p> : null}
       <ul className="plugin-marketplace-grid" role="list" aria-label="官方插件">
         {plugins.map((plugin) => {
           const action = pending?.id === plugin.id ? pending.action : undefined;

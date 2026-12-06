@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { PluginsMarketplacePage } from "./plugin-catalog";
@@ -65,4 +65,28 @@ it("offers one-click plugin upgrade directly from catalog without rebuilding the
   await screen.findByText("v2.0.0");
   expect(post).toHaveBeenCalledWith("/api/admin/plugins/webssh/upgrade");
   expect(screen.queryByRole("button", { name: /更新至/ })).toBeNull();
+});
+
+it("renders the auto-update toggle enabled by default for the founder and hides mutating controls for other admins", async () => {
+  vi.spyOn(api, "get").mockResolvedValueOnce({
+    plugins: [{ ...plugin, can_manage: false }],
+    auto_update_enabled: true,
+  });
+  const first = render(<PluginsMarketplacePage onOpenAgents={vi.fn()} />);
+  expect(await screen.findByText("自动更新")).toBeVisible();
+  expect(screen.getByText("开")).toBeVisible();
+  expect(screen.queryByRole("switch", { name: "自动更新" })).toBeNull();
+  first.unmount();
+
+  vi.spyOn(api, "get").mockResolvedValueOnce({
+    plugins: [{ ...plugin, can_manage: true }],
+    auto_update_enabled: true,
+  });
+  const put = vi.spyOn(api, "put").mockResolvedValue({ enabled: false });
+  render(<PluginsMarketplacePage onOpenAgents={vi.fn()} />);
+  const toggle = await screen.findByRole("switch", { name: "自动更新" });
+  expect(toggle).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(toggle);
+  await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/plugins/auto-update", { enabled: false }));
+  expect(toggle).toHaveAttribute("aria-checked", "false");
 });

@@ -32,6 +32,14 @@
   flex: none;
 }
 
+.plugin-marketplace-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
 .plugin-marketplace-summary {
   display: flex;
   flex-wrap: wrap;
@@ -57,6 +65,33 @@
 .plugin-marketplace-summary > span svg {
   color: var(--accent);
   flex: none;
+}
+
+.plugin-marketplace-autoupdate-pill {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-low);
+  display: inline-flex;
+  align-items: center;
+}
+
+.plugin-marketplace-autoupdate-pill .toggle-row {
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.plugin-marketplace-autoupdate-readonly {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 650;
 }
 
 .plugin-marketplace-grid {

@@ -32,7 +32,7 @@ const actionMessages: Record<PluginAction, { pending: string; failure: string }>
   disable: { pending: "正在关闭…", failure: "暂时无法关闭插件，请重试。" },
 };
 
-export function PluginsMarketplacePage({ onOpenAgents, monitoringNode = "" }: { onOpenAgents: () => void; monitoringNode?: string }) {
+export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, monitoringNode = "" }: { onOpenAgents: () => void; onOpenProbeManagement?: () => void; monitoringNode?: string }) {
   const [plugins, setPlugins] = useState<OfficialPlugin[] | null>(null);
   const [autoUpdateEnabled, setAutoUpdateEnabled] = useState(true);
   const [autoUpdateSaving, setAutoUpdateSaving] = useState(false);
@@ -96,6 +96,7 @@ export function PluginsMarketplacePage({ onOpenAgents, monitoringNode = "" }: { 
       }
       setPlugins((current) => current?.map((entry) => entry.id === plugin.id ? updated : entry) ?? null);
       setConfirmUninstall("");
+      window.dispatchEvent(new CustomEvent("arcway:plugins-changed", { detail: { id: plugin.id, action } }));
       if (action === "uninstall") refresh();
     } catch {
       setSaveError({ id: plugin.id, message: messages.failure });
@@ -239,6 +240,7 @@ export function PluginsMarketplacePage({ onOpenAgents, monitoringNode = "" }: { 
                         <Power size={15} /><span>{action === switchAction ? actionMessages[switchAction].pending : plugin.enabled ? "全局关闭" : "全局启用"}</span>
                       </Button>
                       {webssh ? <Button variant="secondary" disabled={pending !== null} aria-label="前往服务管理" title="前往服务管理" onClick={onOpenAgents}><ArrowUpRight size={15} /><span>服务管理</span></Button> : null}
+                      {monitoring && plugin.enabled && onOpenProbeManagement ? <Button variant="secondary" disabled={pending !== null} aria-label="前往探针管理" title="前往探针管理" onClick={onOpenProbeManagement}><ArrowUpRight size={15} /><span>探针管理</span></Button> : null}
                       {monitoring && plugin.enabled ? <Button variant="secondary" disabled={pending !== null} aria-label="前往探针首页" title="前往探针首页" onClick={() => { location.assign("/?probe=1"); }}><ArrowUpRight size={15} /><span>探针首页</span></Button> : null}
                     </> : null}
                     <Button variant="danger" disabled={busy || failed} onClick={() => {

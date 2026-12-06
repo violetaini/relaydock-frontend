@@ -23,11 +23,25 @@ export type MonitoringNodeDetail = {
   last_report?: string;
   agent_started?: string;
 };
+type PingTaskMeta = {
+  key: string;
+  name: string;
+  type?: string;
+  target?: string;
+  interval_sec?: number;
+};
+type PingBucketPoint = {
+  at: number;
+  latency?: Record<string, number>;
+  failed?: Record<string, number>;
+};
 type History = {
   from: number;
   to: number;
   step: number;
   points: Record<string, number>[];
+  ping_tasks?: PingTaskMeta[];
+  ping_points?: PingBucketPoint[];
   visible: Record<string, boolean>;
   node: MonitoringNodeDetail;
 };
@@ -220,7 +234,15 @@ export function MonitoringDetailPage({
   }, []);
 
   function sendHistory() {
-    const data = history && { points: history.points, step: history.step, from: history.from, to: history.to, visible: history.visible };
+    const data = history && {
+      points: history.points,
+      ping_tasks: history.ping_tasks,
+      ping_points: history.ping_points,
+      step: history.step,
+      from: history.from,
+      to: history.to,
+      visible: history.visible,
+    };
     iframe.current?.contentWindow?.postMessage({
       kind: "relaydock-monitoring:history",
       history: data,

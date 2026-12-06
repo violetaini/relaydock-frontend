@@ -1,0 +1,512 @@
+.probe-mgmt {
+  display: grid;
+  gap: 18px;
+}
+
+.probe-mgmt-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.probe-mgmt-spin {
+  animation: probe-mgmt-spin 0.9s linear infinite;
+}
+
+@keyframes probe-mgmt-spin {
+  to { transform: rotate(360deg); }
+}
+
+.probe-mgmt-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+
+.probe-mgmt-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.probe-mgmt-tab:hover {
+  color: var(--ink);
+  background: var(--surface-subtle, rgba(128, 128, 128, 0.08));
+}
+
+.probe-mgmt-tab.is-active {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.probe-mgmt-tab-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.probe-mgmt-section {
+  display: grid;
+  gap: 14px;
+}
+
+.probe-mgmt-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.probe-mgmt-subtabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.probe-mgmt-subtab {
+  position: relative;
+  padding: 8px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.probe-mgmt-subtab:hover {
+  color: var(--ink);
+}
+
+.probe-mgmt-subtab.is-active {
+  color: var(--ink);
+}
+
+.probe-mgmt-subtab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+.probe-mgmt-subhint,
+.probe-mgmt-muted {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.probe-mgmt-loading {
+  padding: 36px 16px;
+  display: flex;
+  justify-content: center;
+}
+
+.probe-mgmt-table-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.probe-mgmt-table-scroll {
+  overflow-x: auto;
+}
+
+.probe-mgmt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.probe-mgmt-table thead th {
+  text-align: left;
+  padding: 12px 16px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.probe-mgmt-table tbody td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.probe-mgmt-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.probe-mgmt-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+
+.probe-mgmt-table tbody tr.is-disabled-metric td {
+  opacity: 0.62;
+}
+
+.probe-mgmt-name-cell,
+.probe-mgmt-server-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.probe-mgmt-servers-cell {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.probe-mgmt-more {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.probe-mgmt-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.probe-mgmt-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.probe-mgmt-col-actions {
+  width: 112px;
+  text-align: right;
+}
+
+.probe-mgmt-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.probe-mgmt-del-btn:hover {
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+.probe-mgmt-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.probe-mgmt-task-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-size: 12px;
+}
+
+.probe-mgmt-task-chip small {
+  color: var(--muted);
+  text-transform: uppercase;
+  font-size: 10.5px;
+}
+
+/* 数据库统计条 */
+.probe-mgmt-stats-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+}
+
+.probe-mgmt-stats-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+
+.probe-mgmt-stat {
+  display: grid;
+  gap: 3px;
+}
+
+.probe-mgmt-stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.probe-mgmt-stat strong {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 保留策略卡片 */
+.probe-mgmt-card {
+  display: grid;
+  gap: 16px;
+  padding: 20px 22px;
+}
+
+.probe-mgmt-card-head {
+  display: grid;
+  gap: 4px;
+}
+
+.probe-mgmt-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.probe-mgmt-card-title h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.probe-mgmt-card-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.probe-mgmt-buckets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(160px, 240px));
+  gap: 14px;
+}
+
+.probe-mgmt-bucket-field {
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.probe-mgmt-unit-input {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  padding-right: 12px;
+  transition: border-color 0.15s ease;
+}
+
+.probe-mgmt-unit-input:focus-within {
+  border-color: var(--accent);
+}
+
+.probe-mgmt-unit-input > input[type="number"] {
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 9px 12px;
+  color: var(--ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.probe-mgmt-unit-input em {
+  font-style: normal;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.probe-mgmt-card-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.probe-mgmt-metrics-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.probe-mgmt-col-days {
+  width: 136px;
+}
+
+.probe-mgmt-days-input {
+  width: 92px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.probe-mgmt-days-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* 添加 / 编辑表单 */
+.probe-mgmt-form {
+  display: grid;
+  gap: 14px;
+}
+
+.probe-mgmt-field-block {
+  display: grid;
+  gap: 8px;
+}
+
+.probe-mgmt-field-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.probe-mgmt-server-select-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.probe-mgmt-server-count {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.probe-mgmt-link-btn {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.probe-mgmt-server-picker {
+  display: grid;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.probe-mgmt-server-picker.is-inline {
+  max-height: 320px;
+  margin-bottom: 12px;
+}
+
+.probe-mgmt-server-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.probe-mgmt-server-option:hover {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.probe-mgmt-server-option.is-selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.probe-mgmt-task-opt-title {
+  font-weight: 600;
+}
+
+.probe-mgmt-server-option > :last-child {
+  margin-left: auto;
+}
+
+.probe-mgmt-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.probe-mgmt-server-option.is-selected .probe-mgmt-check {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.probe-mgmt-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.probe-mgmt-checkbox-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.probe-mgmt-checkbox-hint {
+  margin: -8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .probe-mgmt-buckets-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

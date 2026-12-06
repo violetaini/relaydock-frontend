@@ -26,6 +26,7 @@ import {
   PanelTop,
   Plus,
   Puzzle,
+  Radar,
   RefreshCw,
   Route,
   Search,
@@ -77,7 +78,7 @@ import {
 
 export { filterTrafficHistory } from "./home-dashboard";
 
-type PageKey = "dashboard" | "servers" | "nodes" | "forwarding" | "traffic" | "users" | "packages" | "certificates" | "templates" | "subscribeFiles" | "customRules" | "rulesConfig" | "settings" | "plugins" | "account";
+type PageKey = "dashboard" | "servers" | "nodes" | "forwarding" | "traffic" | "users" | "packages" | "certificates" | "templates" | "subscribeFiles" | "customRules" | "rulesConfig" | "probeManagement" | "settings" | "plugins" | "account";
 
 interface ToastState { message: string; tone: "success" | "error" }
 type LayoutMode = "top" | "side";
@@ -97,6 +98,7 @@ const ForwardingManagement = lazy(() => import("./forwarding-management").then((
 const ServicesWorkbenchPage = lazy(() => import("./services-workbench").then((module) => ({ default: module.ServicesWorkbenchPage })));
 const SettingsWorkbenchPage = lazy(() => import("./settings-workbench").then((module) => ({ default: module.SettingsWorkbenchPage })));
 const PluginsMarketplacePage = lazy(() => import("./plugin-catalog").then((module) => ({ default: module.PluginsMarketplacePage })));
+const ProbeManagementPage = lazy(() => import("./probe-management").then((module) => ({ default: module.ProbeManagementPage })));
 const TrafficWorkbenchPage = lazy(() => import("./traffic-workbench").then((module) => ({ default: module.TrafficWorkbenchPage })));
 const UsersWorkbenchPage = lazy(() => import("./users-workbench").then((module) => ({ default: module.UsersWorkbenchPage })));
 
@@ -113,6 +115,7 @@ const pageLoaders: Partial<Record<PageKey, () => Promise<unknown>>> = {
   servers: () => import("./services-workbench"),
   settings: () => import("./settings-workbench"),
   plugins: () => import("./plugin-catalog"),
+  probeManagement: () => import("./probe-management"),
   traffic: () => import("./traffic-workbench"),
   users: () => import("./users-workbench"),
 };
@@ -147,12 +150,13 @@ const pageTitles: Record<PageKey, string> = {
   subscribeFiles: "订阅管理",
   customRules: "覆写管理",
   rulesConfig: "规则配置",
+  probeManagement: "探针管理",
   settings: "系统设置",
   plugins: "插件市场",
   account: "账户中心",
 };
 
-const adminOnlyPages = ["servers", "users", "packages", "rulesConfig", "settings", "plugins"];
+const adminOnlyPages = ["servers", "users", "packages", "rulesConfig", "probeManagement", "settings", "plugins"];
 
 function resolvePage(isAdmin: boolean): PageKey {
   const candidate = location.hash.replace(/^#\/?/, "").split("?")[0] as PageKey;
@@ -242,6 +246,30 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
   const [permissionsRevision, setPermissionsRevision] = useState(0);
   const [controlState, setControlState] = useState<ControlState>("checking");
   const [identity, setIdentity] = useState(profile);
+  const [monitoringEnabled, setMonitoringEnabled] = useState(false);
+
+  useEffect(() => {
+    if (!profile.is_admin) {
+      setMonitoringEnabled(false);
+      return;
+    }
+    let cancelled = false;
+    const syncMonitoringNav = () => {
+      api.get<{ plugins?: Array<{ id: string; installed?: boolean; enabled?: boolean }> }>("/api/admin/plugins?installed=1", { skipCache: true })
+        .then((res) => {
+          if (cancelled) return;
+          const active = Boolean(res.plugins?.some((p) => p.id === "monitoring" && p.installed && p.enabled));
+          setMonitoringEnabled(active);
+        })
+        .catch(() => {});
+    };
+    syncMonitoringNav();
+    window.addEventListener("arcway:plugins-changed", syncMonitoringNav);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("arcway:plugins-changed", syncMonitoringNav);
+    };
+  }, [profile.is_admin]);
   const publicProbeURL = useMemo(() => {
     const target = new URL(location.href);
     target.hash = "";
@@ -428,6 +456,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
             {pageAllowed("templates", profile.is_admin, userPages) ? <NavItem active={page === "templates"} loading={switchingTarget === "templates"} icon={<Clipboard size={18} />} label="模板管理" onClick={() => navigate("templates")} onMouseEnter={() => preloadPageModule("templates")} /> : null}
             {pageAllowed("subscribeFiles", profile.is_admin, userPages) ? <NavItem active={page === "subscribeFiles"} loading={switchingTarget === "subscribeFiles"} icon={<FileText size={18} />} label="订阅管理" onClick={() => navigate("subscribeFiles")} onMouseEnter={() => preloadPageModule("subscribeFiles")} /> : null}
             {profile.is_admin ? <NavItem active={page === "plugins"} loading={switchingTarget === "plugins"} icon={<Puzzle size={18} />} label="插件市场" onClick={() => navigate("plugins")} onMouseEnter={() => preloadPageModule("plugins")} /> : null}
+            {profile.is_admin && monitoringEnabled ? <NavItem active={page === "probeManagement"} loading={switchingTarget === "probeManagement"} icon={<Radar size={18} />} label="探针管理" onClick={() => navigate("probeManagement")} onMouseEnter={() => preloadPageModule("probeManagement")} /> : null}
             {profile.is_admin ? <NavItem active={page === "settings"} loading={switchingTarget === "settings"} icon={<Settings size={18} />} label="系统设置" onClick={() => navigate("settings")} onMouseEnter={() => preloadPageModule("settings")} /> : null}
           </NavGroup>
         </nav>
@@ -494,8 +523,9 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
                 {page === "subscribeFiles" && pageAllowed(page, profile.is_admin, userPages) ? <SubscribeFilesPage canManage={profile.is_admin || Boolean(userPages?.includes("subscribe-files"))} isAdmin={profile.is_admin} notify={notify} onOpenCustomRules={pageAllowed("customRules", profile.is_admin, userPages) ? () => navigate("customRules") : undefined} onOpenRulesConfig={pageAllowed("templates", profile.is_admin, userPages) ? () => navigate("templates") : undefined} /> : null}
                 {page === "customRules" && pageAllowed(page, profile.is_admin, userPages) ? <CustomRulesWorkbenchPage notify={notify} /> : null}
                 {page === "rulesConfig" && profile.is_admin ? <RulesConfigWorkbenchPage notify={notify} /> : null}
+                {page === "probeManagement" && profile.is_admin ? <ProbeManagementPage notify={notify} onOpenPlugins={() => navigate("plugins")} /> : null}
                 {page === "settings" && profile.is_admin ? <SettingsWorkbenchPage telegramGroup={queryParams.get("group") === "tgbot"} notify={notify} onBrandingChange={onBrandingChange} onWallpaperChange={onWallpaperChange} /> : null}
-                {page === "plugins" && profile.is_admin ? <PluginsMarketplacePage onOpenAgents={() => navigate("servers")} monitoringNode={queryParams.get("monitoring") ?? ""} /> : null}
+                {page === "plugins" && profile.is_admin ? <PluginsMarketplacePage onOpenAgents={() => navigate("servers")} onOpenProbeManagement={() => navigate("probeManagement")} monitoringNode={queryParams.get("monitoring") ?? ""} /> : null}
                 {page === "account" ? <AccountWorkbenchPage notify={notify} /> : null}
               </Suspense>
             </LazyPageBoundary>

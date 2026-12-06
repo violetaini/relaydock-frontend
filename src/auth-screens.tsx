@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import {
   Activity,
   ArrowDown,
@@ -144,6 +144,8 @@ export function SetupScreen({ onComplete }: { onComplete: () => void }) {
   );
 }
 
+const MonitoringPanel = lazy(() => import("./monitoring-panel"));
+
 export interface PublicProbeServer {
   name?: string;
   country_code?: string;
@@ -178,6 +180,7 @@ export interface PublicProbeState {
   show_disk?: boolean;
   show_traffic?: boolean;
   show_speed?: boolean;
+  show_monitoring?: boolean;
   servers?: PublicProbeServer[];
 }
 
@@ -249,6 +252,7 @@ export function normalizePublicProbeState(value: unknown): PublicProbeState | nu
     show_disk: booleanValue(source.show_disk),
     show_traffic: booleanValue(source.show_traffic),
     show_speed: booleanValue(source.show_speed),
+    show_monitoring: booleanValue(source.show_monitoring),
     servers,
   };
 }
@@ -760,6 +764,7 @@ export function PublicProbeScreen({
             ) : null}
           </div>
         )}
+        {probe.show_monitoring ? <Suspense fallback={null}><MonitoringPanel isPublic theme={theme} /></Suspense> : null}
       </section>
     </main>
   );

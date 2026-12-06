@@ -103,3 +103,73 @@ test("installed WebSSH renderer relays terminal I/O from its sandbox", async ({ 
       messages.some((message) => message.type === "size" && (message.cols ?? 0) > 0);
   });
 });
+
+test("monitoring charts render the published archive and follow the public visibility flag", async ({ page }) => {
+  const path = process.env.RELAYDOCK_MONITORING_TEST_PACKAGE;
+  test.skip(!path, "Set RELAYDOCK_MONITORING_TEST_PACKAGE to the monitoring archive file.");
+  const archive = JSON.parse(await readFile(path!, "utf8"));
+  const hash = createHash("sha256").update(archive.script).digest("base64");
+  let shared = false;
+  let chartRequests = 0;
+  const from = 1786027200;
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    switch (url.pathname) {
+      case "/api/setup/status":
+        return route.fulfill({ json: { needs_setup: false } });
+      case "/api/public/probe-servers":
+        return route.fulfill({ json: { enabled: true, title: "测试探针", show_monitoring: shared, servers: [] } });
+      case "/api/public/probe-monitoring":
+        chartRequests++;
+        if (!url.searchParams.has("node")) return route.fulfill({ json: { nodes: [{ key: "example", name: "测试节点" }] } });
+        return route.fulfill({ json: {
+          from, to: from + 900, step: 60,
+          visible: { cpu: true, memory: true, disk: false, speed: true },
+          points: [
+            { at: from, cpu: 0, memory: 31, cloudflare: 18, cloudflare_failure: 0, download: 524288 },
+            { at: from + 60, cpu: 42, memory: 35, cloudflare: 23, cloudflare_failure: 0, download: 734003 },
+            { at: from + 180, cpu: 30, memory: 35, cloudflare_failure: 1, download: 1030042 },
+          ],
+        } });
+      case "/api/plugins/monitoring/renderer":
+        return route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          headers: {
+            "Content-Security-Policy": "sandbox allow-scripts; default-src 'none'; script-src 'sha256-" + hash +
+              "'; style-src 'unsafe-inline'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'",
+            "X-Frame-Options": "SAMEORIGIN",
+          },
+          body: "<!doctype html><html><head><meta charset=utf-8><style>" + archive.style +
+            "</style></head><body><main id=charts></main><script>" + archive.script + "</script></body></html>",
+        });
+      default:
+        return route.fulfill({ json: {} });
+    }
+  });
+  await page.goto("/?probe=1");
+  await expect(page.getByRole("heading", { name: "测试探针" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "延迟与性能监控" })).toHaveCount(0);
+  expect(chartRequests).toBe(0);
+
+  shared = true;
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "监控节点" })).toHaveValue("example");
+  const frame = page.frameLocator('iframe[title="延迟与性能历史图表"]');
+  await expect(frame.getByRole("heading", { name: "TCP 连接延迟" })).toBeVisible();
+  await expect(frame.getByRole("heading", { name: "节点网速" })).toBeVisible();
+  const latency = frame.locator(".chart-card").filter({ has: frame.getByRole("heading", { name: "TCP 连接延迟" }) });
+  const slider = latency.getByRole("slider");
+  await slider.focus();
+  await slider.press("Home");
+  await expect(latency.locator(".legend-value").first()).toHaveText("18 ms");
+  await slider.press("ArrowRight");
+  await expect(latency.locator(".legend-value").first()).toHaveText("23 ms");
+  await slider.press("ArrowRight");
+  await expect(latency.locator(".legend-value").first()).toHaveText("—");
+  await expect(frame.getByText("磁盘", { exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 420, height: 780 });
+  await expect(frame.getByRole("heading", { name: "节点网速" })).toBeVisible();
+  const bounds = await page.locator("iframe").boundingBox();
+  expect(bounds?.width).toBeLessThan(420);
+  expect(bounds?.height).toBeGreaterThan(500);
+});

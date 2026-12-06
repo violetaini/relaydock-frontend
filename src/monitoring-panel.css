@@ -1,0 +1,37 @@
+.monitoring-panel {
+  display: grid;
+  gap: 14px;
+  margin-block-start: 18px;
+  min-width: 0;
+  padding: clamp(14px, 2vw, 22px);
+  border: 1px solid var(--border, #52645a);
+  border-radius: 12px;
+  background: var(--surface, #f8f5f0);
+  color: var(--text, #28322d);
+}
+.monitoring-panel-header, .monitoring-panel-heading, .monitoring-panel-controls, .monitoring-panel-ranges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.monitoring-panel-header { justify-content: space-between; gap: 14px; }
+.monitoring-panel-heading { gap: 12px; }
+.monitoring-panel-heading h2 { margin: 0; font-size: 18px; font-weight: 700; }
+.monitoring-panel-heading p { margin: 2px 0 0; font-size: 12px; opacity: .78; }
+.monitoring-panel-controls select, .monitoring-panel button {
+  min-height: 36px;
+  padding: 5px 9px;
+  color: inherit;
+  border: 1px solid var(--border, #52645a);
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+}
+.monitoring-panel-controls select { max-width: min(270px, 78vw); background: var(--surface, #f8f5f0); }
+.monitoring-panel button { cursor: pointer; }
+.monitoring-panel button:hover, .monitoring-panel button[aria-pressed=true] { background: var(--accent-soft, #7b9a8740); }
+.monitoring-panel-refresh { display: inline-grid; place-items: center; }
+.monitoring-panel-frame { display: block; width: 100%; height: var(--chart-height); border: 0; }
+.public-probe .monitoring-panel { background: var(--probe-card-bg, var(--surface)); }

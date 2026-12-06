@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
-import { ArrowUpRight, CheckCircle2, Download, Power, Puzzle, RefreshCw, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Activity, ArrowUpRight, CheckCircle2, Download, Power, Puzzle, RefreshCw, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
 import { api } from "./api";
 import { Badge, Button, EmptyState, ErrorState, IconButton, PageHeader, Spinner, Toggle } from "./ui";
 import "./plugin-marketplace.css";
+
+const MonitoringPanel = lazy(() => import("./monitoring-panel"));
 
 type OfficialPlugin = {
   id: string;
@@ -13,20 +15,23 @@ type OfficialPlugin = {
   capability?: string;
   installed: boolean;
   enabled: boolean;
+  public?: boolean;
   can_manage: boolean;
   can_install: boolean;
   latest_version?: string;
   update_available?: boolean;
 };
 
-type PluginAction = "install" | "upgrade" | "uninstall" | "enable" | "disable";
+type PluginAction = "install" | "upgrade" | "uninstall" | "enable" | "disable" | "publish" | "unpublish";
 
 const actionMessages: Record<PluginAction, { pending: string; failure: string }> = {
   install: { pending: "正在安装…", failure: "安装失败，请刷新目录后重试。" },
   upgrade: { pending: "正在更新…", failure: "更新失败，请刷新目录后重试。" },
   uninstall: { pending: "正在卸载…", failure: "暂时无法卸载插件，请重试。" },
-  enable: { pending: "正在启用…", failure: "暂时无法启用 WebSSH，请重试。" },
-  disable: { pending: "正在关闭…", failure: "暂时无法关闭 WebSSH，请重试。" },
+  enable: { pending: "正在启用…", failure: "暂时无法启用插件，请重试。" },
+  disable: { pending: "正在关闭…", failure: "暂时无法关闭插件，请重试。" },
+  publish: { pending: "正在公开…", failure: "暂时无法公开监控图表，请重试。" },
+  unpublish: { pending: "正在隐藏…", failure: "暂时无法隐藏监控图表，请重试。" },
 };
 
 export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => void }) {
@@ -41,6 +46,13 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
   const [pending, setPending] = useState<{ id: string; action: PluginAction } | null>(null);
   const [confirmUninstall, setConfirmUninstall] = useState("");
   const [saveError, setSaveError] = useState<{ id: string; message: string } | null>(null);
+  const [showMonitoring, setShowMonitoring] = useState(false);
+  const monitoringAnchor = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (showMonitoring) monitoringAnchor.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }, [showMonitoring]);
+
   const busy = loading || pending !== null;
 
   useEffect(() => {
@@ -85,8 +97,9 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
         await api.delete<void>(`${path}/installation`);
         updated = { ...plugin, installed: false, enabled: false, can_install: false };
       } else {
-        const saved = await api.put<{ enabled: boolean }>(path, { enabled: action === "enable" });
-        updated = { ...plugin, enabled: saved.enabled };
+        const body = action === "publish" || action === "unpublish" ? { public: action === "publish" } : { enabled: action === "enable" };
+        const saved = await api.put<{ enabled: boolean; public?: boolean }>(path, body);
+        updated = { ...plugin, ...saved };
       }
       setPlugins((current) => current?.map((entry) => entry.id === plugin.id ? updated : entry) ?? null);
       setConfirmUninstall("");
@@ -155,6 +168,7 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
         {plugins.map((plugin) => {
           const action = pending?.id === plugin.id ? pending.action : undefined;
           const webssh = plugin.id === "webssh";
+          const monitoring = plugin.id === "monitoring";
           const switchAction = plugin.enabled ? "disable" : "enable";
           const capabilityLabel = plugin.capability === "webssh.v1" || plugin.capability === "webssh.v2"
             ? `终端 · ${plugin.capability}`
@@ -166,7 +180,7 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
             >
               <div className="plugin-marketplace-card-header">
                 <span className={`plugin-marketplace-icon${plugin.installed && plugin.enabled ? " is-active" : ""}`} aria-hidden="true">
-                  {webssh ? <SquareTerminal size={24} /> : <Puzzle size={24} />}
+                  {webssh ? <SquareTerminal size={24} /> : monitoring ? <Activity size={24} /> : <Puzzle size={24} />}
                 </span>
                 <div className="plugin-marketplace-title-wrap">
                   <h2 id={`market-plugin-${plugin.id}`}>{plugin.name}</h2>
@@ -178,7 +192,7 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
                 </div>
                 <div className="plugin-marketplace-badges">
                   {plugin.installed ? (
-                    webssh ? <Badge tone={plugin.enabled ? "good" : "neutral"}>{plugin.enabled ? "全局已启用" : "全局已关闭"}</Badge> : <Badge tone="good">已安装 v{plugin.version}</Badge>
+                    (webssh || monitoring) ? <Badge tone={plugin.enabled ? "good" : "neutral"}>{plugin.enabled ? "全局已启用" : "全局已关闭"}</Badge> : <Badge tone="good">已安装 v{plugin.version}</Badge>
                   ) : <Badge tone="neutral">官方扩展</Badge>}
                 </div>
               </div>
@@ -188,12 +202,22 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
                   <TerminalSquare size={15} aria-hidden="true" />
                   <span>{plugin.installed ? "已在「服务管理」各节点增加 SSH 快捷按钮，支持交互终端与文件管理。" : "支持独立按节点启停、交互终端与文件传输管理；安装后会在「服务管理」增加快捷 SSH 入口。"}</span>
                 </div> : null}
+                {monitoring && plugin.installed && plugin.enabled ? <div className="plugin-marketplace-highlight">
+                  <Activity size={15} aria-hidden="true" />
+                  <span>{plugin.public ? "已允许在公开探针首页显示图表" : "历史图表仅面板管理员可见"}</span>
+                  {plugin.can_manage ? <Button variant="secondary" disabled={busy || failed}
+                    onClick={() => void runAction(plugin, plugin.public ? "unpublish" : "publish")}>
+                    {plugin.public ? "关闭公开展示" : "在探针首页展示"}
+                  </Button> : null}
+                </div> : null}
                 {saveError?.id === plugin.id ? <p className="plugin-marketplace-error" role="alert">{saveError.message}</p> : null}
               </div>
               <footer className="plugin-marketplace-card-footer">
                 {(!plugin.installed || !webssh || !plugin.can_manage) ? <span className="plugin-marketplace-meta">
                   {!plugin.installed ? <span className="plugin-marketplace-publisher-note">{plugin.publisher} · v{plugin.version}</span> : !webssh ? <span className="plugin-marketplace-publisher-note">{plugin.publisher} · 已就绪</span> : !plugin.can_manage ? <span className="plugin-marketplace-publisher-note">仅安装创建者可管理</span> : null}
                 </span> : null}
+                {monitoring && plugin.installed && plugin.enabled ? <Button variant="secondary" onClick={() => setShowMonitoring((value) => !value)}
+                  aria-expanded={showMonitoring}><Activity size={15} />{showMonitoring ? "收起图表" : "查看图表"}</Button> : null}
                 {plugin.can_manage ? <div className="plugin-marketplace-actions">
                   {!plugin.installed ? <Button
                     disabled={busy || failed || !plugin.can_install}
@@ -213,13 +237,13 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
                         {action === "upgrade" ? <Spinner size={14} label={actionMessages.upgrade.pending} /> : <><Download size={15} /><span>更新至 v{plugin.latest_version}</span></>}
                       </Button>
                     ) : null}
-                    {webssh ? <>
+                    {webssh || monitoring ? <>
                       <Button variant="secondary" disabled={busy || failed} onClick={() => void runAction(plugin, switchAction)}
-                        title={plugin.enabled ? "全局关闭会断开现有终端" : undefined}
+                        title={plugin.enabled && webssh ? "全局关闭会断开现有终端" : undefined}
                       >
                         <Power size={15} /><span>{action === switchAction ? actionMessages[switchAction].pending : plugin.enabled ? "全局关闭" : "全局启用"}</span>
                       </Button>
-                      <Button variant="secondary" disabled={pending !== null} aria-label="前往服务管理" title="前往服务管理" onClick={onOpenAgents}><ArrowUpRight size={15} /><span>服务管理</span></Button>
+                      {webssh ? <Button variant="secondary" disabled={pending !== null} aria-label="前往服务管理" title="前往服务管理" onClick={onOpenAgents}><ArrowUpRight size={15} /><span>服务管理</span></Button> : null}
                     </> : null}
                     <Button variant="danger" disabled={busy || failed} onClick={() => {
                       setSaveError(null);
@@ -232,6 +256,9 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
           </li>;
         })}
       </ul>
+      {showMonitoring && plugins?.some((plugin) => plugin.id === "monitoring" && plugin.installed && plugin.enabled)
+        ? <div ref={monitoringAnchor}><Suspense fallback={<Spinner label="正在载入监控图表" />}><MonitoringPanel /></Suspense></div>
+        : null}
     </> : null}
   </div>;
 }

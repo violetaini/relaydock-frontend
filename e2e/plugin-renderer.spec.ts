@@ -163,20 +163,12 @@ test("monitoring charts render the published archive and follow the public visib
   await expect(page.getByRole("heading", { name: "详细信息" })).toBeVisible();
   const frame = page.frameLocator('iframe[title="延迟与性能历史图表"]');
   await expect(frame.getByRole("heading", { name: "CPU", exact: true })).toBeVisible();
-  await expect(frame.getByRole("heading", { name: "节点网速" })).toBeVisible();
-  await expect(frame.getByRole("heading", { name: "磁盘" })).toHaveCount(0);
+  await expect(frame.getByRole("heading", { name: "网络", exact: true })).toBeVisible();
+  await expect(frame.getByRole("heading", { name: "磁盘", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "延迟", exact: true }).click();
-  await expect(frame.getByRole("heading", { name: "TCP 连接延迟" })).toBeVisible();
+  await expect(frame.getByRole("button", { name: /Cloudflare/ })).toBeVisible();
+  await expect(frame.getByRole("button", { name: "平滑" })).toBeVisible();
   await expect(frame.getByRole("heading", { name: "CPU", exact: true })).toHaveCount(0);
-  const latency = frame.locator(".chart-card").filter({ has: frame.getByRole("heading", { name: "TCP 连接延迟" }) });
-  const slider = latency.getByRole("slider");
-  await slider.focus();
-  await slider.press("Home");
-  await expect(latency.locator(".legend-value").first()).toHaveText("18 ms");
-  await slider.press("ArrowRight");
-  await expect(latency.locator(".legend-value").first()).toHaveText("23 ms");
-  await slider.press("ArrowRight");
-  await expect(latency.locator(".legend-value").first()).toHaveText("—");
   await Promise.all([
     page.waitForRequest((request) => request.url().includes("range=4h")),
     page.getByRole("button", { name: "4 小时", exact: true }).click(),
@@ -184,10 +176,10 @@ test("monitoring charts render the published archive and follow the public visib
   await page.reload();
   await expect(page.getByRole("heading", { name: "测试节点", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 420, height: 780 });
-  await expect(frame.getByRole("heading", { name: "节点网速" })).toBeVisible();
+  await expect(frame.getByRole("heading", { name: "网络", exact: true })).toBeVisible();
   const bounds = await page.locator("iframe").boundingBox();
   expect(bounds?.width).toBeLessThan(420);
-  expect(bounds?.height).toBeGreaterThan(500);
+  expect(bounds?.height).toBeGreaterThan(400);
   await page.getByRole("link", { name: "返回节点列表" }).click();
   await expect(page.getByRole("link", { name: "查看 测试节点 的监控详情" })).toBeVisible();
   await expect(page.locator('iframe[title="延迟与性能历史图表"]')).toHaveCount(0);

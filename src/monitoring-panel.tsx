@@ -87,10 +87,22 @@ function durationSince(start: string) {
   return hours ? hours + " 小时 " + minutes % 60 + " 分钟" : minutes + " 分钟";
 }
 
+function parseLoadSummary(raw?: string): { load: string; processes: string } {
+  const parts = (raw || "").trim().split(/\s+/).filter(Boolean);
+  const load = parts.length >= 3 ? `${parts[0]} | ${parts[1]} | ${parts[2]}` : parts.join(" | ");
+  let processes = "";
+  if (parts.length >= 4 && parts[3].includes("/")) {
+    processes = parts[3].split("/")[1] || "";
+  }
+  return { load, processes };
+}
+
 function MonitorOverview({ node }: { node: MonitoringNodeDetail }) {
+  const parsedLoad = parseLoadSummary(node.loadavg);
   const facts = [
     { label: "CPU", icon: Cpu, value: node.cpu_pct === undefined ? "" : node.cpu_pct.toFixed(2) + "%" },
-    { label: "系统负载", icon: Gauge, value: node.loadavg ? node.loadavg.replace(/\s+/g, " | ") : "" },
+    { label: "系统负载", icon: Gauge, value: parsedLoad.load },
+    { label: "进程数", icon: Activity, value: parsedLoad.processes },
     { label: "内存", icon: MemoryStick, value: node.mem_total === undefined ? "" : formatBytes(node.mem_used) + " / " + formatBytes(node.mem_total) },
     { label: "磁盘", icon: HardDrive, value: node.disk_total === undefined ? "" : formatBytes(node.disk_used) + " / " + formatBytes(node.disk_total) },
     { label: "实时网络", icon: Network, value: node.upload_speed === undefined ? "" : "↑ " + formatBytes(node.upload_speed, true) + " | ↓ " + formatBytes(node.download_speed, true) },
@@ -200,7 +212,7 @@ export function MonitoringDetailPage({
     function resize(event: MessageEvent) {
       if (event.source !== iframe.current?.contentWindow || event.origin !== "null" ||
           event.data?.kind !== "relaydock-monitoring:resize" || !Number.isFinite(event.data.height)) return;
-      setHeight(Math.min(1900, Math.max(120, event.data.height)));
+      setHeight(Math.min(1900, Math.max(120, Math.ceil(event.data.height) + 6)));
       if (typeof event.data.detail === "boolean") setSeparateCharts(event.data.detail);
     }
     window.addEventListener("message", resize);
@@ -303,6 +315,7 @@ export function MonitoringDetailPage({
         title="延迟与性能历史图表"
         src="/api/plugins/monitoring/renderer"
         sandbox="allow-scripts"
+        scrolling="no"
         referrerPolicy="no-referrer"
         ref={iframe}
         onLoad={sendHistory}

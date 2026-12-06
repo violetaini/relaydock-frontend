@@ -459,6 +459,7 @@ export function App() {
   const leaveProbePreview = () => {
     const next = new URL(location.href);
     next.searchParams.delete("probe");
+    next.searchParams.delete("node");
     history.replaceState(null, "", `${next.pathname}${next.search}${next.hash}`);
     setProbePreview(false);
     if (state === "login") {

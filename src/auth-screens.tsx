@@ -144,10 +144,11 @@ export function SetupScreen({ onComplete }: { onComplete: () => void }) {
   );
 }
 
-const MonitoringPanel = lazy(() => import("./monitoring-panel"));
+const MonitoringDetailPage = lazy(() => import("./monitoring-panel").then((module) => ({ default: module.MonitoringDetailPage })));
 
 export interface PublicProbeServer {
   name?: string;
+  monitoring_key?: string;
   country_code?: string;
   upload_speed?: number;
   download_speed?: number;
@@ -210,6 +211,7 @@ function publicProbeServer(value: unknown): PublicProbeServer | null {
   const source = value as Record<string, unknown>;
   return {
     name: typeof source.name === "string" ? source.name : undefined,
+    monitoring_key: typeof source.monitoring_key === "string" && /^[a-f0-9]{32}$/.test(source.monitoring_key) ? source.monitoring_key : undefined,
     country_code: normalizeCountryCode(source.country_code),
     online: booleanValue(source.online),
     upload_speed: finiteNumber(source.upload_speed),
@@ -341,6 +343,8 @@ export function PublicProbeScreen({
 }) {
   const branding = useBranding();
   const servers = probe.servers ?? [];
+  const requestedNode = new URLSearchParams(window.location.search).get("node") ?? "";
+  const detailNode = probe.show_monitoring && /^[a-f0-9]{32}$/.test(requestedNode) ? requestedNode : "";
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [query, setQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "online" | "offline">("all");
@@ -443,7 +447,7 @@ export function PublicProbeScreen({
           </a>
 
           <div className="public-probe-controls" role="group" aria-label="快捷工具栏">
-            <button
+            {!detailNode ? <><button
               type="button"
               className="public-probe-icon-btn"
               aria-label="快速搜索"
@@ -478,6 +482,7 @@ export function PublicProbeScreen({
             >
               <List size={18} />
             </button>
+            </> : null}
             <button
               type="button"
               className="public-probe-icon-btn"
@@ -511,8 +516,9 @@ export function PublicProbeScreen({
         </div>
       </header>
       <section className="public-probe-content">
-        
-
+        {detailNode ? <Suspense fallback={<p role="status">正在载入节点监控…</p>}>
+          <MonitoringDetailPage key={detailNode} nodeKey={detailNode} backHref="?probe=1" isPublic theme={theme} />
+        </Suspense> : <>
         <div className="public-probe-summary" aria-label="服务器总览">
           <div className="public-probe-summary-cell public-probe-summary-card">
             <div className="public-probe-summary-icon is-online">
@@ -648,7 +654,7 @@ export function PublicProbeScreen({
               return (
                 <article
                   className={`public-probe-item ${server.online ? "is-online" : "is-offline"}`}
-                  key={`${server.name || "service"}-${index}`}
+                  key={server.monitoring_key ?? `${server.name || "service"}-${index}`}
                   style={{ "--public-probe-order": index } as CSSProperties}
                 >
                   <header className="public-probe-item-heading">
@@ -666,6 +672,10 @@ export function PublicProbeScreen({
                       <span>{server.online ? "在线" : "离线"}</span>
                     </span>
                   </header>
+                  {probe.show_monitoring && server.monitoring_key ? <a className="public-probe-detail-link"
+                    href={`?probe=1&node=${server.monitoring_key}`} aria-label={`查看 ${displayName} 的监控详情`}>
+                    <span>监控详情 <ArrowRight size={14} aria-hidden="true" /></span>
+                  </a> : null}
 
                   <div className={`public-probe-metrics public-probe-metrics-${Math.min(4, Math.max(1, visibleMetrics))}`}>
                     {showCPU && cpuPercent !== undefined ? (
@@ -764,7 +774,7 @@ export function PublicProbeScreen({
             ) : null}
           </div>
         )}
-        {probe.show_monitoring ? <Suspense fallback={null}><MonitoringPanel isPublic theme={theme} /></Suspense> : null}
+        </>}
       </section>
     </main>
   );

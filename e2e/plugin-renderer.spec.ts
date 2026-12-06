@@ -111,6 +111,7 @@ test("monitoring charts render the published archive and follow the public visib
   const hash = createHash("sha256").update(archive.script).digest("base64");
   let shared = false;
   let chartRequests = 0;
+  const nodeKey = "a".repeat(32);
   const from = 1786027200;
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
@@ -118,12 +119,15 @@ test("monitoring charts render the published archive and follow the public visib
       case "/api/setup/status":
         return route.fulfill({ json: { needs_setup: false } });
       case "/api/public/probe-servers":
-        return route.fulfill({ json: { enabled: true, title: "测试探针", show_monitoring: shared, servers: [] } });
+        return route.fulfill({ json: { enabled: true, title: "测试探针", show_name: true, show_monitoring: shared,
+          servers: [{ name: "测试节点", online: true, monitoring_key: shared ? nodeKey : undefined }] } });
       case "/api/public/probe-monitoring":
         chartRequests++;
-        if (!url.searchParams.has("node")) return route.fulfill({ json: { nodes: [{ key: "example", name: "测试节点" }] } });
+        expect(url.searchParams.get("node")).toBe(nodeKey);
+        expect(url.searchParams.get("detail")).toBe("1");
         return route.fulfill({ json: {
           from, to: from + 900, step: 60,
+          node: { name: "测试节点", online: true, country_code: "JP", cpu_pct: 30, mem_used: 512, mem_total: 1024 },
           visible: { cpu: true, memory: true, disk: false, speed: true },
           points: [
             { at: from, cpu: 0, memory: 31, cloudflare: 18, cloudflare_failure: 0, download: 524288 },
@@ -148,15 +152,22 @@ test("monitoring charts render the published archive and follow the public visib
   });
   await page.goto("/?probe=1");
   await expect(page.getByRole("heading", { name: "测试探针" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "延迟与性能监控" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "查看 测试节点 的监控详情" })).toHaveCount(0);
   expect(chartRequests).toBe(0);
 
   shared = true;
   await page.reload();
-  await expect(page.getByRole("combobox", { name: "监控节点" })).toHaveValue("example");
+  await page.getByRole("link", { name: "查看 测试节点 的监控详情" }).click();
+  await expect(page).toHaveURL(new RegExp("node=" + nodeKey));
+  await expect(page.getByRole("heading", { name: "测试节点", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "节点概况" })).toBeVisible();
   const frame = page.frameLocator('iframe[title="延迟与性能历史图表"]');
-  await expect(frame.getByRole("heading", { name: "TCP 连接延迟" })).toBeVisible();
+  await expect(frame.getByRole("heading", { name: "CPU", exact: true })).toBeVisible();
   await expect(frame.getByRole("heading", { name: "节点网速" })).toBeVisible();
+  await expect(frame.getByRole("heading", { name: "磁盘" })).toHaveCount(0);
+  await page.getByRole("button", { name: "延迟", exact: true }).click();
+  await expect(frame.getByRole("heading", { name: "TCP 连接延迟" })).toBeVisible();
+  await expect(frame.getByRole("heading", { name: "CPU", exact: true })).toHaveCount(0);
   const latency = frame.locator(".chart-card").filter({ has: frame.getByRole("heading", { name: "TCP 连接延迟" }) });
   const slider = latency.getByRole("slider");
   await slider.focus();
@@ -166,10 +177,18 @@ test("monitoring charts render the published archive and follow the public visib
   await expect(latency.locator(".legend-value").first()).toHaveText("23 ms");
   await slider.press("ArrowRight");
   await expect(latency.locator(".legend-value").first()).toHaveText("—");
-  await expect(frame.getByText("磁盘", { exact: true })).toHaveCount(0);
+  await Promise.all([
+    page.waitForRequest((request) => request.url().includes("range=4h")),
+    page.getByRole("button", { name: "4 小时", exact: true }).click(),
+  ]);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "测试节点", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 420, height: 780 });
   await expect(frame.getByRole("heading", { name: "节点网速" })).toBeVisible();
   const bounds = await page.locator("iframe").boundingBox();
   expect(bounds?.width).toBeLessThan(420);
   expect(bounds?.height).toBeGreaterThan(500);
+  await page.getByRole("link", { name: "返回节点列表" }).click();
+  await expect(page.getByRole("link", { name: "查看 测试节点 的监控详情" })).toBeVisible();
+  await expect(page.locator('iframe[title="延迟与性能历史图表"]')).toHaveCount(0);
 });

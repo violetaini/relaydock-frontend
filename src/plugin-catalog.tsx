@@ -5,6 +5,7 @@ import { Badge, Button, EmptyState, ErrorState, IconButton, PageHeader, Spinner,
 import "./plugin-marketplace.css";
 
 const MonitoringPanel = lazy(() => import("./monitoring-panel"));
+const MonitoringDetailPage = lazy(() => import("./monitoring-panel").then((module) => ({ default: module.MonitoringDetailPage })));
 
 type OfficialPlugin = {
   id: string;
@@ -34,7 +35,7 @@ const actionMessages: Record<PluginAction, { pending: string; failure: string }>
   unpublish: { pending: "正在隐藏…", failure: "暂时无法隐藏监控图表，请重试。" },
 };
 
-export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => void }) {
+export function PluginsMarketplacePage({ onOpenAgents, monitoringNode = "" }: { onOpenAgents: () => void; monitoringNode?: string }) {
   const [plugins, setPlugins] = useState<OfficialPlugin[] | null>(null);
   const [autoUpdateEnabled, setAutoUpdateEnabled] = useState(true);
   const [autoUpdateSaving, setAutoUpdateSaving] = useState(false);
@@ -54,8 +55,10 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
   }, [showMonitoring]);
 
   const busy = loading || pending !== null;
+  const isDetail = /^[1-9][0-9]*$/.test(monitoringNode);
 
   useEffect(() => {
+    if (isDetail) return;
     const request = new AbortController();
     const query = revision > 0 ? "?refresh=1" : "";
     api.get<{ plugins: OfficialPlugin[]; catalog_unavailable?: boolean; auto_update_enabled?: boolean }>(`/api/admin/plugins${query}`, { signal: request.signal }).then((result) => {
@@ -73,7 +76,7 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
       if (!request.signal.aborted) setLoading(false);
     });
     return () => request.abort();
-  }, [revision]);
+  }, [revision, isDetail]);
 
   function refresh() {
     setFailed(false);
@@ -127,6 +130,12 @@ export function PluginsMarketplacePage({ onOpenAgents }: { onOpenAgents: () => v
     } finally {
       setAutoUpdateSaving(false);
     }
+  }
+
+  if (isDetail) {
+    return <Suspense fallback={<Spinner label="正在载入节点监控" />}>
+      <MonitoringDetailPage key={monitoringNode} nodeKey={monitoringNode} backHref="#/plugins" />
+    </Suspense>;
   }
 
   return <div className="plugin-marketplace">

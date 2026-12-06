@@ -1841,6 +1841,20 @@ td { min-height: 62px; }
   box-shadow: 0 18px 40px -6px rgba(0, 0, 0, 0.5), 0 0 24px rgba(99, 102, 241, 0.16);
 }
 
+.public-probe-detail-link {
+  display: flex;
+  align-self: flex-end;
+  position: static;
+  gap: 6px;
+  margin-top: 7px;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 650;
+}
+.public-probe-detail-link > span { display: inline-flex; gap: 6px; align-items: center; }
+.public-probe-detail-link::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+.public-probe-item:has(.public-probe-detail-link:focus-visible) { outline: 2px solid var(--probe-border-accent); }
+
 .public-probe-item.is-offline {
   opacity: 0.72;
 }

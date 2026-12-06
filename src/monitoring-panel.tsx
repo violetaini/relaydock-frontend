@@ -6,7 +6,7 @@ import { formatBytes } from "./ui";
 import "./monitoring-panel.css";
 
 type Node = { key: string; name: string };
-type NodeDetail = {
+export type MonitoringNodeDetail = {
   name: string;
   online: boolean;
   country_code?: string;
@@ -29,7 +29,7 @@ type History = {
   step: number;
   points: Record<string, number>[];
   visible: Record<string, boolean>;
-  node: NodeDetail;
+  node: MonitoringNodeDetail;
 };
 type ChartMode = "performance" | "latency";
 type TimeWindow = "15m" | "1h" | "4h" | "24h" | "7d" | "custom";
@@ -87,31 +87,46 @@ function durationSince(start: string) {
   return hours ? hours + " 小时 " + minutes % 60 + " 分钟" : minutes + " 分钟";
 }
 
-function MonitorOverview({ node }: { node: NodeDetail }) {
+function MonitorOverview({ node }: { node: MonitoringNodeDetail }) {
   const facts = [
-    { label: "CPU 使用率", icon: Cpu, value: node.cpu_pct === undefined ? "" : node.cpu_pct.toFixed(1) + "%" },
-    { label: "系统负载", icon: Gauge, value: node.loadavg },
+    { label: "CPU", icon: Cpu, value: node.cpu_pct === undefined ? "" : node.cpu_pct.toFixed(2) + "%" },
+    { label: "系统负载", icon: Gauge, value: node.loadavg ? node.loadavg.replace(/\s+/g, " | ") : "" },
     { label: "内存", icon: MemoryStick, value: node.mem_total === undefined ? "" : formatBytes(node.mem_used) + " / " + formatBytes(node.mem_total) },
     { label: "磁盘", icon: HardDrive, value: node.disk_total === undefined ? "" : formatBytes(node.disk_used) + " / " + formatBytes(node.disk_total) },
-    { label: "节点网速", icon: Network, value: node.upload_speed === undefined ? "" : "↑ " + formatBytes(node.upload_speed, true) + " · ↓ " + formatBytes(node.download_speed, true) },
-    { label: "已用流量", icon: Gauge, value: node.traffic_used === undefined ? "" : formatBytes(node.traffic_used) + (node.traffic_limit ? " / " + formatBytes(node.traffic_limit) : "") },
-    { label: "Agent 运行时间", icon: Clock3, value: node.agent_started && node.online ? durationSince(node.agent_started) : "" },
+    { label: "实时网络", icon: Network, value: node.upload_speed === undefined ? "" : "↑ " + formatBytes(node.upload_speed, true) + " | ↓ " + formatBytes(node.download_speed, true) },
+    {
+      label: "总流量",
+      icon: Gauge,
+      value: node.traffic_used === undefined
+        ? ""
+        : formatBytes(node.traffic_used) + (node.traffic_limit ? " / " + formatBytes(node.traffic_limit) : " (不限额)"),
+    },
+    { label: "运行时间", icon: Clock3, value: node.agent_started && node.online ? durationSince(node.agent_started) : "" },
     { label: "最近上报", icon: Clock3, value: node.last_report ? new Date(node.last_report).toLocaleString("zh-CN") : "" },
   ].filter(({ value }) => value);
 
   if (!facts.length) return null;
   return <section className="monitoring-surface monitoring-overview" aria-labelledby="monitoring-overview-title">
-    <h2 id="monitoring-overview-title">节点概况</h2>
+    <h2 id="monitoring-overview-title">详细信息</h2>
     <dl>{facts.map(({ label, icon: Icon, value }) => <div key={label}>
-      <dt><Icon size={15} aria-hidden="true" />{label}</dt>
+      <dt><Icon size={13} aria-hidden="true" />{label}</dt>
       <dd>{value}</dd>
     </div>)}</dl>
   </section>;
 }
 
-export function MonitoringDetailPage({ nodeKey, backHref, isPublic = false, theme }: {
+export function MonitoringDetailPage({
+  nodeKey,
+  backHref,
+  onBack,
+  initialNode = null,
+  isPublic = false,
+  theme,
+}: {
   nodeKey: string;
   backHref: string;
+  onBack?: () => void;
+  initialNode?: MonitoringNodeDetail | null;
   isPublic?: boolean;
   theme?: string;
 }) {
@@ -124,18 +139,25 @@ export function MonitoringDetailPage({ nodeKey, backHref, isPublic = false, them
   const [custom, setCustom] = useState<{ from: number; to: number } | null>(null);
   const [customError, setCustomError] = useState("");
   const [history, setHistory] = useState<History | null>(null);
-  const [summary, setSummary] = useState<NodeDetail | null>(null);
+  const [summary, setSummary] = useState<MonitoringNodeDetail | null>(initialNode);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable" | "error">("loading");
   const [revision, setRevision] = useState(0);
-  const [height, setHeight] = useState(112);
-  const [separateCharts, setSeparateCharts] = useState(false);
+  const [height, setHeight] = useState(320);
+  const [separateCharts, setSeparateCharts] = useState(true);
   const [documentTheme, setDocumentTheme] = useState(() => document.documentElement.dataset.theme);
+  const [styleTheme, setStyleTheme] = useState(() => document.documentElement.dataset.styleTheme || "");
   const iframe = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
-    if (theme) return;
-    const observer = new MutationObserver(() => setDocumentTheme(document.documentElement.dataset.theme));
-    observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+    if (initialNode && !summary) setSummary(initialNode);
+  }, [initialNode, summary]);
+
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      if (!theme) setDocumentTheme(document.documentElement.dataset.theme);
+      setStyleTheme(document.documentElement.dataset.styleTheme || "");
+    });
+    observer.observe(document.documentElement, { attributeFilter: ["data-theme", "data-style-theme"] });
     return () => observer.disconnect();
   }, [theme]);
 
@@ -178,8 +200,8 @@ export function MonitoringDetailPage({ nodeKey, backHref, isPublic = false, them
     function resize(event: MessageEvent) {
       if (event.source !== iframe.current?.contentWindow || event.origin !== "null" ||
           event.data?.kind !== "relaydock-monitoring:resize" || !Number.isFinite(event.data.height)) return;
-      setHeight(Math.min(1900, Math.max(55, event.data.height)));
-      setSeparateCharts(event.data.detail === true);
+      setHeight(Math.min(1900, Math.max(120, event.data.height)));
+      if (typeof event.data.detail === "boolean") setSeparateCharts(event.data.detail);
     }
     window.addEventListener("message", resize);
     return () => window.removeEventListener("message", resize);
@@ -188,13 +210,19 @@ export function MonitoringDetailPage({ nodeKey, backHref, isPublic = false, them
   function sendHistory() {
     const data = history && { points: history.points, step: history.step, from: history.from, to: history.to, visible: history.visible };
     iframe.current?.contentWindow?.postMessage({
-      kind: "relaydock-monitoring:history", history: data, mode, theme: theme ?? documentTheme,
+      kind: "relaydock-monitoring:history",
+      history: data,
+      node: summary,
+      mode,
+      theme: theme ?? documentTheme,
+      glass: isPublic,
+      font: styleTheme === "flat" ? "serif" : "sans",
     }, "*");
   }
 
   useEffect(() => {
     sendHistory();
-  }, [history, mode, theme, documentTheme]);
+  }, [history, summary, mode, theme, documentTheme, isPublic, styleTheme]);
 
   function selectRange(next: TimeWindow) {
     setCustomOpen(next === "custom");
@@ -222,14 +250,26 @@ export function MonitoringDetailPage({ nodeKey, backHref, isPublic = false, them
 
   return <div className="monitoring-detail">
     <header className="monitoring-surface monitoring-node-header">
-      <a className="monitoring-back" href={backHref} aria-label="返回节点列表" title="返回节点列表"><ArrowLeft size={20} /></a>
+      <a
+        className="monitoring-back"
+        href={backHref}
+        aria-label="返回节点列表"
+        title="返回节点列表"
+        onClick={(event) => {
+          if (!onBack || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+          event.preventDefault();
+          onBack();
+        }}
+      >
+        <ArrowLeft size={17} />
+      </a>
       <div className="monitoring-node-title">
-        {summary?.country_code ? <CountryFlag countryCode={summary.country_code} fallbackSize={22} /> : <Server size={23} aria-hidden="true" />}
+        {summary?.country_code ? <CountryFlag countryCode={summary.country_code} fallbackSize={20} /> : <Server size={19} aria-hidden="true" />}
         <h1>{summary?.name || "节点监控"}</h1>
+        {summary ? <span className={"monitoring-status " + (summary.online ? "is-online" : "is-offline")}>
+          <i />{summary.online ? "在线" : "离线"}
+        </span> : null}
       </div>
-      {summary ? <span className={"monitoring-status " + (summary.online ? "is-online" : "is-offline")}>
-        <i />{summary.online ? "在线" : "离线"}
-      </span> : null}
     </header>
 
     {summary ? <MonitorOverview node={summary} /> : null}
@@ -239,29 +279,36 @@ export function MonitoringDetailPage({ nodeKey, backHref, isPublic = false, them
       监控数据读取失败。 <button type="button" onClick={() => setRevision((n) => n + 1)}>重试</button>
     </p> : null}
     {status === "ready" ? <>
-      <div className="monitoring-surface monitoring-toolbar">
-        {separateCharts ? <div className="monitoring-segment" role="group" aria-label="图表类型">
-          <button type="button" aria-pressed={mode === "performance"} onClick={() => setMode("performance")}><Activity size={16} />性能</button>
-          <button type="button" aria-pressed={mode === "latency"} onClick={() => setMode("latency")}><Gauge size={16} />延迟</button>
+      <div className="monitoring-toolbar-bar">
+        {separateCharts ? <div className="monitoring-surface monitoring-segment" role="group" aria-label="图表类型">
+          <button type="button" aria-pressed={mode === "performance"} onClick={() => setMode("performance")}>负载</button>
+          <button type="button" aria-pressed={mode === "latency"} onClick={() => setMode("latency")}>延迟</button>
         </div> : null}
-        <div className="monitoring-toolbar-controls">
+        <div className="monitoring-surface monitoring-toolbar-controls">
           <div className="monitoring-segment monitoring-ranges" role="group" aria-label="时间范围">
             {windows.map(({ value, label }) => <button key={value} type="button"
               aria-pressed={range === value || (value === "custom" && customOpen)} onClick={() => selectRange(value)}>{label}</button>)}
           </div>
           <button type="button" className="monitoring-refresh" title="刷新图表" aria-label="刷新图表"
-            onClick={() => setRevision((n) => n + 1)}><RefreshCw size={16} /></button>
+            onClick={() => setRevision((n) => n + 1)}><RefreshCw size={14} /></button>
         </div>
-        {customOpen ? <form className="monitoring-custom" onSubmit={applyCustom}>
+        {customOpen ? <form className="monitoring-surface monitoring-custom" onSubmit={applyCustom}>
           <label>开始时间<input type="datetime-local" value={customStart} required onChange={(e) => setCustomStart(e.target.value)} /></label>
           <label>结束时间<input type="datetime-local" value={customEnd} required onChange={(e) => setCustomEnd(e.target.value)} /></label>
           <button type="submit">应用时间范围</button>
           {customError ? <span role="alert">{customError}</span> : null}
         </form> : null}
       </div>
-      <iframe title="延迟与性能历史图表" src="/api/plugins/monitoring/renderer" sandbox="allow-scripts"
-        referrerPolicy="no-referrer" ref={iframe} onLoad={sendHistory} className="monitoring-panel-frame"
-        style={{ "--chart-height": height + "px" } as CSSProperties} />
+      <iframe
+        title="延迟与性能历史图表"
+        src="/api/plugins/monitoring/renderer"
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+        ref={iframe}
+        onLoad={sendHistory}
+        className="monitoring-panel-frame"
+        style={{ "--chart-height": height + "px" } as CSSProperties}
+      />
     </> : null}
   </div>;
 }

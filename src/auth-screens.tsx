@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Check,
   CheckCircle2,
+  ChevronRight,
   CircleUserIcon,
   DollarSign,
   Cpu,
@@ -343,8 +344,55 @@ export function PublicProbeScreen({
 }) {
   const branding = useBranding();
   const servers = probe.servers ?? [];
-  const requestedNode = new URLSearchParams(window.location.search).get("node") ?? "";
+  const readNodeFromLocation = () =>
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("node") ?? "" : "";
+  const [requestedNode, setRequestedNode] = useState(readNodeFromLocation);
+
+  useEffect(() => {
+    const syncFromURL = () => setRequestedNode(readNodeFromLocation());
+    window.addEventListener("popstate", syncFromURL);
+    return () => window.removeEventListener("popstate", syncFromURL);
+  }, []);
+
   const detailNode = probe.show_monitoring && /^[a-f0-9]{32}$/.test(requestedNode) ? requestedNode : "";
+  const detailServer = useMemo(() => {
+    if (!detailNode) return null;
+    const idx = servers.findIndex((s) => s.monitoring_key === detailNode);
+    if (idx < 0) return null;
+    const s = servers[idx];
+    return {
+      name: probe.show_name && s.name ? s.name : `服务器 #${idx + 1}`,
+      online: Boolean(s.online),
+      country_code: s.country_code,
+      cpu_pct: s.cpu_pct,
+      loadavg: s.loadavg,
+      mem_used: s.mem_used,
+      mem_total: s.mem_total,
+      disk_used: s.disk_used,
+      disk_total: s.disk_total,
+      upload_speed: s.upload_speed,
+      download_speed: s.download_speed,
+      traffic_used: s.traffic_used,
+      traffic_limit: s.traffic_limit,
+    };
+  }, [detailNode, probe.show_name, servers]);
+
+  const buildProbeURL = (nodeKey: string) => {
+    const params = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+    if (nodeKey) params.set("node", nodeKey);
+    else params.delete("node");
+    const qs = params.toString();
+    return qs ? `?${qs}` : (typeof window !== "undefined" ? window.location.pathname || "/" : "/");
+  };
+
+  const navigateDetail = (nodeKey: string) => {
+    const target = buildProbeURL(nodeKey);
+    if (typeof window !== "undefined" && window.history?.pushState) {
+      window.history.pushState(null, "", target);
+    }
+    setRequestedNode(nodeKey);
+    if (typeof window !== "undefined") window.scrollTo?.({ top: 0, behavior: "instant" as ScrollBehavior });
+  };
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [query, setQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "online" | "offline">("all");
@@ -516,8 +564,16 @@ export function PublicProbeScreen({
         </div>
       </header>
       <section className="public-probe-content">
-        {detailNode ? <Suspense fallback={<p role="status">正在载入节点监控…</p>}>
-          <MonitoringDetailPage key={detailNode} nodeKey={detailNode} backHref="?probe=1" isPublic theme={theme} />
+        {detailNode ? <Suspense fallback={<p className="monitoring-surface monitoring-message" role="status">正在载入节点监控…</p>}>
+          <MonitoringDetailPage
+            key={detailNode}
+            nodeKey={detailNode}
+            backHref={buildProbeURL("")}
+            onBack={() => navigateDetail("")}
+            initialNode={detailServer}
+            isPublic
+            theme={theme}
+          />
         </Suspense> : <>
         <div className="public-probe-summary" aria-label="服务器总览">
           <div className="public-probe-summary-cell public-probe-summary-card">
@@ -651,12 +707,27 @@ export function PublicProbeScreen({
               const displayName = probe.show_name && server.name ? server.name : `服务器 #${index + 1}`;
               const countryTag = server.country_code ? server.country_code.toUpperCase() : undefined;
 
+              const canInspect = Boolean(probe.show_monitoring && server.monitoring_key);
+              const detailHref = canInspect ? buildProbeURL(server.monitoring_key!) : "";
+
               return (
                 <article
-                  className={`public-probe-item ${server.online ? "is-online" : "is-offline"}`}
+                  className={`public-probe-item ${server.online ? "is-online" : "is-offline"}${canInspect ? " is-clickable" : ""}`}
                   key={server.monitoring_key ?? `${server.name || "service"}-${index}`}
                   style={{ "--public-probe-order": index } as CSSProperties}
                 >
+                  {canInspect ? (
+                    <a
+                      className="public-probe-card-link"
+                      href={detailHref}
+                      aria-label={`查看 ${displayName} 的监控详情`}
+                      onClick={(event) => {
+                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                        event.preventDefault();
+                        navigateDetail(server.monitoring_key!);
+                      }}
+                    />
+                  ) : null}
                   <header className="public-probe-item-heading">
                     <div className="public-probe-header-left">
                       <span className="public-probe-country" title={server.country_code || "地区未知"}>
@@ -667,15 +738,14 @@ export function PublicProbeScreen({
                         <strong className="public-probe-node-name" title={displayName}>{displayName}</strong>
                       </div>
                     </div>
-                    <span className={`public-probe-status-pill ${server.online ? "is-online" : "is-offline"}`}>
-                      <i className="public-probe-pulse-dot" />
-                      <span>{server.online ? "在线" : "离线"}</span>
-                    </span>
+                    <div className="public-probe-header-right">
+                      <span className={`public-probe-status-pill ${server.online ? "is-online" : "is-offline"}`}>
+                        <i className="public-probe-pulse-dot" />
+                        <span>{server.online ? "在线" : "离线"}</span>
+                      </span>
+                      {canInspect ? <ChevronRight size={14} className="public-probe-card-arrow" aria-hidden="true" /> : null}
+                    </div>
                   </header>
-                  {probe.show_monitoring && server.monitoring_key ? <a className="public-probe-detail-link"
-                    href={`?probe=1&node=${server.monitoring_key}`} aria-label={`查看 ${displayName} 的监控详情`}>
-                    <span>监控详情 <ArrowRight size={14} aria-hidden="true" /></span>
-                  </a> : null}
 
                   <div className={`public-probe-metrics public-probe-metrics-${Math.min(4, Math.max(1, visibleMetrics))}`}>
                     {showCPU && cpuPercent !== undefined ? (

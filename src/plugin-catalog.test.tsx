@@ -90,3 +90,24 @@ it("renders the auto-update toggle enabled by default for the founder and hides 
   await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/plugins/auto-update", { enabled: false }));
   expect(toggle).toHaveAttribute("aria-checked", "false");
 });
+
+it("renders monitoring plugin card with probe homepage shortcut and no separate public toggle", async () => {
+  const monitoringPlugin = {
+    id: "monitoring",
+    name: "延迟与性能监控",
+    version: "1.2.0",
+    publisher: "RelayDock",
+    capability: "monitoring.v1",
+    description: "在探针首页点击服务器卡片进入详情页，查看性能与延迟图表。",
+    installed: true,
+    enabled: true,
+    can_install: false,
+    can_manage: true,
+  };
+  vi.spyOn(api, "get").mockResolvedValue({ plugins: [monitoringPlugin], auto_update_enabled: true });
+  render(<PluginsMarketplacePage onOpenAgents={vi.fn()} />);
+
+  expect(await screen.findByRole("button", { name: "前往探针首页" })).toHaveTextContent("探针首页");
+  expect(screen.queryByRole("button", { name: /查看图表|收起图表/ })).toBeNull();
+  expect(screen.queryByRole("switch", { name: "探针首页展示" })).toBeNull();
+});

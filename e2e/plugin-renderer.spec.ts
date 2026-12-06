@@ -160,7 +160,7 @@ test("monitoring charts render the published archive and follow the public visib
   await page.getByRole("link", { name: "查看 测试节点 的监控详情" }).click();
   await expect(page).toHaveURL(new RegExp("node=" + nodeKey));
   await expect(page.getByRole("heading", { name: "测试节点", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "节点概况" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "详细信息" })).toBeVisible();
   const frame = page.frameLocator('iframe[title="延迟与性能历史图表"]');
   await expect(frame.getByRole("heading", { name: "CPU", exact: true })).toBeVisible();
   await expect(frame.getByRole("heading", { name: "节点网速" })).toBeVisible();

@@ -14,10 +14,12 @@ import {
   Radar,
   RefreshCw,
   Save,
+  Search,
   Server,
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { api } from "./api";
 import { CountryFlag } from "./country-flag";
@@ -171,6 +173,7 @@ export function ProbeManagementPage({
   // Server view inline editing state
   const [editingServer, setEditingServer] = useState<MonitoringServerSummary | null>(null);
   const [editingServerTaskIds, setEditingServerTaskIds] = useState<number[]>([]);
+  const [serverTaskSearch, setServerTaskSearch] = useState("");
   const [savingServerTasks, setSavingServerTasks] = useState(false);
 
   // Retention state
@@ -323,6 +326,7 @@ export function ProbeManagementPage({
     const bound = tasks.filter((t) => (t.server_ids ?? []).includes(server.id)).map((t) => t.id);
     setEditingServer(server);
     setEditingServerTaskIds(bound);
+    setServerTaskSearch("");
   }
 
   async function saveServerTasks() {
@@ -836,43 +840,83 @@ export function ProbeManagementPage({
         </Dialog>
       ) : null}
 
-      {editingServer ? (
-        <Dialog
-          title={`配置「${editingServer.name}」延迟监测`}
-          description="勾选需要在此服务器上运行的延迟监测任务，保存后将自动下发到 Agent。"
-          onClose={() => !savingServerTasks && setEditingServer(null)}
-          medium
-        >
-          <div className="probe-mgmt-server-picker is-inline">
-            {tasks.length === 0 ? (
-              <span className="probe-mgmt-muted">请先在「任务视图」中创建延迟监测任务</span>
-            ) : tasks.map((t) => {
-              const checked = editingServerTaskIds.includes(t.id);
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`probe-mgmt-server-option${checked ? " is-selected" : ""}`}
-                  onClick={() => setEditingServerTaskIds((prev) =>
-                    prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id]
-                  )}
-                >
-                  <span className="probe-mgmt-check">{checked ? <Check size={13} /> : null}</span>
-                  <span className="probe-mgmt-task-opt-title">{t.name}</span>
-                  <span className="probe-mgmt-mono probe-mgmt-muted">{t.target}</span>
-                  <Badge tone={typeBadgeTone(t.type)}>{t.type}</Badge>
-                </button>
-              );
-            })}
-          </div>
-          <div className="dialog-actions">
-            <Button variant="secondary" disabled={savingServerTasks} onClick={() => setEditingServer(null)}>取消</Button>
-            <Button disabled={savingServerTasks} onClick={() => void saveServerTasks()}>
-              {savingServerTasks ? <Spinner size={14} label="正在保存…" /> : "保存"}
-            </Button>
-          </div>
-        </Dialog>
-      ) : null}
+      {editingServer ? (() => {
+        const keyword = serverTaskSearch.trim().toLowerCase();
+        const filteredTasks = keyword
+          ? tasks.filter((t) =>
+              t.name.toLowerCase().includes(keyword) ||
+              t.target.toLowerCase().includes(keyword) ||
+              t.type.toLowerCase().includes(keyword)
+            )
+          : tasks;
+        return (
+          <Dialog
+            title={`配置「${editingServer.name}」延迟监测`}
+            description="勾选需要在此服务器上运行的延迟监测任务，保存后将自动下发到 Agent。"
+            onClose={() => !savingServerTasks && setEditingServer(null)}
+            medium
+          >
+            {tasks.length > 0 ? (
+              <div className="probe-mgmt-dialog-search-bar">
+                <div className="probe-mgmt-search-input-wrap">
+                  <Search size={15} className="probe-mgmt-search-icon" aria-hidden="true" />
+                  <input
+                    type="text"
+                    className="probe-mgmt-search-input"
+                    placeholder="搜索任务名称、目标地址或协议（如 icmp / tcp / 8.8.8.8）…"
+                    value={serverTaskSearch}
+                    onChange={(e) => setServerTaskSearch(e.target.value)}
+                    aria-label="搜索延迟监测任务"
+                  />
+                  {serverTaskSearch ? (
+                    <button
+                      type="button"
+                      className="probe-mgmt-search-clear"
+                      aria-label="清空搜索"
+                      onClick={() => setServerTaskSearch("")}
+                    >
+                      <X size={14} />
+                    </button>
+                  ) : null}
+                </div>
+                <span className="probe-mgmt-search-meta">
+                  已选 <strong>{editingServerTaskIds.length}</strong> / {tasks.length}
+                </span>
+              </div>
+            ) : null}
+            <div className="probe-mgmt-server-picker is-inline">
+              {tasks.length === 0 ? (
+                <span className="probe-mgmt-muted">请先在「任务视图」中创建延迟监测任务</span>
+              ) : filteredTasks.length === 0 ? (
+                <span className="probe-mgmt-muted probe-mgmt-search-empty">未找到匹配「{serverTaskSearch}」的监测任务</span>
+              ) : filteredTasks.map((t) => {
+                const checked = editingServerTaskIds.includes(t.id);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`probe-mgmt-server-option${checked ? " is-selected" : ""}`}
+                    onClick={() => setEditingServerTaskIds((prev) =>
+                      prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id]
+                    )}
+                  >
+                    <span className="probe-mgmt-check">{checked ? <Check size={13} /> : null}</span>
+                    <span className="probe-mgmt-task-opt-title">{t.name}</span>
+                    <span className="probe-mgmt-mono probe-mgmt-muted">{t.target}</span>
+                    <Badge tone={typeBadgeTone(t.type)}>{t.type}</Badge>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="dialog-actions">
+              <Button variant="secondary" disabled={savingServerTasks} onClick={() => setEditingServer(null)}>取消</Button>
+              <Button disabled={savingServerTasks} onClick={() => void saveServerTasks()}>
+                {savingServerTasks ? <Spinner size={14} label="正在保存…" /> : "保存"}
+              </Button>
+            </div>
+          </Dialog>
+        );
+      })() : null}
 
       {deletingTask ? (
         <ConfirmDialog

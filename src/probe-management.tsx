@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import {
   Activity,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Cpu,
   Clock3,
   Database,
@@ -116,6 +118,82 @@ function formatRetentionDuration(minutes: number) {
 type MainTab = "ping" | "retention";
 type PingViewMode = "task" | "server";
 
+const probePageSizes = [10, 15, 25, 50, 100];
+
+function ProbeListFooter({
+  taskCount, coveredCount, total, page, pageCount, pageSize, onPageChange, onPageSizeChange,
+}: {
+  taskCount: number;
+  coveredCount: number;
+  total: number;
+  page: number;
+  pageCount: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+}) {
+  const first = (page - 1) * pageSize + 1;
+  const last = Math.min(page * pageSize, total);
+  const range = first === last ? first : `${first}–${last}`;
+  const middle = Math.max(2, Math.min(page - 1, pageCount - 3));
+  const numbers = pageCount <= 5
+    ? Array.from({ length: pageCount }, (_, index) => index + 1)
+    : [1, middle, middle + 1, middle + 2, pageCount];
+
+  function jumpToPage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const destination = Number(new FormData(form).get("page"));
+    if (Number.isInteger(destination) && destination >= 1 && destination <= pageCount) {
+      onPageChange(destination);
+      form.reset();
+    }
+  }
+
+  return (
+    <footer className="probe-mgmt-list-footer">
+      <div className="probe-mgmt-list-overview">
+        <p><strong>{taskCount}</strong> 个探测任务 <span aria-hidden="true">·</span> 覆盖 <strong>{coveredCount}</strong> 台服务器</p>
+        <p role="status">{total ? `显示第 ${range} 条，共 ${total} 条` : "共 0 条"}</p>
+      </div>
+      <div className="probe-mgmt-list-controls">
+        <label className="probe-mgmt-page-size">
+          <span>每页</span>
+          <select aria-label="每页条数" value={pageSize} onChange={(event) => onPageSizeChange(Number(event.target.value))}>
+            {probePageSizes.map((size) => <option key={size} value={size}>{size} 条</option>)}
+          </select>
+        </label>
+        <nav className="probe-mgmt-page-nav" aria-label="列表分页">
+          <button type="button" aria-label="上一页" disabled={page === 1} onClick={() => onPageChange(page - 1)}>
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
+          {numbers.map((number, index) => (
+            <div className="probe-mgmt-page-number" key={number}>
+              {index > 0 && number - numbers[index - 1] > 1 ? <span aria-hidden="true">…</span> : null}
+              <button type="button" aria-label={`第 ${number} 页`} aria-current={number === page ? "page" : undefined} onClick={() => onPageChange(number)}>
+                {number}
+              </button>
+            </div>
+          ))}
+          <button type="button" aria-label="下一页" disabled={page === pageCount} onClick={() => onPageChange(page + 1)}>
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        </nav>
+        {pageCount > 1 ? (
+          <form className="probe-mgmt-page-jump" onSubmit={jumpToPage}>
+            <label>
+              <span>跳转到</span>
+              <input type="number" name="page" aria-label="跳转页码" min={1} max={pageCount} required />
+              <span>页</span>
+            </label>
+            <button type="submit">跳转</button>
+          </form>
+        ) : null}
+      </div>
+    </footer>
+  );
+}
+
 interface TaskFormState {
   id: number | null;
   name: string;
@@ -156,6 +234,8 @@ export function ProbeManagementPage({
   const [tasks, setTasks] = useState<MonitoringPingTask[]>([]);
   const [servers, setServers] = useState<MonitoringServerSummary[]>([]);
   const [listSearch, setListSearch] = useState("");
+  const [listPage, setListPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [tasksLoading, setTasksLoading] = useState(true);
   const [tasksError, setTasksError] = useState("");
   const [pluginDisabled, setPluginDisabled] = useState(false);
@@ -192,6 +272,22 @@ export function ProbeManagementPage({
     for (const s of servers) map.set(s.id, s);
     return map;
   }, [servers]);
+
+  const coveredCount = useMemo(() => {
+    const assignedIds = new Set(tasks.flatMap((task) => task.server_ids ?? []));
+    return servers.filter((server) => assignedIds.has(server.id)).length;
+  }, [tasks, servers]);
+
+  function changeView(mode: PingViewMode) {
+    if (mode === viewMode) return;
+    setViewMode(mode);
+    setListPage(1);
+  }
+
+  function changeSearch(value: string) {
+    setListSearch(value);
+    setListPage(1);
+  }
 
   const loadTasks = useCallback(async () => {
     setTasksLoading(true);
@@ -482,6 +578,10 @@ export function ProbeManagementPage({
               );
             })
           : servers;
+        const total = viewMode === "task" ? visibleTasks.length : visibleServers.length;
+        const pageCount = Math.max(1, Math.ceil(total / pageSize));
+        const page = Math.min(listPage, pageCount);
+        const offset = (page - 1) * pageSize;
 
         return (
           <section className="probe-mgmt-section" aria-label="延迟监测管理">
@@ -492,7 +592,7 @@ export function ProbeManagementPage({
                   role="tab"
                   aria-selected={viewMode === "task"}
                   className={`probe-mgmt-subtab${viewMode === "task" ? " is-active" : ""}`}
-                  onClick={() => setViewMode("task")}
+                  onClick={() => changeView("task")}
                 >
                   任务视图
                 </button>
@@ -501,59 +601,58 @@ export function ProbeManagementPage({
                   role="tab"
                   aria-selected={viewMode === "server"}
                   className={`probe-mgmt-subtab${viewMode === "server" ? " is-active" : ""}`}
-                  onClick={() => setViewMode("server")}
+                  onClick={() => changeView("server")}
                 >
                   服务器视图
                 </button>
               </div>
-              <div className="probe-mgmt-subbar-tools">
-                <div className="probe-mgmt-search-input-wrap probe-mgmt-subbar-search">
-                  <Search size={15} className="probe-mgmt-search-icon" aria-hidden="true" />
-                  <input
-                    type="text"
-                    className="probe-mgmt-search-input"
-                    placeholder={viewMode === "server" ? "搜索服务器名称或已启用任务…" : "搜索任务名称、目标或服务器…"}
-                    value={listSearch}
-                    onChange={(e) => setListSearch(e.target.value)}
-                    aria-label={viewMode === "server" ? "搜索服务器" : "搜索任务"}
-                  />
-                  {listSearch ? (
-                    <button
-                      type="button"
-                      className="probe-mgmt-search-clear"
-                      aria-label="清空列表搜索"
-                      onClick={() => setListSearch("")}
-                    >
-                      <X size={14} />
-                    </button>
-                  ) : null}
-                </div>
-                <span className="probe-mgmt-subhint">
-                  共 {tasks.length} 个探测任务 · 覆盖 {servers.length} 台服务器
-                </span>
+              <div className="probe-mgmt-search-input-wrap probe-mgmt-subbar-search">
+                <Search size={15} className="probe-mgmt-search-icon" aria-hidden="true" />
+                <input
+                  type="text"
+                  className="probe-mgmt-search-input"
+                  placeholder={viewMode === "server" ? "搜索服务器名称或已启用任务…" : "搜索任务名称、目标或服务器…"}
+                  value={listSearch}
+                  onChange={(e) => changeSearch(e.target.value)}
+                  aria-label={viewMode === "server" ? "搜索服务器" : "搜索任务"}
+                />
+                {listSearch ? (
+                  <button
+                    type="button"
+                    className="probe-mgmt-search-clear"
+                    aria-label="清空列表搜索"
+                    onClick={() => changeSearch("")}
+                  >
+                    <X size={14} />
+                  </button>
+                ) : null}
               </div>
             </div>
 
             {tasksError ? <ErrorState message={tasksError} onRetry={() => void loadTasks()} /> : null}
             {tasksLoading && tasks.length === 0 ? (
               <Surface><div className="probe-mgmt-loading"><Spinner label="正在加载延迟监测任务…" /></div></Surface>
-            ) : viewMode === "task" ? (
+            ) : (
               <Surface className="probe-mgmt-table-card">
-                {tasks.length === 0 ? (
+                {viewMode === "task" && tasks.length === 0 ? (
                   <EmptyState
                     icon={<Activity size={24} />}
                     title="暂无延迟监测任务"
                     description="点击右上角「添加」创建 ICMP、TCP 或 HTTP 延迟监测目标。"
                     action={<Button onClick={openCreateModal}><Plus size={15} /><span>添加监测任务</span></Button>}
                   />
-                ) : visibleTasks.length === 0 ? (
+                ) : viewMode === "server" && servers.length === 0 ? (
+                  <EmptyState icon={<Server size={24} />} title="暂无已接入的服务器" description="在「服务管理」添加服务器后即可在此分配延迟探测任务。" />
+                ) : total === 0 ? (
                   <EmptyState
                     icon={<Search size={22} />}
-                    title="未找到匹配的监测任务"
-                    description={`没有与「${listSearch}」匹配的任务、目标地址或服务器。`}
-                    action={<Button variant="secondary" onClick={() => setListSearch("")}>清空搜索</Button>}
+                    title={viewMode === "task" ? "未找到匹配的监测任务" : "未找到匹配的服务器"}
+                    description={viewMode === "task"
+                      ? `没有与「${listSearch}」匹配的任务、目标地址或服务器。`
+                      : `没有与「${listSearch}」匹配的服务器或任务。`}
+                    action={<Button variant="secondary" onClick={() => changeSearch("")}>清空搜索</Button>}
                   />
-                ) : (
+                ) : viewMode === "task" ? (
                   <div className="probe-mgmt-table-scroll">
                     <table className="probe-mgmt-table">
                       <thead>
@@ -567,7 +666,7 @@ export function ProbeManagementPage({
                         </tr>
                       </thead>
                       <tbody>
-                        {visibleTasks.map((task) => {
+                        {visibleTasks.slice(offset, offset + pageSize).map((task) => {
                           const assigned = (task.server_ids ?? [])
                             .map((id) => serverById.get(id)?.name)
                             .filter((name): name is string => Boolean(name));
@@ -616,19 +715,6 @@ export function ProbeManagementPage({
                       </tbody>
                     </table>
                   </div>
-                )}
-              </Surface>
-            ) : (
-              <Surface className="probe-mgmt-table-card">
-                {servers.length === 0 ? (
-                  <EmptyState icon={<Server size={24} />} title="暂无已接入的服务器" description="在「服务管理」添加服务器后即可在此分配延迟探测任务。" />
-                ) : visibleServers.length === 0 ? (
-                  <EmptyState
-                    icon={<Search size={22} />}
-                    title="未找到匹配的服务器"
-                    description={`没有与「${listSearch}」匹配的服务器或任务。`}
-                    action={<Button variant="secondary" onClick={() => setListSearch("")}>清空搜索</Button>}
-                  />
                 ) : (
                   <div className="probe-mgmt-table-scroll">
                     <table className="probe-mgmt-table">
@@ -641,7 +727,7 @@ export function ProbeManagementPage({
                         </tr>
                       </thead>
                       <tbody>
-                        {visibleServers.map((server) => {
+                        {visibleServers.slice(offset, offset + pageSize).map((server) => {
                           const serverTasks = tasks.filter((t) => (t.server_ids ?? []).includes(server.id));
                           return (
                             <tr key={server.id}>
@@ -681,6 +767,20 @@ export function ProbeManagementPage({
                     </table>
                   </div>
                 )}
+                <ProbeListFooter
+                  key={viewMode}
+                  taskCount={tasks.length}
+                  coveredCount={coveredCount}
+                  total={total}
+                  page={page}
+                  pageCount={pageCount}
+                  pageSize={pageSize}
+                  onPageChange={setListPage}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size);
+                    setListPage(1);
+                  }}
+                />
               </Surface>
             )}
           </section>

@@ -15,6 +15,50 @@ describe("ProbeManagementPage", () => {
     vi.restoreAllMocks();
   });
 
+  it("paginates filtered tasks and servers and reports coverage in the footer", async () => {
+    const servers = Array.from({ length: 81 }, (_, index) => ({
+      id: index + 1, name: `节点 ${index + 1}`, online: true,
+    }));
+    const tasks = Array.from({ length: 76 }, (_, index) => ({
+      id: index + 1, name: `探测 ${index + 1}`, type: "icmp", target: "1.1.1.1",
+      interval_sec: 60, default_enabled: true, sort_order: index, server_ids: [1, 2, 100],
+    }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => (
+      input.toString().endsWith("/monitoring/tasks")
+        ? jsonResponse({ tasks, servers })
+        : jsonResponse({ metrics: [] })
+    ));
+    render(<ProbeManagementPage notify={vi.fn()} />);
+
+    expect(await screen.findByText("探测 15", { exact: true })).toBeVisible();
+    expect(screen.queryByText("探测 16", { exact: true })).toBeNull();
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("76 个探测任务 · 覆盖 2 台服务器");
+    expect(screen.getByRole("status")).toHaveTextContent("显示第 1–15 条，共 76 条");
+    expect(screen.getByRole("button", { name: "上一页" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    expect(screen.getByRole("button", { name: "第 2 页" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByText("探测 16")).toBeVisible();
+    const search = screen.getByRole("textbox", { name: "搜索任务" });
+    fireEvent.change(search, { target: { value: "探测 76" } });
+    expect(screen.getByRole("status")).toHaveTextContent("显示第 1 条，共 1 条");
+    expect(screen.getByText("探测 76")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "清空列表搜索" }));
+
+    fireEvent.change(screen.getByRole("combobox", { name: "每页条数" }), { target: { value: "10" } });
+    expect(screen.getByRole("status")).toHaveTextContent("显示第 1–10 条，共 76 条");
+    fireEvent.change(screen.getByRole("spinbutton", { name: "跳转页码" }), { target: { value: "8" } });
+    fireEvent.click(screen.getByRole("button", { name: /^跳转$/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("显示第 71–76 条，共 76 条");
+    expect(screen.getByRole("button", { name: "下一页" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("tab", { name: "服务器视图" }));
+    expect(screen.getByRole("status")).toHaveTextContent("显示第 1–10 条，共 81 条");
+    fireEvent.click(screen.getByRole("button", { name: "第 9 页" }));
+    expect(screen.getByText("节点 81")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("显示第 81 条，共 81 条");
+  });
+
   it("renders ping tasks, opens add modal, and saves retention settings", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input.toString();

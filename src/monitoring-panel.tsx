@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Activity, ArrowLeft, ArrowRight, Clock3, Cpu, Gauge, HardDrive, MemoryStick, Network, RefreshCw, Server } from "lucide-react";
 import { ApiError, api } from "./api";
 import { CountryFlag } from "./country-flag";
+import { MonitoringChartLoading } from "./monitoring-detail-entry";
 import { formatBytes } from "./ui";
-import "./monitoring-panel.css";
 
 type Node = { key: string; name: string };
 export type MonitoringNodeDetail = {
@@ -47,6 +47,10 @@ type History = {
 };
 type ChartMode = "performance" | "latency";
 type TimeWindow = "15m" | "1h" | "4h" | "24h" | "7d" | "custom";
+type ChartResult = { path: string; history: History | null; status: "ready" | "unavailable" | "error" };
+
+const historyRefreshMs = 30_000;
+const monitoringTimeoutMs = 15_000;
 
 const windows: { value: TimeWindow; label: string }[] = [
   { value: "15m", label: "近 15 分钟" },
@@ -111,7 +115,7 @@ function parseLoadSummary(raw?: string): { load: string; processes: string } {
   return { load, processes };
 }
 
-function MonitorOverview({ node }: { node: MonitoringNodeDetail }) {
+const MonitorOverview = memo(function MonitorOverview({ node }: { node: MonitoringNodeDetail }) {
   const parsedLoad = parseLoadSummary(node.loadavg);
   const facts = [
     { label: "CPU", icon: Cpu, value: node.cpu_pct === undefined ? "" : node.cpu_pct.toFixed(2) + "%" },
@@ -139,7 +143,7 @@ function MonitorOverview({ node }: { node: MonitoringNodeDetail }) {
       <dd>{value}</dd>
     </div>)}</dl>
   </section>;
-}
+});
 
 export function MonitoringDetailPage({
   nodeKey,
@@ -164,19 +168,29 @@ export function MonitoringDetailPage({
   const [customEnd, setCustomEnd] = useState(() => localDateInput(new Date()));
   const [custom, setCustom] = useState<{ from: number; to: number } | null>(null);
   const [customError, setCustomError] = useState("");
-  const [history, setHistory] = useState<History | null>(null);
-  const [summary, setSummary] = useState<MonitoringNodeDetail | null>(initialNode);
-  const [status, setStatus] = useState<"loading" | "ready" | "unavailable" | "error">("loading");
+  const [result, setResult] = useState<ChartResult | null>(null);
+  const [summary, setSummary] = useState<MonitoringNodeDetail | null>(null);
   const [revision, setRevision] = useState(0);
-  const [height, setHeight] = useState(320);
+  const [height, setHeight] = useState(0);
+  const [frameLoaded, setFrameLoaded] = useState(false);
+  const [frameState, setFrameState] = useState<"loading" | "ready" | "error">("loading");
+  const [frameRevision, setFrameRevision] = useState(0);
   const [separateCharts, setSeparateCharts] = useState(true);
   const [documentTheme, setDocumentTheme] = useState(() => document.documentElement.dataset.theme);
   const [styleTheme, setStyleTheme] = useState(() => document.documentElement.dataset.styleTheme || "");
   const iframe = useRef<HTMLIFrameElement>(null);
+  const sentHistory = useRef(false);
+  const historyCache = useRef(new Map<string, { history: History; receivedAt: number }>());
 
-  useEffect(() => {
-    if (initialNode && !summary) setSummary(initialNode);
-  }, [initialNode, summary]);
+  const params = new URLSearchParams({ node: nodeKey, range, detail: "1" });
+  if (range === "custom" && custom) {
+    params.set("from", String(custom.from));
+    params.set("to", String(custom.to));
+  }
+  const historyPath = endpoint + "?" + params;
+  const status = result?.path === historyPath ? result.status : "loading";
+  const history = result?.path === historyPath ? result.history : null;
+  const node = status === "unavailable" ? null : summary ?? initialNode;
 
   useEffect(() => {
     const observer = new MutationObserver(() => {
@@ -188,53 +202,73 @@ export function MonitoringDetailPage({
   }, [theme]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    const params = new URLSearchParams({ node: nodeKey, range, detail: "1" });
-    if (range === "custom" && custom) {
-      params.set("from", String(custom.from));
-      params.set("to", String(custom.to));
+    const cache = historyCache.current;
+    let active = true;
+    let inFlight: AbortController | null = null;
+
+    function show(data: History) {
+      setResult({ path: historyPath, history: data, status: "ready" });
+      setSummary(data.node);
     }
+
     async function load() {
+      if (inFlight) return;
+      const controller = new AbortController();
+      inFlight = controller;
+      const deadline = window.setTimeout(() => controller.abort(), monitoringTimeoutMs);
       try {
-        const result = await request<History>(endpoint + "?" + params, isPublic, controller.signal);
-        if (controller.signal.aborted) return;
-        setHistory(result);
-        setSummary(result.node);
-        setStatus("ready");
+        const data = await request<History>(historyPath, isPublic, controller.signal);
+        if (!active) return;
+        cache.delete(historyPath);
+        cache.set(historyPath, { history: data, receivedAt: Date.now() });
+        if (cache.size > 8) cache.delete(cache.keys().next().value!);
+        show(data);
       } catch (error) {
-        if (controller.signal.aborted) return;
-        setHistory(null);
-        if (error instanceof ApiError && error.status === 404) {
+        if (!active) return;
+        const unavailable = error instanceof ApiError && (error.status === 404 || error.status === 403);
+        if (unavailable) {
+          cache.clear();
           setSummary(null);
-          setStatus("unavailable");
         } else {
-          setStatus("error");
+          cache.delete(historyPath);
         }
+        setResult({ path: historyPath, history: null, status: unavailable ? "unavailable" : "error" });
+      } finally {
+        window.clearTimeout(deadline);
+        inFlight = null;
       }
     }
-    void load();
+
+    const cached = cache.get(historyPath);
+    if (cached && Date.now() - cached.receivedAt < historyRefreshMs) show(cached.history);
+    else queueMicrotask(() => { if (active) void load(); });
     const timer = window.setInterval(() => {
       if (!document.hidden) void load();
-    }, 30_000);
+    }, historyRefreshMs);
     return () => {
-      controller.abort();
+      active = false;
+      inFlight?.abort();
       window.clearInterval(timer);
     };
-  }, [endpoint, isPublic, nodeKey, range, custom, revision]);
+  }, [historyPath, isPublic, revision]);
 
   useEffect(() => {
     function resize(event: MessageEvent) {
-      if (event.source !== iframe.current?.contentWindow || event.origin !== "null" ||
+      if (!iframe.current || event.source !== iframe.current.contentWindow || event.origin !== "null" ||
           event.data?.kind !== "relaydock-monitoring:resize" || !Number.isFinite(event.data.height)) return;
       setHeight(Math.min(1900, Math.max(120, Math.ceil(event.data.height) + 6)));
-      if (typeof event.data.detail === "boolean") setSeparateCharts(event.data.detail);
+      if (sentHistory.current && event.data.height >= 40) {
+        setSeparateCharts(event.data.detail === true);
+        setFrameState("ready");
+      }
     }
     window.addEventListener("message", resize);
     return () => window.removeEventListener("message", resize);
   }, []);
 
-  function sendHistory() {
-    const data = history && {
+  useEffect(() => {
+    if (!frameLoaded || !history) return;
+    const data = {
       points: history.points,
       ping_tasks: history.ping_tasks,
       ping_points: history.ping_points,
@@ -243,25 +277,40 @@ export function MonitoringDetailPage({
       to: history.to,
       visible: history.visible,
     };
+    sentHistory.current = true;
     iframe.current?.contentWindow?.postMessage({
       kind: "relaydock-monitoring:history",
       history: data,
-      node: summary,
+      node: history.node,
       mode,
       theme: theme ?? documentTheme,
       glass: isPublic,
       font: styleTheme === "flat" ? "serif" : "sans",
     }, "*");
-  }
+  }, [frameLoaded, history, mode, theme, documentTheme, isPublic, styleTheme]);
 
   useEffect(() => {
-    sendHistory();
-  }, [history, summary, mode, theme, documentTheme, isPublic, styleTheme]);
+    if (!history || frameState !== "loading") return;
+    const timer = window.setTimeout(() => setFrameState("error"), monitoringTimeoutMs);
+    return () => window.clearTimeout(timer);
+  }, [history, frameState, frameRevision]);
+
+  function refreshHistory() {
+    historyCache.current.delete(historyPath);
+    if (status !== "ready") setResult(null);
+    setRevision((value) => value + 1);
+  }
+
+  function retryRenderer() {
+    sentHistory.current = false;
+    setFrameLoaded(false);
+    setFrameState("loading");
+    setFrameRevision((value) => value + 1);
+  }
 
   function selectRange(next: TimeWindow) {
     setCustomOpen(next === "custom");
     if (next !== "custom" && next !== range) {
-      setHistory(null);
       setRange(next);
     }
   }
@@ -276,11 +325,14 @@ export function MonitoringDetailPage({
       return;
     }
     setCustomError("");
-    setHistory(null);
     setCustom({ from, to });
     setRange("custom");
     setCustomOpen(false);
   }
+
+  const chartUnavailable = status === "unavailable" || status === "error" || frameState === "error";
+  const chartPresented = !chartUnavailable && frameState === "ready";
+  const chartLoading = !chartUnavailable && (status === "loading" || !chartPresented);
 
   return <div className="monitoring-detail">
     <header className="monitoring-surface monitoring-node-header">
@@ -298,21 +350,20 @@ export function MonitoringDetailPage({
         <ArrowLeft size={17} />
       </a>
       <div className="monitoring-node-title">
-        {summary?.country_code ? <CountryFlag countryCode={summary.country_code} fallbackSize={20} /> : <Server size={19} aria-hidden="true" />}
-        <h1>{summary?.name || "节点监控"}</h1>
-        {summary ? <span className={"monitoring-status " + (summary.online ? "is-online" : "is-offline")}>
-          <i />{summary.online ? "在线" : "离线"}
+        {node?.country_code ? <CountryFlag countryCode={node.country_code} fallbackSize={20} /> : <Server size={19} aria-hidden="true" />}
+        <h1>{node?.name || "节点监控"}</h1>
+        {node ? <span className={"monitoring-status " + (node.online ? "is-online" : "is-offline")}>
+          <i />{node.online ? "在线" : "离线"}
         </span> : null}
       </div>
     </header>
 
-    {summary ? <MonitorOverview node={summary} /> : null}
-    {status === "loading" ? <p className="monitoring-surface monitoring-message" role="status">正在读取节点监控…</p> : null}
+    {node ? <MonitorOverview node={node} /> : null}
     {status === "unavailable" ? <p className="monitoring-surface monitoring-message" role="status">此节点的监控详情当前不可用。</p> : null}
     {status === "error" ? <p className="monitoring-surface monitoring-message" role="alert">
-      监控数据读取失败。 <button type="button" onClick={() => setRevision((n) => n + 1)}>重试</button>
+      监控数据读取失败。 <button type="button" onClick={refreshHistory}>重试</button>
     </p> : null}
-    {status === "ready" ? <>
+    {status !== "unavailable" ? (
       <div className="monitoring-toolbar-bar">
         {separateCharts ? <div className="monitoring-surface monitoring-segment" role="group" aria-label="图表类型">
           <button type="button" aria-pressed={mode === "performance"} onClick={() => setMode("performance")}>负载</button>
@@ -324,7 +375,7 @@ export function MonitoringDetailPage({
               aria-pressed={range === value || (value === "custom" && customOpen)} onClick={() => selectRange(value)}>{label}</button>)}
           </div>
           <button type="button" className="monitoring-refresh" title="刷新图表" aria-label="刷新图表"
-            onClick={() => setRevision((n) => n + 1)}><RefreshCw size={14} /></button>
+            onClick={refreshHistory}><RefreshCw size={14} /></button>
         </div>
         {customOpen ? <form className="monitoring-surface monitoring-custom" onSubmit={applyCustom}>
           <label>开始时间<input type="datetime-local" value={customStart} required onChange={(e) => setCustomStart(e.target.value)} /></label>
@@ -333,17 +384,27 @@ export function MonitoringDetailPage({
           {customError ? <span role="alert">{customError}</span> : null}
         </form> : null}
       </div>
+    ) : null}
+    {frameState === "error" && status === "ready" ? <p className="monitoring-surface monitoring-message" role="alert">
+      图表组件加载失败。 <button type="button" onClick={retryRenderer}>重新加载图表</button>
+    </p> : null}
+    <section className="monitoring-chart-stage" aria-label="历史图表" aria-busy={chartLoading} hidden={chartUnavailable}>
       <iframe
+        key={frameRevision}
         title="延迟与性能历史图表"
         src="/api/plugins/monitoring/renderer"
         sandbox="allow-scripts"
         scrolling="no"
         referrerPolicy="no-referrer"
         ref={iframe}
-        onLoad={sendHistory}
+        onLoad={() => setFrameLoaded(true)}
         className="monitoring-panel-frame"
+        data-presented={chartPresented}
+        aria-hidden={!chartPresented || chartLoading || undefined}
+        inert={!chartPresented || chartLoading}
         style={{ "--chart-height": height + "px" } as CSSProperties}
       />
-    </> : null}
+      {!chartUnavailable ? <MonitoringChartLoading latency={mode === "latency"} active={chartLoading} /> : null}
+    </section>
   </div>;
 }

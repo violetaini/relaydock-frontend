@@ -4,6 +4,7 @@ import { api, ApiError, getToken, setToken } from "./api";
 import { LoginPendingScreen, LoginScreen, PublicProbeScreen, SetupScreen, emptyPublicProbeState, normalizePublicProbeState, type PublicProbeState } from "./auth-screens";
 import { BrandMark, BrandingProvider, DEFAULT_BRANDING, applyBrandingDocument, normalizeBranding, type Branding } from "./brand";
 import { ConsoleApp } from "./console";
+import { preloadMonitoringDetail } from "./monitoring-detail-entry";
 import type { Profile, Session } from "./types";
 import { Button, ErrorState, Spinner } from "./ui";
 import "./styles.css";
@@ -305,6 +306,7 @@ export function App() {
   }, []);
   useEffect(() => {
     if (state !== "login" && !probePreview) return;
+    if (/^[a-f0-9]{32}$/.test(new URLSearchParams(location.search).get("node") ?? "")) preloadMonitoringDetail();
     let cancelled = false;
     api.get<unknown>("/api/public/probe-servers").catch(() => emptyPublicProbeState()).then((probeResponse) => {
       if (cancelled) return;

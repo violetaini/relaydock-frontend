@@ -111,6 +111,9 @@ test("monitoring charts render the published archive and follow the public visib
   const hash = createHash("sha256").update(archive.script).digest("base64");
   let shared = false;
   let chartRequests = 0;
+  let rendererRequested = false;
+  let releaseInitialHistory!: () => void;
+  const initialHistory = new Promise<void>((resolve) => { releaseInitialHistory = resolve; });
   const nodeKey = "a".repeat(32);
   const from = 1786027200;
   await page.route("**/api/**", async (route) => {
@@ -125,6 +128,7 @@ test("monitoring charts render the published archive and follow the public visib
         chartRequests++;
         expect(url.searchParams.get("node")).toBe(nodeKey);
         expect(url.searchParams.get("detail")).toBe("1");
+        if (chartRequests === 1) await initialHistory;
         return route.fulfill({ json: {
           from, to: from + 900, step: 60,
           node: { name: "测试节点", online: true, country_code: "JP", cpu_pct: 30, mem_used: 512, mem_total: 1024 },
@@ -136,6 +140,7 @@ test("monitoring charts render the published archive and follow the public visib
           ],
         } });
       case "/api/plugins/monitoring/renderer":
+        rendererRequested = true;
         return route.fulfill({
           contentType: "text/html; charset=utf-8",
           headers: {
@@ -160,19 +165,31 @@ test("monitoring charts render the published archive and follow the public visib
   await page.getByRole("link", { name: "查看 测试节点 的监控详情" }).click();
   await expect(page).toHaveURL(new RegExp("node=" + nodeKey));
   await expect(page.getByRole("heading", { name: "测试节点", exact: true })).toBeVisible();
+  try {
+    await expect(page.getByRole("status", { name: "正在加载图表数据" })).toBeVisible();
+    await expect.poll(() => [chartRequests, rendererRequested]).toEqual([1, true]);
+  } finally {
+    releaseInitialHistory();
+  }
   await expect(page.getByRole("heading", { name: "详细信息" })).toBeVisible();
   const frame = page.frameLocator('iframe[title="延迟与性能历史图表"]');
   await expect(frame.getByRole("heading", { name: "CPU", exact: true })).toBeVisible();
+  await expect(page.getByRole("status", { name: "正在加载图表数据" })).toHaveCount(0);
   await expect(frame.getByRole("heading", { name: "网络", exact: true })).toBeVisible();
   await expect(frame.getByRole("heading", { name: "磁盘", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "延迟", exact: true }).click();
   await expect(frame.getByRole("button", { name: /Cloudflare/ })).toBeVisible();
   await expect(frame.getByRole("button", { name: "平滑" })).toBeVisible();
+  expect(chartRequests).toBe(1);
   await expect(frame.getByRole("heading", { name: "CPU", exact: true })).toHaveCount(0);
   await Promise.all([
     page.waitForRequest((request) => request.url().includes("range=4h")),
     page.getByRole("button", { name: "4 小时", exact: true }).click(),
   ]);
+  await expect(page.getByRole("status", { name: "正在加载图表数据" })).toHaveCount(0);
+  await page.getByRole("button", { name: "近 15 分钟", exact: true }).click();
+  await expect(page.getByRole("status", { name: "正在加载图表数据" })).toHaveCount(0);
+  expect(chartRequests).toBe(2);
   await page.reload();
   await expect(page.getByRole("heading", { name: "测试节点", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 420, height: 780 });

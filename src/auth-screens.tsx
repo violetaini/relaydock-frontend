@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import {
   Activity,
   ArrowDown,
@@ -36,6 +36,7 @@ import { api, ApiError, setToken } from "./api";
 import { BRAND_NAME, BrandMark, brandLogoURL, useBranding } from "./brand";
 import { useAppearanceBackground } from "./appearance-background";
 import { CountryFlag, normalizeCountryCode } from "./country-flag";
+import { MonitoringChartLoading, MonitoringDetailPage, preloadMonitoringDetail } from "./monitoring-detail-entry";
 import { GitHubIcon, GoogleIcon, OIDCIcon } from "./oauth-icons";
 import type { Session } from "./types";
 import { Button, ErrorState, Field, Spinner, formatBytes } from "./ui";
@@ -144,8 +145,6 @@ export function SetupScreen({ onComplete }: { onComplete: () => void }) {
     </main>
   );
 }
-
-const MonitoringDetailPage = lazy(() => import("./monitoring-panel").then((module) => ({ default: module.MonitoringDetailPage })));
 
 export interface PublicProbeServer {
   name?: string;
@@ -436,12 +435,20 @@ export function PublicProbeScreen({
   const displayTitle = probe.title?.trim() || (projectName === BRAND_NAME ? "ちちゃんの探針" : `${projectName} 探针`);
   const logoUrl = probe.logo?.trim() || brandLogoURL(branding);
 
-  const onlineCount = servers.filter((server) => server.online).length;
-  const totalUpload = servers.reduce((total, server) => total + Math.max(0, Number(server.upload_speed) || 0), 0);
-  const totalDownload = servers.reduce((total, server) => total + Math.max(0, Number(server.download_speed) || 0), 0);
-  const totalTraffic = servers.reduce((total, server) => total + Math.max(0, Number(server.traffic_used) || 0), 0);
+  const { onlineCount, totalUpload, totalDownload, totalTraffic } = useMemo(() => {
+    const totals = { onlineCount: 0, totalUpload: 0, totalDownload: 0, totalTraffic: 0 };
+    if (detailNode) return totals;
+    for (const server of servers) {
+      if (server.online) totals.onlineCount++;
+      totals.totalUpload += Math.max(0, Number(server.upload_speed) || 0);
+      totals.totalDownload += Math.max(0, Number(server.download_speed) || 0);
+      totals.totalTraffic += Math.max(0, Number(server.traffic_used) || 0);
+    }
+    return totals;
+  }, [detailNode, servers]);
 
   const filteredServers = useMemo(() => {
+    if (detailNode) return [];
     let list = servers;
     if (filterStatus === "online") {
       list = list.filter((s) => s.online);
@@ -468,7 +475,7 @@ export function PublicProbeScreen({
       list = [...list].sort((a, b) => (Number(b.cpu_pct) || 0) - (Number(a.cpu_pct) || 0));
     }
     return list;
-  }, [servers, query, filterStatus, sortBy]);
+  }, [detailNode, servers, query, filterStatus, sortBy]);
 
   return (
     <main className="public-probe">
@@ -564,7 +571,7 @@ export function PublicProbeScreen({
         </div>
       </header>
       <section className="public-probe-content">
-        {detailNode ? <Suspense fallback={<p className="monitoring-surface monitoring-message" role="status">正在载入节点监控…</p>}>
+        {detailNode ? <Suspense fallback={<MonitoringChartLoading />}>
           <MonitoringDetailPage
             key={detailNode}
             nodeKey={detailNode}
@@ -721,6 +728,8 @@ export function PublicProbeScreen({
                       className="public-probe-card-link"
                       href={detailHref}
                       aria-label={`查看 ${displayName} 的监控详情`}
+                      onPointerEnter={preloadMonitoringDetail}
+                      onFocus={preloadMonitoringDetail}
                       onClick={(event) => {
                         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
                         event.preventDefault();

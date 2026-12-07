@@ -1,10 +1,9 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Activity, ArrowUpRight, CheckCircle2, Download, Power, Puzzle, RefreshCw, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
 import { api } from "./api";
+import { MonitoringChartLoading, MonitoringDetailPage } from "./monitoring-detail-entry";
 import { Badge, Button, EmptyState, ErrorState, IconButton, PageHeader, Spinner, Toggle } from "./ui";
 import "./plugin-marketplace.css";
-
-const MonitoringDetailPage = lazy(() => import("./monitoring-panel").then((module) => ({ default: module.MonitoringDetailPage })));
 
 type OfficialPlugin = {
   id: string;
@@ -124,7 +123,7 @@ export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, mo
   }
 
   if (isDetail) {
-    return <Suspense fallback={<Spinner label="正在载入节点监控" />}>
+    return <Suspense fallback={<MonitoringChartLoading />}>
       <MonitoringDetailPage key={monitoringNode} nodeKey={monitoringNode} backHref="#/plugins" />
     </Suspense>;
   }

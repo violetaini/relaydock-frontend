@@ -191,6 +191,7 @@
 }
 .monitoring-custom span { flex-basis: 100%; text-align: center; font-size: 12.5px; }
 
+.monitoring-chart-stage { position: relative; min-width: 0; }
 .monitoring-panel-frame {
   display: block;
   width: 100%;
@@ -198,6 +199,110 @@
   border: 0;
   overflow: hidden;
   background: transparent;
+}
+.monitoring-panel-frame[data-presented="false"] {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+.monitoring-panel-frame[data-presented="true"] { animation: monitoring-chart-reveal 240ms ease-out both; }
+
+.monitoring-chart-loading {
+  --skeleton-base: color-mix(in srgb, var(--surface) 76%, transparent);
+  --skeleton-highlight: color-mix(in srgb, var(--accent) 22%, transparent);
+  position: relative;
+  display: grid;
+  isolation: isolate;
+  color: inherit;
+  transition: opacity 200ms ease;
+}
+.monitoring-chart-loading[data-active="false"] { opacity: 0; pointer-events: none; }
+.monitoring-chart-loading[data-active="false"] .monitoring-loading-grid::after,
+.monitoring-chart-loading[data-active="false"] .monitoring-loading-ring { animation-play-state: paused; }
+.public-probe .monitoring-chart-loading {
+  --skeleton-base: color-mix(in srgb, var(--surface) 60%, transparent);
+}
+.monitoring-panel-frame[data-presented="true"] + .monitoring-chart-loading {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+}
+.monitoring-loading-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  overflow: hidden;
+  border-radius: 12px;
+}
+.monitoring-chart-loading[data-latency="true"] .monitoring-loading-grid { grid-template-columns: minmax(0, 1fr); }
+.monitoring-loading-card {
+  position: relative;
+  display: grid;
+  gap: 22px;
+  align-content: start;
+  min-height: 200px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  border-radius: 12px;
+  background: var(--skeleton-base);
+}
+.monitoring-loading-card span,
+.monitoring-loading-card i {
+  display: block;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.monitoring-loading-card span { width: 32%; height: 12px; }
+.monitoring-loading-card i {
+  height: 110px;
+  background: repeating-linear-gradient(to bottom, transparent 0 24px, color-mix(in srgb, currentColor 10%, transparent) 24px 25px);
+}
+.monitoring-chart-loading[data-latency="true"] .monitoring-loading-card { min-height: 330px; }
+.monitoring-loading-grid::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 18%, var(--skeleton-highlight) 50%, transparent 82%);
+  animation: monitoring-chart-shimmer 1.8s ease-in-out 120ms infinite both;
+}
+.monitoring-loading-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 650;
+  pointer-events: none;
+}
+.monitoring-loading-ring {
+  width: 25px;
+  height: 25px;
+  border: 2px solid color-mix(in srgb, currentColor 23%, transparent);
+  border-top-color: var(--accent, currentColor);
+  border-radius: 50%;
+  animation: monitoring-chart-spin 850ms linear infinite;
+}
+@keyframes monitoring-chart-reveal { from { opacity: 0; } to { opacity: 1; } }
+@keyframes monitoring-chart-shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes monitoring-chart-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 980px) { .monitoring-loading-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .monitoring-loading-grid { grid-template-columns: minmax(0, 1fr); }
+  .monitoring-loading-card:nth-child(n+3) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .monitoring-chart-loading { transition: none; }
+  .monitoring-panel-frame[data-presented="true"],
+  .monitoring-loading-grid::after, .monitoring-loading-ring { animation: none; }
 }
 .monitoring-message { margin: 0; padding: 18px; text-align: center; font-size: 13.5px; }
 .monitoring-directory { margin-block-start: 18px; }

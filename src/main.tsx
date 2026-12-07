@@ -6,7 +6,7 @@ import { BrandMark, BrandingProvider, DEFAULT_BRANDING, applyBrandingDocument, n
 import { ConsoleApp } from "./console";
 import { preloadMonitoringDetail } from "./monitoring-detail-entry";
 import type { Profile, Session } from "./types";
-import { Button, ErrorState, Spinner } from "./ui";
+import { Button, ErrorState } from "./ui";
 import "./styles.css";
 import "./modern-theme.css";
 
@@ -472,7 +472,7 @@ export function App() {
 
   let content: ReactNode = null;
   if (state === "loading" || (state === "login" && !brandingReady)) {
-    content = !getToken() ? <LoginPendingScreen /> : <main className="boot-screen"><BrandMark className="brand-mark-large" size={32} /><strong>{branding.name}</strong><Spinner label="正在连接控制端" /></main>;
+    content = <LoginPendingScreen />;
   } else if (state === "error") {
     content = <main className="boot-screen boot-error"><BrandMark className="brand-mark-large" size={32} /><ErrorState message={error} /><Button onClick={() => void bootstrap()}>重新连接</Button></main>;
   } else if (state === "setup") {

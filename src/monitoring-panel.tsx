@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { Activity, ArrowLeft, ArrowRight, Clock3, Cpu, Gauge, HardDrive, MemoryStick, Network, RefreshCw, Server } from "lucide-react";
+import { Activity, ArrowLeft, ArrowRight, CalendarDays, Clock3, Cpu, Gauge, HardDrive, MemoryStick, Network, RefreshCw, Server } from "lucide-react";
 import { ApiError, api } from "./api";
 import { CountryFlag } from "./country-flag";
 import { MonitoringChartLoading } from "./monitoring-detail-entry";
@@ -379,12 +379,13 @@ export function MonitoringDetailPage({
         <div className="monitoring-surface monitoring-toolbar-controls">
           <div className="monitoring-segment monitoring-ranges" role="group" aria-label="时间范围">
             {windows.map(({ value, label }) => <button key={value} type="button"
-              aria-pressed={range === value || (value === "custom" && customOpen)} onClick={() => selectRange(value)}>{label}</button>)}
+              aria-pressed={customOpen ? value === "custom" : range === value} onClick={() => selectRange(value)}>{label}</button>)}
           </div>
           <button type="button" className="monitoring-refresh" title="刷新图表" aria-label="刷新图表"
             onClick={refreshHistory}><RefreshCw size={14} /></button>
         </div>
         {customOpen ? <form className="monitoring-surface monitoring-custom" onSubmit={applyCustom}>
+          <strong className="monitoring-custom-heading"><CalendarDays size={15} aria-hidden="true" />自定义时间</strong>
           <label>开始时间<input type="datetime-local" value={customStart} required onChange={(e) => setCustomStart(e.target.value)} /></label>
           <label>结束时间<input type="datetime-local" value={customEnd} required onChange={(e) => setCustomEnd(e.target.value)} /></label>
           <button type="submit">应用时间范围</button>

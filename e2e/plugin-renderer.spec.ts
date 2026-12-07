@@ -197,7 +197,57 @@ test("monitoring charts render the published archive and follow the public visib
   const bounds = await page.locator("iframe").boundingBox();
   expect(bounds?.width).toBeLessThan(420);
   expect(bounds?.height).toBeGreaterThan(400);
+  await page.getByRole("button", { name: "延迟", exact: true }).click();
+  await expect(frame.getByRole("button", { name: "平滑" })).toBeVisible();
+  for (const width of [320, 390, 420]) {
+    await page.setViewportSize({ width, height: 780 });
+    const ranges = page.getByRole("group", { name: "时间范围" });
+    const centers = await ranges.getByRole("button").evaluateAll((buttons) =>
+      buttons.map((button) => button.getBoundingClientRect().top));
+    expect(new Set(centers).size).toBe(1);
+    await page.getByRole("button", { name: "自定义", exact: true }).click();
+    const start = (await page.getByLabel("开始时间").boundingBox())!;
+    const end = (await page.getByLabel("结束时间").boundingBox())!;
+    const apply = (await page.getByRole("button", { name: "应用时间范围" }).boundingBox())!;
+    expect([end.x, end.width]).toEqual([start.x, start.width]);
+    expect([apply.x, apply.width]).toEqual([start.x, start.width]);
+    expect(start.y).toBeLessThan(end.y);
+    expect(end.y).toBeLessThan(apply.y);
+    await expect(ranges.getByRole("button", { pressed: true })).toHaveCount(1);
+
+    const smooth = (await frame.getByRole("button", { name: "平滑" }).boundingBox())!;
+    const connect = (await frame.getByRole("button", { name: "连接断点" }).boundingBox())!;
+    const hide = (await frame.getByRole("button", { name: "隐藏全部" }).boundingBox())!;
+    const zoom = (await frame.getByRole("button", { name: "四分之一" }).boundingBox())!;
+    expect(smooth.y).toBe(connect.y);
+    expect(hide.y).toBe(zoom.y);
+    expect(hide.width).toBe(zoom.width);
+    expect(smooth.y).toBeLessThan(hide.y);
+    await page.getByRole("button", { name: "近 15 分钟", exact: true }).click();
+  }
+
+  await page.setViewportSize({ width: 320, height: 780 });
   await page.getByRole("link", { name: "返回节点列表" }).click();
   await expect(page.getByRole("link", { name: "查看 测试节点 的监控详情" })).toBeVisible();
   await expect(page.locator('iframe[title="延迟与性能历史图表"]')).toHaveCount(0);
+  const heading = (await page.getByRole("heading", { name: "测试探针" }).boundingBox())!;
+  const menu = page.getByRole("button", { name: "探针菜单" });
+  const menuBounds = (await menu.boundingBox())!;
+  expect(heading.y + heading.height / 2).toBeCloseTo(menuBounds.y + menuBounds.height / 2);
+  const search = page.getByPlaceholder("搜索节点...");
+  await page.getByRole("button", { name: "快速搜索" }).click();
+  await expect(search).toBeFocused();
+  const searchBounds = (await search.boundingBox())!;
+  const sortBounds = (await page.getByRole("combobox", { name: "节点排序" }).boundingBox())!;
+  expect(searchBounds.y).toBeCloseTo(sortBounds.y, -1);
+  expect(searchBounds.x + searchBounds.width).toBeLessThan(sortBounds.x);
+  await menu.click();
+  await expect(page.getByRole("button", { name: "列表视图" })).toBeVisible();
+  await page.getByRole("button", { name: "列表视图" }).click();
+  await expect(page.locator(".public-probe-grid")).toHaveClass(/is-list/);
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole("button", { name: "网格视图" })).toBeVisible();
 });

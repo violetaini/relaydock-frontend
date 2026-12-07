@@ -1428,7 +1428,8 @@ td { min-height: 62px; }
 }
 
 /* Header Ghost Controls */
-.public-probe-controls {
+.public-probe-controls,
+.public-probe-tool-actions {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1459,6 +1460,12 @@ td { min-height: 62px; }
   color: #a5b4fc;
   background: rgba(99, 102, 241, 0.2);
   box-shadow: 0 0 10px rgba(99, 102, 241, 0.2);
+}
+
+.public-probe-icon-btn.public-probe-menu-toggle,
+.public-probe-tool-actions .public-probe-icon-btn span,
+.public-probe-sort-icon {
+  display: none;
 }
 
 /* Content Container */
@@ -1697,7 +1704,7 @@ td { min-height: 62px; }
 :root[data-style-theme]:not([data-theme="light"]) .public-probe input.public-probe-search-input {
   min-height: 34px !important;
   height: 34px !important;
-  width: 175px;
+  width: var(--probe-search-width, 175px);
   padding: 0 30px 0 34px !important;
   border-radius: 9999px !important;
   border: 1px solid rgba(255, 255, 255, 0.18) !important;
@@ -1726,7 +1733,7 @@ td { min-height: 62px; }
 .public-probe input.public-probe-search-input:focus,
 :root[data-style-theme]:not([data-theme="light"]) .public-probe input.public-probe-search-input:focus {
   outline: none !important;
-  width: 220px !important;
+  width: var(--probe-search-focus-width, 220px) !important;
   border-color: #818cf8 !important;
   background: rgba(15, 23, 42, 0.9) !important;
   box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.28), 0 4px 14px rgba(0, 0, 0, 0.35) !important;
@@ -2208,28 +2215,53 @@ td { min-height: 62px; }
 }
 
 @media (max-width: 680px) {
-  .public-probe-header {
-    height: auto;
-  }
   .public-probe-header-inner {
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 10px 0;
+    gap: 8px;
   }
   .public-probe-brand {
     min-width: 0;
-    max-width: 100%;
-    flex: 1 1 100%;
+    flex: 1 1 auto;
   }
   .public-probe-brand-logo {
     flex-shrink: 0;
   }
-  .public-probe-brand-label {
+  .public-probe h1.public-probe-brand-label {
+    margin: 0;
+    font-size: 18px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .public-probe-controls {
-    margin-left: auto;
+    position: relative;
+    flex: 0 0 auto;
+  }
+  .public-probe-icon-btn.public-probe-menu-toggle {
+    display: inline-flex;
+  }
+  .public-probe-tool-actions {
+    display: none;
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: min(194px, calc(100vw - 28px));
+    padding: 5px;
+    border: 1px solid var(--probe-border);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: 0 12px 28px rgb(0 0 0 / 24%);
+  }
+  .public-probe-tool-actions[data-open="true"] {
+    display: grid;
+  }
+  .public-probe-tool-actions .public-probe-icon-btn {
+    width: 100%;
+    min-height: 38px;
+    padding-inline: 9px;
+    justify-content: flex-start;
+    gap: 9px;
+  }
+  .public-probe-tool-actions .public-probe-icon-btn span {
+    display: inline;
   }
   .public-probe-header-inner,
   .public-probe-content {
@@ -2246,14 +2278,45 @@ td { min-height: 62px; }
     align-items: stretch;
   }
   .public-probe-fleet-right {
-    flex-direction: column;
-    align-items: stretch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
   }
-  .public-probe-search-input {
-    width: 100%;
+  .public-probe-filter-chips {
+    grid-column: 1 / -1;
+    overflow-x: auto;
   }
-  .public-probe-search-input:focus {
+  .public-probe-chip-btn {
+    flex-shrink: 0;
+  }
+  .public-probe-search-wrap {
+    --probe-search-width: 100%;
+    --probe-search-focus-width: 100%;
+    min-width: 0;
+  }
+  .public-probe-sort-wrap {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 34px;
+    border: 1px solid var(--probe-border);
+    border-radius: 9px;
+    background: var(--surface);
+    color: var(--probe-text);
+  }
+  .public-probe-sort-wrap:focus-within {
+    outline: 2px solid #818cf8;
+    outline-offset: 2px;
+  }
+  .public-probe-sort-icon {
+    display: block;
+    pointer-events: none;
+  }
+  .public-probe select.public-probe-sort-select {
+    position: absolute;
+    inset: 0;
     width: 100%;
+    opacity: 0;
   }
   .public-probe-grid {
     grid-template-columns: 1fr;

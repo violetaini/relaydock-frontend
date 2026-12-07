@@ -2,6 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, typ
 import {
   Activity,
   ArrowDown,
+  ArrowDownUp,
   ArrowRight,
   ArrowUp,
   Check,
@@ -20,6 +21,7 @@ import {
   List,
   LockKeyhole,
   LogIn,
+  Menu,
   MemoryStick,
   Moon,
   Sun,
@@ -399,6 +401,10 @@ export function PublicProbeScreen({
     if (typeof window !== "undefined") window.scrollTo?.({ top: 0, behavior: "instant" as ScrollBehavior });
   };
   const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const headerControls = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "online" | "offline">("all");
   const [sortBy, setSortBy] = useState<"default" | "speed" | "traffic" | "cpu">("default");
@@ -410,6 +416,15 @@ export function PublicProbeScreen({
     const saved = typeof localStorage !== "undefined" ? localStorage.getItem("arcway-theme") : null;
     return saved === "light" ? "light" : "dark";
   });
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !headerControls.current?.contains(event.target)) setToolsOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [toolsOpen]);
 
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
@@ -510,72 +525,91 @@ export function PublicProbeScreen({
             <h1 className="public-probe-brand-label">{displayTitle}</h1>
           </a>
 
-          <div className="public-probe-controls" role="group" aria-label="快捷工具栏">
-            {!detailNode ? <><button
+          <div className="public-probe-controls" ref={headerControls} role="group" aria-label="快捷工具栏"
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !toolsOpen) return;
+              setToolsOpen(false);
+              menuButton.current?.focus();
+            }}>
+            {!detailNode ? <button
               type="button"
               className="public-probe-icon-btn"
               aria-label="快速搜索"
               title="快速搜索"
               onClick={() => {
-                const el = document.querySelector<HTMLInputElement>(".public-probe-search-input");
-                if (el) {
-                  el.focus();
-                  el.scrollIntoView({ behavior: "smooth", block: "center" });
-                }
+                setToolsOpen(false);
+                searchInput.current?.focus({ preventScroll: true });
+                searchInput.current?.scrollIntoView?.({ block: "center" });
               }}
             >
               <Search size={18} />
-            </button>
-            <button
-              type="button"
-              className={`public-probe-icon-btn ${layout === "grid" ? "is-active" : ""}`}
-              aria-label="网格视图"
-              title="网格视图"
-              aria-pressed={layout === "grid"}
-              onClick={() => setLayout("grid")}
-            >
-              <Grid3X3 size={18} />
-            </button>
-            <button
-              type="button"
-              className={`public-probe-icon-btn ${layout === "list" ? "is-active" : ""}`}
-              aria-label="列表视图"
-              title="列表视图"
-              aria-pressed={layout === "list"}
-              onClick={() => setLayout("list")}
-            >
-              <List size={18} />
-            </button>
-            </> : null}
-            <button
-              type="button"
-              className="public-probe-icon-btn"
-              aria-label="切换色彩外观"
-              title={theme === "dark" ? "切换为亮色模式" : "切换为暗色模式"}
-              onClick={toggleTheme}
-            >
-              {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
-            {canRefresh ? <button
-              type="button"
-              className="public-probe-icon-btn"
-              aria-label="随机换壁纸"
-              title="随机换壁纸"
-              onClick={refresh}
-            >
-              <Sparkles size={18} />
             </button> : null}
-            {!probe.block_login ? (
+            <button type="button" ref={menuButton} className="public-probe-icon-btn public-probe-menu-toggle"
+              aria-label="探针菜单" aria-expanded={toolsOpen} aria-controls="public-probe-tools" onClick={() => setToolsOpen((open) => !open)}>
+              <Menu size={18} />
+            </button>
+            <div className="public-probe-tool-actions" id="public-probe-tools" data-open={toolsOpen}
+              onClick={(event) => {
+                if (!toolsOpen || !(event.target instanceof Element) || !event.target.closest("button")) return;
+                setToolsOpen(false);
+                menuButton.current?.focus();
+              }}>
+              {!detailNode ? <><button
+                type="button"
+                className={`public-probe-icon-btn ${layout === "grid" ? "is-active" : ""}`}
+                aria-label="网格视图"
+                title="网格视图"
+                aria-pressed={layout === "grid"}
+                onClick={() => setLayout("grid")}
+              >
+                <Grid3X3 size={18} />
+                <span>网格视图</span>
+              </button>
+              <button
+                type="button"
+                className={`public-probe-icon-btn ${layout === "list" ? "is-active" : ""}`}
+                aria-label="列表视图"
+                title="列表视图"
+                aria-pressed={layout === "list"}
+                onClick={() => setLayout("list")}
+              >
+                <List size={18} />
+                <span>列表视图</span>
+              </button>
+              </> : null}
               <button
                 type="button"
                 className="public-probe-icon-btn"
-                aria-label={loginLabel}
-                title={loginLabel}
-                onClick={onLogin}
+                aria-label="切换色彩外观"
+                title={theme === "dark" ? "切换为亮色模式" : "切换为暗色模式"}
+                onClick={toggleTheme}
               >
-                <CircleUserIcon size={18} />
+                {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+                <span>切换色彩外观</span>
               </button>
-            ) : null}
+              {canRefresh ? <button
+                type="button"
+                className="public-probe-icon-btn"
+                aria-label="随机换壁纸"
+                title="随机换壁纸"
+                onClick={refresh}
+              >
+                <Sparkles size={18} />
+                <span>随机换壁纸</span>
+              </button> : null}
+              {!probe.block_login ? (
+                <button
+                  type="button"
+                  className="public-probe-icon-btn"
+                  aria-label={loginLabel}
+                  title={loginLabel}
+                  onClick={onLogin}
+                >
+                  <CircleUserIcon size={18} />
+                  <span>{loginLabel}</span>
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
       </header>
@@ -677,6 +711,7 @@ export function PublicProbeScreen({
             <div className="public-probe-search-wrap">
               <Search size={14} className="public-probe-search-icon" />
               <input
+                ref={searchInput}
                 type="text"
                 placeholder="搜索节点..."
                 value={query}
@@ -690,6 +725,7 @@ export function PublicProbeScreen({
               ) : null}
             </div>
             <div className="public-probe-sort-wrap">
+              <ArrowDownUp className="public-probe-sort-icon" size={17} aria-hidden="true" />
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as "default" | "speed" | "traffic" | "cpu")}
@@ -940,7 +976,12 @@ function Turnstile({ siteKey, onToken }: { siteKey: string; onToken: (token: str
 }
 
 export function LoginPendingScreen() {
-  return <main className="login-pending-screen"><div className="login-pending-card"><Spinner label="正在连接控制端" /></div></main>;
+  return <main className="login-pending-screen"><div className="login-pending-content" role="status">
+    <svg className="login-pending-arc" viewBox="0 0 48 48" aria-hidden="true">
+      <circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+    <span>正在连接控制端</span>
+  </div></main>;
 }
 
 export function LoginScreen({ onLogin, wallpaper = "", notice = "" }: { onLogin: (session: Session) => void; wallpaper?: string; notice?: string }) {

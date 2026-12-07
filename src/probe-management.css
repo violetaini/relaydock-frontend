@@ -231,6 +231,14 @@
 @media (max-width: 550px) {
   .probe-mgmt-subbar > .probe-mgmt-subbar-search { flex-basis: 100%; }
   .probe-mgmt-list-footer { padding: 12px; }
+
+  .probe-mgmt-list-controls { width: 100%; }
+
+  .probe-mgmt-page-nav,
+  .probe-mgmt-page-jump {
+    flex-basis: 100%;
+    justify-content: center;
+  }
 }
 
 .probe-mgmt-table-scroll {

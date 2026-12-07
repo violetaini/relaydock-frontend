@@ -155,6 +155,7 @@ export function ProbeManagementPage({
   // Ping tasks state
   const [tasks, setTasks] = useState<MonitoringPingTask[]>([]);
   const [servers, setServers] = useState<MonitoringServerSummary[]>([]);
+  const [listSearch, setListSearch] = useState("");
   const [tasksLoading, setTasksLoading] = useState(true);
   const [tasksError, setTasksError] = useState("");
   const [pluginDisabled, setPluginDisabled] = useState(false);
@@ -163,6 +164,7 @@ export function ProbeManagementPage({
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<TaskFormState>(emptyForm);
   const [serverPickerOpen, setServerPickerOpen] = useState(false);
+  const [formServerSearch, setFormServerSearch] = useState("");
   const [savingTask, setSavingTask] = useState(false);
   const [taskFormError, setTaskFormError] = useState("");
 
@@ -240,6 +242,7 @@ export function ProbeManagementPage({
   function openCreateModal() {
     setForm({ ...emptyForm, server_ids: servers.map((s) => s.id) });
     setServerPickerOpen(false);
+    setFormServerSearch("");
     setTaskFormError("");
     setModalOpen(true);
   }
@@ -255,6 +258,7 @@ export function ProbeManagementPage({
       server_ids: [...(task.server_ids ?? [])],
     });
     setServerPickerOpen(false);
+    setFormServerSearch("");
     setTaskFormError("");
     setModalOpen(true);
   }
@@ -447,171 +451,241 @@ export function ProbeManagementPage({
         </button>
       </div>
 
-      {tab === "ping" ? (
-        <section className="probe-mgmt-section" aria-label="延迟监测管理">
-          <div className="probe-mgmt-subbar">
-            <div className="probe-mgmt-subtabs" role="tablist" aria-label="视图切换">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === "task"}
-                className={`probe-mgmt-subtab${viewMode === "task" ? " is-active" : ""}`}
-                onClick={() => setViewMode("task")}
-              >
-                任务视图
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === "server"}
-                className={`probe-mgmt-subtab${viewMode === "server" ? " is-active" : ""}`}
-                onClick={() => setViewMode("server")}
-              >
-                服务器视图
-              </button>
-            </div>
-            <span className="probe-mgmt-subhint">
-              共 {tasks.length} 个探测任务 · 覆盖 {servers.length} 台服务器
-            </span>
-          </div>
+      {tab === "ping" ? (() => {
+        const q = listSearch.trim().toLowerCase();
+        const visibleTasks = q
+          ? tasks.filter((task) => {
+              if (
+                task.name.toLowerCase().includes(q) ||
+                task.target.toLowerCase().includes(q) ||
+                task.type.toLowerCase().includes(q)
+              ) {
+                return true;
+              }
+              return (task.server_ids ?? []).some((id) =>
+                (serverById.get(id)?.name ?? "").toLowerCase().includes(q)
+              );
+            })
+          : tasks;
+        const visibleServers = q
+          ? servers.filter((server) => {
+              if (
+                server.name.toLowerCase().includes(q) ||
+                (server.country_code ?? "").toLowerCase().includes(q)
+              ) {
+                return true;
+              }
+              return tasks.some(
+                (t) =>
+                  (t.server_ids ?? []).includes(server.id) &&
+                  (t.name.toLowerCase().includes(q) || t.target.toLowerCase().includes(q))
+              );
+            })
+          : servers;
 
-          {tasksError ? <ErrorState message={tasksError} onRetry={() => void loadTasks()} /> : null}
-          {tasksLoading && tasks.length === 0 ? (
-            <Surface><div className="probe-mgmt-loading"><Spinner label="正在加载延迟监测任务…" /></div></Surface>
-          ) : viewMode === "task" ? (
-            <Surface className="probe-mgmt-table-card">
-              {tasks.length === 0 ? (
-                <EmptyState
-                  icon={<Activity size={24} />}
-                  title="暂无延迟监测任务"
-                  description="点击右上角「添加」创建 ICMP、TCP 或 HTTP 延迟监测目标。"
-                  action={<Button onClick={openCreateModal}><Plus size={15} /><span>添加监测任务</span></Button>}
-                />
-              ) : (
-                <div className="probe-mgmt-table-scroll">
-                  <table className="probe-mgmt-table">
-                    <thead>
-                      <tr>
-                        <th>名称</th>
-                        <th>服务器</th>
-                        <th>目标</th>
-                        <th>类型</th>
-                        <th>间隔</th>
-                        <th className="probe-mgmt-col-actions">操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {tasks.map((task) => {
-                        const assigned = (task.server_ids ?? [])
-                          .map((id) => serverById.get(id)?.name)
-                          .filter((name): name is string => Boolean(name));
-                        const previewNames = assigned.slice(0, 4).join(", ");
-                        const moreCount = assigned.length - 4;
-                        return (
-                          <tr key={task.id}>
-                            <td>
-                              <div className="probe-mgmt-name-cell">
-                                <strong>{task.name}</strong>
-                                {task.default_enabled ? <Badge tone="info">默认开启</Badge> : null}
-                              </div>
-                            </td>
-                            <td className="probe-mgmt-servers-cell" title={assigned.join(", ") || "未绑定服务器"}>
-                              {assigned.length === 0 ? (
-                                <span className="probe-mgmt-muted">未分配</span>
-                              ) : (
-                                <>
-                                  <span>{previewNames}</span>
-                                  {moreCount > 0 ? <span className="probe-mgmt-more"> +{moreCount}</span> : null}
-                                </>
-                              )}
-                            </td>
-                            <td className="probe-mgmt-mono">{task.target}</td>
-                            <td>
-                              <Badge tone={typeBadgeTone(task.type)}>{task.type}</Badge>
-                            </td>
-                            <td className="probe-mgmt-num">{task.interval_sec}s</td>
-                            <td className="probe-mgmt-col-actions">
-                              <div className="probe-mgmt-row-actions">
-                                <IconButton label={`编辑 ${task.name}`} onClick={() => openEditModal(task)}>
-                                  <Pencil size={15} />
-                                </IconButton>
-                                <IconButton
-                                  label={`删除 ${task.name}`}
-                                  className="probe-mgmt-del-btn"
-                                  onClick={() => setDeletingTask(task)}
-                                >
-                                  <Trash2 size={15} />
-                                </IconButton>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+        return (
+          <section className="probe-mgmt-section" aria-label="延迟监测管理">
+            <div className="probe-mgmt-subbar">
+              <div className="probe-mgmt-subtabs" role="tablist" aria-label="视图切换">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === "task"}
+                  className={`probe-mgmt-subtab${viewMode === "task" ? " is-active" : ""}`}
+                  onClick={() => setViewMode("task")}
+                >
+                  任务视图
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === "server"}
+                  className={`probe-mgmt-subtab${viewMode === "server" ? " is-active" : ""}`}
+                  onClick={() => setViewMode("server")}
+                >
+                  服务器视图
+                </button>
+              </div>
+              <div className="probe-mgmt-subbar-tools">
+                <div className="probe-mgmt-search-input-wrap probe-mgmt-subbar-search">
+                  <Search size={15} className="probe-mgmt-search-icon" aria-hidden="true" />
+                  <input
+                    type="text"
+                    className="probe-mgmt-search-input"
+                    placeholder={viewMode === "server" ? "搜索服务器名称或已启用任务…" : "搜索任务名称、目标或服务器…"}
+                    value={listSearch}
+                    onChange={(e) => setListSearch(e.target.value)}
+                    aria-label={viewMode === "server" ? "搜索服务器" : "搜索任务"}
+                  />
+                  {listSearch ? (
+                    <button
+                      type="button"
+                      className="probe-mgmt-search-clear"
+                      aria-label="清空列表搜索"
+                      onClick={() => setListSearch("")}
+                    >
+                      <X size={14} />
+                    </button>
+                  ) : null}
                 </div>
-              )}
-            </Surface>
-          ) : (
-            <Surface className="probe-mgmt-table-card">
-              {servers.length === 0 ? (
-                <EmptyState icon={<Server size={24} />} title="暂无已接入的服务器" description="在「服务管理」添加服务器后即可在此分配延迟探测任务。" />
-              ) : (
-                <div className="probe-mgmt-table-scroll">
-                  <table className="probe-mgmt-table">
-                    <thead>
-                      <tr>
-                        <th>服务器</th>
-                        <th>状态</th>
-                        <th>已启用监测任务</th>
-                        <th className="probe-mgmt-col-actions">操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {servers.map((server) => {
-                        const serverTasks = tasks.filter((t) => (t.server_ids ?? []).includes(server.id));
-                        return (
-                          <tr key={server.id}>
-                            <td>
-                              <div className="probe-mgmt-server-name">
-                                {server.country_code ? <CountryFlag countryCode={server.country_code} fallbackSize={16} /> : <Server size={15} />}
-                                <strong>{server.name}</strong>
-                              </div>
-                            </td>
-                            <td>
-                              <Badge tone={server.online ? "good" : "neutral"}>{server.online ? "在线" : "离线"}</Badge>
-                            </td>
-                            <td>
-                              {serverTasks.length === 0 ? (
-                                <span className="probe-mgmt-muted">未配置监测</span>
-                              ) : (
-                                <div className="probe-mgmt-chip-list">
-                                  {serverTasks.map((t) => (
-                                    <span key={t.id} className="probe-mgmt-task-chip">
-                                      <span>{t.name}</span>
-                                      <small>{t.type}</small>
-                                    </span>
-                                  ))}
+                <span className="probe-mgmt-subhint">
+                  共 {tasks.length} 个探测任务 · 覆盖 {servers.length} 台服务器
+                </span>
+              </div>
+            </div>
+
+            {tasksError ? <ErrorState message={tasksError} onRetry={() => void loadTasks()} /> : null}
+            {tasksLoading && tasks.length === 0 ? (
+              <Surface><div className="probe-mgmt-loading"><Spinner label="正在加载延迟监测任务…" /></div></Surface>
+            ) : viewMode === "task" ? (
+              <Surface className="probe-mgmt-table-card">
+                {tasks.length === 0 ? (
+                  <EmptyState
+                    icon={<Activity size={24} />}
+                    title="暂无延迟监测任务"
+                    description="点击右上角「添加」创建 ICMP、TCP 或 HTTP 延迟监测目标。"
+                    action={<Button onClick={openCreateModal}><Plus size={15} /><span>添加监测任务</span></Button>}
+                  />
+                ) : visibleTasks.length === 0 ? (
+                  <EmptyState
+                    icon={<Search size={22} />}
+                    title="未找到匹配的监测任务"
+                    description={`没有与「${listSearch}」匹配的任务、目标地址或服务器。`}
+                    action={<Button variant="secondary" onClick={() => setListSearch("")}>清空搜索</Button>}
+                  />
+                ) : (
+                  <div className="probe-mgmt-table-scroll">
+                    <table className="probe-mgmt-table">
+                      <thead>
+                        <tr>
+                          <th>名称</th>
+                          <th>服务器</th>
+                          <th>目标</th>
+                          <th>类型</th>
+                          <th>间隔</th>
+                          <th className="probe-mgmt-col-actions">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleTasks.map((task) => {
+                          const assigned = (task.server_ids ?? [])
+                            .map((id) => serverById.get(id)?.name)
+                            .filter((name): name is string => Boolean(name));
+                          const previewNames = assigned.slice(0, 4).join(", ");
+                          const moreCount = assigned.length - 4;
+                          return (
+                            <tr key={task.id}>
+                              <td>
+                                <div className="probe-mgmt-name-cell">
+                                  <strong>{task.name}</strong>
+                                  {task.default_enabled ? <Badge tone="info">默认开启</Badge> : null}
                                 </div>
-                              )}
-                            </td>
-                            <td className="probe-mgmt-col-actions">
-                              <Button variant="secondary" onClick={() => openServerTasksDialog(server)}>
-                                <Pencil size={14} />
-                                <span>配置</span>
-                              </Button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Surface>
-          )}
-        </section>
-      ) : (
+                              </td>
+                              <td className="probe-mgmt-servers-cell" title={assigned.join(", ") || "未绑定服务器"}>
+                                {assigned.length === 0 ? (
+                                  <span className="probe-mgmt-muted">未分配</span>
+                                ) : (
+                                  <>
+                                    <span>{previewNames}</span>
+                                    {moreCount > 0 ? <span className="probe-mgmt-more"> +{moreCount}</span> : null}
+                                  </>
+                                )}
+                              </td>
+                              <td className="probe-mgmt-mono">{task.target}</td>
+                              <td>
+                                <Badge tone={typeBadgeTone(task.type)}>{task.type}</Badge>
+                              </td>
+                              <td className="probe-mgmt-num">{task.interval_sec}s</td>
+                              <td className="probe-mgmt-col-actions">
+                                <div className="probe-mgmt-row-actions">
+                                  <IconButton label={`编辑 ${task.name}`} onClick={() => openEditModal(task)}>
+                                    <Pencil size={15} />
+                                  </IconButton>
+                                  <IconButton
+                                    label={`删除 ${task.name}`}
+                                    className="probe-mgmt-del-btn"
+                                    onClick={() => setDeletingTask(task)}
+                                  >
+                                    <Trash2 size={15} />
+                                  </IconButton>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Surface>
+            ) : (
+              <Surface className="probe-mgmt-table-card">
+                {servers.length === 0 ? (
+                  <EmptyState icon={<Server size={24} />} title="暂无已接入的服务器" description="在「服务管理」添加服务器后即可在此分配延迟探测任务。" />
+                ) : visibleServers.length === 0 ? (
+                  <EmptyState
+                    icon={<Search size={22} />}
+                    title="未找到匹配的服务器"
+                    description={`没有与「${listSearch}」匹配的服务器或任务。`}
+                    action={<Button variant="secondary" onClick={() => setListSearch("")}>清空搜索</Button>}
+                  />
+                ) : (
+                  <div className="probe-mgmt-table-scroll">
+                    <table className="probe-mgmt-table">
+                      <thead>
+                        <tr>
+                          <th>服务器</th>
+                          <th>状态</th>
+                          <th>已启用监测任务</th>
+                          <th className="probe-mgmt-col-actions">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleServers.map((server) => {
+                          const serverTasks = tasks.filter((t) => (t.server_ids ?? []).includes(server.id));
+                          return (
+                            <tr key={server.id}>
+                              <td>
+                                <div className="probe-mgmt-server-name">
+                                  {server.country_code ? <CountryFlag countryCode={server.country_code} fallbackSize={16} /> : <Server size={15} />}
+                                  <strong>{server.name}</strong>
+                                </div>
+                              </td>
+                              <td>
+                                <Badge tone={server.online ? "good" : "neutral"}>{server.online ? "在线" : "离线"}</Badge>
+                              </td>
+                              <td>
+                                {serverTasks.length === 0 ? (
+                                  <span className="probe-mgmt-muted">未配置监测</span>
+                                ) : (
+                                  <div className="probe-mgmt-chip-list">
+                                    {serverTasks.map((t) => (
+                                      <span key={t.id} className="probe-mgmt-task-chip">
+                                        <span>{t.name}</span>
+                                        <small>{t.type}</small>
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="probe-mgmt-col-actions">
+                                <Button variant="secondary" onClick={() => openServerTasksDialog(server)}>
+                                  <Pencil size={14} />
+                                  <span>配置</span>
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Surface>
+            )}
+          </section>
+        );
+      })() : (
         <section className="probe-mgmt-section probe-mgmt-retention" aria-label="数据保留">
           {retentionError ? <ErrorState message={retentionError} onRetry={() => void loadRetention()} /> : null}
 
@@ -789,27 +863,60 @@ export function ProbeManagementPage({
                   </button>
                 ) : null}
               </div>
-              {serverPickerOpen ? (
-                <div className="probe-mgmt-server-picker" role="group" aria-label="选择监测服务器">
-                  {servers.length === 0 ? (
-                    <span className="probe-mgmt-muted">暂无可选服务器</span>
-                  ) : servers.map((s) => {
-                    const checked = form.server_ids.includes(s.id);
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        className={`probe-mgmt-server-option${checked ? " is-selected" : ""}`}
-                        onClick={() => toggleServerInForm(s.id)}
-                      >
-                        <span className="probe-mgmt-check">{checked ? <Check size={13} /> : null}</span>
-                        <span>{s.name}</span>
-                        <Badge tone={s.online ? "good" : "neutral"}>{s.online ? "在线" : "离线"}</Badge>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
+              {serverPickerOpen ? (() => {
+                const sq = formServerSearch.trim().toLowerCase();
+                const filteredFormServers = sq
+                  ? servers.filter((s) => s.name.toLowerCase().includes(sq))
+                  : servers;
+                return (
+                  <div className="probe-mgmt-picker-box">
+                    {servers.length > 0 ? (
+                      <div className="probe-mgmt-search-input-wrap probe-mgmt-picker-search">
+                        <Search size={14} className="probe-mgmt-search-icon" aria-hidden="true" />
+                        <input
+                          type="text"
+                          className="probe-mgmt-search-input"
+                          placeholder="检索服务器名称…"
+                          value={formServerSearch}
+                          onChange={(e) => setFormServerSearch(e.target.value)}
+                          aria-label="检索服务器名称"
+                        />
+                        {formServerSearch ? (
+                          <button
+                            type="button"
+                            className="probe-mgmt-search-clear"
+                            aria-label="清空服务器搜索"
+                            onClick={() => setFormServerSearch("")}
+                          >
+                            <X size={13} />
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    <div className="probe-mgmt-server-picker" role="group" aria-label="选择监测服务器">
+                      {servers.length === 0 ? (
+                        <span className="probe-mgmt-muted">暂无可选服务器</span>
+                      ) : filteredFormServers.length === 0 ? (
+                        <span className="probe-mgmt-muted probe-mgmt-search-empty">未找到匹配「{formServerSearch}」的服务器</span>
+                      ) : filteredFormServers.map((s) => {
+                        const checked = form.server_ids.includes(s.id);
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            className={`probe-mgmt-server-option${checked ? " is-selected" : ""}`}
+                            onClick={() => toggleServerInForm(s.id)}
+                          >
+                            <span className="probe-mgmt-check">{checked ? <Check size={13} /> : null}</span>
+                            <span>{s.name}</span>
+                            <Badge tone={s.online ? "good" : "neutral"}>{s.online ? "在线" : "离线"}</Badge>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })() : null}
             </div>
             <label className="probe-mgmt-checkbox-row">
               <input

@@ -70,7 +70,28 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+}
+
+.probe-mgmt-subbar-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.probe-mgmt-subbar-search {
+  width: min(280px, 72vw);
+  background: var(--surface) !important;
+}
+
+.probe-mgmt-picker-box {
+  display: grid;
+  gap: 8px;
+}
+
+.probe-mgmt-picker-search {
+  border-radius: 9px;
 }
 
 .probe-mgmt-subtabs {

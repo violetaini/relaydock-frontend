@@ -1873,13 +1873,16 @@ td { min-height: 62px; }
 }
 
 .public-probe-item.is-offline {
-  opacity: 0.72;
+  filter: grayscale(1);
 }
 
 .public-probe-item.is-offline:hover {
-  opacity: 0.9;
-  border-color: rgba(244, 63, 94, 0.35);
-  box-shadow: 0 14px 32px -4px rgba(0, 0, 0, 0.45), 0 0 20px rgba(244, 63, 94, 0.12);
+  border-color: var(--probe-text-secondary);
+}
+
+.public-probe-last-sample {
+  color: var(--probe-text-secondary);
+  font-size: 12px;
 }
 
 /* Card Heading */

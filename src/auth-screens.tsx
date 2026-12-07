@@ -158,8 +158,10 @@ export interface PublicProbeServer {
   loadavg?: string;
   mem_used?: number;
   mem_total?: number;
+  mem_pct?: number;
   disk_used?: number;
   disk_total?: number;
+  disk_pct?: number;
   online?: boolean;
 }
 
@@ -222,8 +224,10 @@ function publicProbeServer(value: unknown): PublicProbeServer | null {
     loadavg: boundedText(source.loadavg),
     mem_used: finiteNumber(source.mem_used),
     mem_total: finiteNumber(source.mem_total),
+    mem_pct: finiteNumber(source.mem_pct),
     disk_used: finiteNumber(source.disk_used),
     disk_total: finiteNumber(source.disk_total),
+    disk_pct: finiteNumber(source.disk_pct),
   };
 }
 
@@ -367,8 +371,10 @@ export function PublicProbeScreen({
       loadavg: s.loadavg,
       mem_used: s.mem_used,
       mem_total: s.mem_total,
+      mem_pct: s.mem_pct,
       disk_used: s.disk_used,
       disk_total: s.disk_total,
+      disk_pct: s.disk_pct,
       upload_speed: s.upload_speed,
       download_speed: s.download_speed,
       traffic_used: s.traffic_used,
@@ -439,9 +445,11 @@ export function PublicProbeScreen({
     const totals = { onlineCount: 0, totalUpload: 0, totalDownload: 0, totalTraffic: 0 };
     if (detailNode) return totals;
     for (const server of servers) {
-      if (server.online) totals.onlineCount++;
-      totals.totalUpload += Math.max(0, Number(server.upload_speed) || 0);
-      totals.totalDownload += Math.max(0, Number(server.download_speed) || 0);
+      if (server.online) {
+        totals.onlineCount++;
+        totals.totalUpload += Math.max(0, Number(server.upload_speed) || 0);
+        totals.totalDownload += Math.max(0, Number(server.download_speed) || 0);
+      }
       totals.totalTraffic += Math.max(0, Number(server.traffic_used) || 0);
     }
     return totals;
@@ -474,8 +482,9 @@ export function PublicProbeScreen({
     } else if (sortBy === "cpu") {
       list = [...list].sort((a, b) => (Number(b.cpu_pct) || 0) - (Number(a.cpu_pct) || 0));
     }
-    return list;
+    return [...list.filter((server) => server.online), ...list.filter((server) => !server.online)];
   }, [detailNode, servers, query, filterStatus, sortBy]);
+  const serverPositions = useMemo(() => new Map(servers.map((server, index) => [server, index])), [servers]);
 
   return (
     <main className="public-probe">
@@ -702,16 +711,19 @@ export function PublicProbeScreen({
               const used = Number.isFinite(server.traffic_used) ? Math.max(0, server.traffic_used!) : 0;
               const limit = Number.isFinite(server.traffic_limit) ? Math.max(0, server.traffic_limit!) : 0;
               const trafficPercent = limit > 0 ? Math.min(100, used / limit * 100) : undefined;
-              const cpuPercent = server.online ? percent(server.cpu_pct) : undefined;
-              const memoryPercent = server.online ? percent(server.mem_used, server.mem_total) : undefined;
-              const diskPercent = server.online ? percent(server.disk_used, server.disk_total) : undefined;
+              const cpuPercent = percent(server.cpu_pct);
+              const memoryPercent = percent(server.mem_used, server.mem_total) ?? percent(server.mem_pct);
+              const diskPercent = percent(server.disk_used, server.disk_total) ?? percent(server.disk_pct);
               const visibleMetrics = [
                 showCPU && cpuPercent !== undefined,
                 showMemory && memoryPercent !== undefined,
                 showDisk && diskPercent !== undefined,
                 showTraffic,
               ].filter(Boolean).length;
-              const displayName = probe.show_name && server.name ? server.name : `服务器 #${index + 1}`;
+              const hasPreviousSample = (showCPU && cpuPercent !== undefined) ||
+                (showMemory && memoryPercent !== undefined) || (showDisk && diskPercent !== undefined);
+              const sourceIndex = serverPositions.get(server) ?? index;
+              const displayName = probe.show_name && server.name ? server.name : `服务器 #${sourceIndex + 1}`;
               const countryTag = server.country_code ? server.country_code.toUpperCase() : undefined;
 
               const canInspect = Boolean(probe.show_monitoring && server.monitoring_key);
@@ -720,7 +732,7 @@ export function PublicProbeScreen({
               return (
                 <article
                   className={`public-probe-item ${server.online ? "is-online" : "is-offline"}${canInspect ? " is-clickable" : ""}`}
-                  key={server.monitoring_key ?? `${server.name || "service"}-${index}`}
+                  key={server.monitoring_key ?? `${server.name || "service"}-${sourceIndex}`}
                   style={{ "--public-probe-order": index } as CSSProperties}
                 >
                   {canInspect ? (
@@ -745,6 +757,7 @@ export function PublicProbeScreen({
                       {countryTag ? <span className="public-probe-country-tag">{countryTag}</span> : null}
                       <div className="public-probe-title-group">
                         <strong className="public-probe-node-name" title={displayName}>{displayName}</strong>
+                        {!server.online && hasPreviousSample ? <span className="public-probe-last-sample">最后一次采样</span> : null}
                       </div>
                     </div>
                     <div className="public-probe-header-right">
@@ -803,11 +816,11 @@ export function PublicProbeScreen({
                   {showSpeed ? (
                     <footer className="public-probe-item-footer">
                       <div className="public-probe-speeds">
-                        <span className="is-download" title="实时下行速率">
+                        <span className="is-download" title={server.online ? "实时下行速率" : "最后一次下行速率"}>
                           <ArrowDown size={14} />
                           <strong>{formatBytes(server.download_speed, true)}</strong>
                         </span>
-                        <span className="is-upload" title="实时上行速率">
+                        <span className="is-upload" title={server.online ? "实时上行速率" : "最后一次上行速率"}>
                           <ArrowUp size={14} />
                           <strong>{formatBytes(server.upload_speed, true)}</strong>
                         </span>

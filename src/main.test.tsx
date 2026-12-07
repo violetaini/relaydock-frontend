@@ -193,9 +193,10 @@ describe("application bootstrap", () => {
     expect(await screen.findByRole("heading", { name: "Operations Status" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "登录" })).not.toBeInTheDocument();
     expect(screen.getByText("离线")).toBeInTheDocument();
-    expect(screen.queryByText("CPU")).not.toBeInTheDocument();
-    expect(screen.queryByText("内存")).not.toBeInTheDocument();
-    expect(screen.queryByText("磁盘")).not.toBeInTheDocument();
+    expect(screen.getByText("最后一次采样")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "CPU 75%" })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "内存 75%" })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "磁盘 80%" })).toBeInTheDocument();
   });
 
   it("exchanges oauth_code for a session token and cleans URL search params", async () => {

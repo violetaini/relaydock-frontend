@@ -14,8 +14,10 @@ export type MonitoringNodeDetail = {
   loadavg?: string;
   mem_used?: number;
   mem_total?: number;
+  mem_pct?: number;
   disk_used?: number;
   disk_total?: number;
+  disk_pct?: number;
   upload_speed?: number;
   download_speed?: number;
   traffic_used?: number;
@@ -115,15 +117,20 @@ function parseLoadSummary(raw?: string): { load: string; processes: string } {
   return { load, processes };
 }
 
+function formatUsage(used?: number, total?: number, percentage?: number) {
+  if (total !== undefined) return formatBytes(used) + " / " + formatBytes(total);
+  return percentage === undefined ? "" : percentage.toFixed(1) + "%";
+}
+
 const MonitorOverview = memo(function MonitorOverview({ node }: { node: MonitoringNodeDetail }) {
   const parsedLoad = parseLoadSummary(node.loadavg);
   const facts = [
     { label: "CPU", icon: Cpu, value: node.cpu_pct === undefined ? "" : node.cpu_pct.toFixed(2) + "%" },
     { label: "系统负载", icon: Gauge, value: parsedLoad.load },
     { label: "进程数", icon: Activity, value: parsedLoad.processes },
-    { label: "内存", icon: MemoryStick, value: node.mem_total === undefined ? "" : formatBytes(node.mem_used) + " / " + formatBytes(node.mem_total) },
-    { label: "磁盘", icon: HardDrive, value: node.disk_total === undefined ? "" : formatBytes(node.disk_used) + " / " + formatBytes(node.disk_total) },
-    { label: "实时网络", icon: Network, value: node.upload_speed === undefined ? "" : "↑ " + formatBytes(node.upload_speed, true) + " | ↓ " + formatBytes(node.download_speed, true) },
+    { label: "内存", icon: MemoryStick, value: formatUsage(node.mem_used, node.mem_total, node.mem_pct) },
+    { label: "磁盘", icon: HardDrive, value: formatUsage(node.disk_used, node.disk_total, node.disk_pct) },
+    { label: node.online ? "实时网络" : "上次网络速率", icon: Network, value: node.upload_speed === undefined ? "" : "↑ " + formatBytes(node.upload_speed, true) + " | ↓ " + formatBytes(node.download_speed, true) },
     {
       label: "总流量",
       icon: Gauge,
@@ -137,7 +144,7 @@ const MonitorOverview = memo(function MonitorOverview({ node }: { node: Monitori
 
   if (!facts.length) return null;
   return <section className="monitoring-surface monitoring-overview" aria-labelledby="monitoring-overview-title">
-    <h2 id="monitoring-overview-title">详细信息</h2>
+    <h2 id="monitoring-overview-title">{node.online ? "详细信息" : "详细信息 · 最后一次采样"}</h2>
     <dl>{facts.map(({ label, icon: Icon, value }) => <div key={label}>
       <dt><Icon size={13} aria-hidden="true" />{label}</dt>
       <dd>{value}</dd>

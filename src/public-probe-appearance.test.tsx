@@ -73,3 +73,26 @@ it.each(["grid", "list"])("shows traffic meters in %s mode including unlimited, 
   view.rerender(page(DEFAULT_BRANDING, { ...probe, show_traffic: false }));
   expect(screen.queryByRole("progressbar", { name: /^流量 / })).toBeNull();
 });
+
+it.each(["网格视图", "列表视图"])("puts disconnected nodes last and retains their final resource metrics in %s", (layout) => {
+  const servers = [
+    { name: "Offline Edge", online: false, cpu_pct: 9.5, mem_pct: 25, disk_used: 20, disk_total: 50, download_speed: 9000 },
+    { name: "Online Edge", online: true, cpu_pct: 2, download_speed: 64 },
+  ];
+  const state = { ...probe, show_cpu: true, show_memory: true, show_disk: true, show_speed: true, servers };
+  const view = render(page(DEFAULT_BRANDING, state));
+  fireEvent.click(screen.getByRole("button", { name: layout }));
+  expect(screen.getAllByRole("article").map((card) => card.querySelector(".public-probe-node-name")?.textContent))
+    .toEqual(["Online Edge", "Offline Edge"]);
+  const offline = screen.getByText("Offline Edge").closest("article")!;
+  expect(offline).toHaveClass("is-offline");
+  expect(within(offline).getByText("最后一次采样")).toBeVisible();
+  for (const name of ["CPU 9.5%", "内存 25%", "磁盘 40%"]) {
+    expect(within(offline).getByRole("progressbar", { name })).toBeVisible();
+  }
+  expect(within(screen.getByLabelText("服务器总览")).getByText("64 B/s")).toBeVisible();
+  view.rerender(page(DEFAULT_BRANDING, { ...state, servers: servers.map((server) => ({ ...server, online: true })) }));
+  expect(screen.getAllByRole("article").map((card) => card.querySelector(".public-probe-node-name")?.textContent))
+    .toEqual(["Offline Edge", "Online Edge"]);
+  expect(screen.queryByText("最后一次采样")).toBeNull();
+});

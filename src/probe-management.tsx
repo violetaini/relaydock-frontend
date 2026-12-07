@@ -2,9 +2,13 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import {
   Activity,
   Check,
+  Cpu,
   Clock3,
   Database,
+  Gauge,
   HardDrive,
+  MemoryStick,
+  Network,
   Pencil,
   Plus,
   Radar,
@@ -88,6 +92,25 @@ interface RetentionResponse {
   stats: MonitoringDBStats;
 }
 
+const retentionTiers = [
+  { key: "bucket_1m_minutes", label: "1 分钟精度", unit: "分钟", minutesPerUnit: 1, min: 10, max: 43200 },
+  { key: "bucket_5m_minutes", label: "5 分钟精度", unit: "分钟", minutesPerUnit: 1, min: 60, max: 129600 },
+  { key: "bucket_1h_hours", label: "1 小时精度", unit: "小时", minutesPerUnit: 60, min: 24, max: 8760 },
+] as const;
+
+const metricIcons = new Map([
+  ["cpu", Cpu], ["memory", MemoryStick], ["disk", HardDrive], ["network", Network],
+  ["load", Gauge], ["processes", Activity], ["ping", Radar],
+]);
+
+function formatRetentionDuration(minutes: number) {
+  if (!Number.isInteger(minutes) || minutes <= 0) return "请输入保留时长";
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const remainder = minutes % 60;
+  return [days && `${days} 天`, hours && `${hours} 小时`, remainder && `${remainder} 分钟`].filter(Boolean).join(" ");
+}
+
 type MainTab = "ping" | "retention";
 type PingViewMode = "task" | "server";
 
@@ -156,8 +179,7 @@ export function ProbeManagementPage({
   const [dbStats, setDbStats] = useState<MonitoringDBStats | null>(null);
   const [retentionLoading, setRetentionLoading] = useState(true);
   const [retentionError, setRetentionError] = useState("");
-  const [savingBuckets, setSavingBuckets] = useState(false);
-  const [savingMetrics, setSavingMetrics] = useState(false);
+  const [savingRetention, setSavingRetention] = useState(false);
   const [compacting, setCompacting] = useState(false);
 
   const serverById = useMemo(() => {
@@ -320,20 +342,19 @@ export function ProbeManagementPage({
     }
   }
 
-  async function saveRetention(mode: "buckets" | "metrics") {
-    if (!retention) return;
-    if (mode === "buckets") setSavingBuckets(true);
-    else setSavingMetrics(true);
+  async function saveRetention(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!retention || savingRetention || retentionLoading || compacting) return;
+    setSavingRetention(true);
     try {
       const res = await api.put<RetentionResponse>("/api/admin/monitoring/retention", retention);
       setRetention(res.config);
       setDbStats(res.stats);
-      notify(mode === "buckets" ? "指标桶保留时间已保存并执行清理" : "各指标保留天数已保存并生效");
+      notify("保留设置已保存");
     } catch (err: unknown) {
       notify(err instanceof Error ? err.message : "保存数据保留配置失败", "error");
     } finally {
-      if (mode === "buckets") setSavingBuckets(false);
-      else setSavingMetrics(false);
+      setSavingRetention(false);
     }
   }
 
@@ -356,7 +377,7 @@ export function ProbeManagementPage({
         <PageHeader
           eyebrow="Probe Management"
           title="探针管理"
-          description="集中配置多协议延迟监测任务、指标降采样桶与数据库保留天数。"
+          description="配置延迟监测与数据保留。"
         />
         <Surface>
           <EmptyState
@@ -375,7 +396,7 @@ export function ProbeManagementPage({
       <PageHeader
         eyebrow="Probe Management"
         title="探针管理"
-        description="统一管理节点 ICMP / TCP / HTTP 延迟监测任务，并按指标精细控制保留周期以优化 SQLite 数据库体积。"
+        description="管理节点延迟监测与历史数据。"
         actions={
           <div className="probe-mgmt-header-actions">
             {tab === "ping" ? (
@@ -386,6 +407,7 @@ export function ProbeManagementPage({
             ) : null}
             <IconButton
               label="刷新数据"
+              disabled={tab === "retention" && (retentionLoading || savingRetention || compacting)}
               onClick={() => {
                 if (tab === "ping") void loadTasks();
                 else void loadRetention();
@@ -417,7 +439,7 @@ export function ProbeManagementPage({
           onClick={() => setTab("retention")}
         >
           <SlidersHorizontal size={15} />
-          <span>指标保留与数据库优化</span>
+          <span>数据保留</span>
         </button>
       </div>
 
@@ -586,159 +608,122 @@ export function ProbeManagementPage({
           )}
         </section>
       ) : (
-        <section className="probe-mgmt-section" aria-label="指标保留与数据库优化">
+        <section className="probe-mgmt-section probe-mgmt-retention" aria-label="数据保留">
           {retentionError ? <ErrorState message={retentionError} onRetry={() => void loadRetention()} /> : null}
 
           {dbStats ? (
-            <Surface className="probe-mgmt-stats-card">
-              <div className="probe-mgmt-stats-grid">
-                <div className="probe-mgmt-stat">
-                  <span className="probe-mgmt-stat-label"><Database size={14} />数据库体积</span>
-                  <strong>{formatBytes(dbStats.db_size_bytes)}</strong>
-                </div>
-                <div className="probe-mgmt-stat">
-                  <span className="probe-mgmt-stat-label"><HardDrive size={14} />可回收空闲页</span>
-                  <strong>{formatBytes(dbStats.freelist_bytes)}</strong>
-                </div>
-                <div className="probe-mgmt-stat">
-                  <span className="probe-mgmt-stat-label"><Activity size={14} />性能采样记录</span>
-                  <strong>{dbStats.history_rows.toLocaleString("zh-CN")} 行</strong>
-                </div>
-                <div className="probe-mgmt-stat">
-                  <span className="probe-mgmt-stat-label"><Radar size={14} />延迟采样记录</span>
-                  <strong>{dbStats.ping_rows.toLocaleString("zh-CN")} 行</strong>
-                </div>
+            <Surface className="probe-mgmt-card">
+              <div className="probe-mgmt-card-head probe-mgmt-card-head-row">
+                <h2 className="probe-mgmt-card-title"><Database size={18} />存储概况</h2>
+                <Button variant="secondary" disabled={compacting || savingRetention || retentionLoading} onClick={() => void compactDatabase()}>
+                  {compacting ? <Spinner size={14} label="正在压缩…" /> : <><Sparkles size={15} />清理并压缩</>}
+                </Button>
               </div>
-              <Button variant="secondary" disabled={compacting} onClick={() => void compactDatabase()}>
-                {compacting ? <Spinner size={14} label="正在压缩…" /> : <><Sparkles size={15} /><span>立即清理压缩</span></>}
-              </Button>
+              <dl className="probe-mgmt-stats-grid">
+                <div className="probe-mgmt-stat">
+                  <dt><Database size={15} />数据库大小</dt>
+                  <dd>{formatBytes(dbStats.db_size_bytes)}</dd>
+                </div>
+                <div className="probe-mgmt-stat">
+                  <dt><HardDrive size={15} />可回收空间</dt>
+                  <dd>{formatBytes(dbStats.freelist_bytes)}</dd>
+                  {dbStats.db_size_bytes > 0 ? <dd className="probe-mgmt-stat-note">
+                    占数据库 {(dbStats.freelist_bytes / dbStats.db_size_bytes).toLocaleString("zh-CN", { style: "percent", maximumFractionDigits: 2 })}
+                  </dd> : null}
+                </div>
+                <div className="probe-mgmt-stat">
+                  <dt><Activity size={15} />性能记录</dt>
+                  <dd>{dbStats.history_rows.toLocaleString("zh-CN")} <small>条</small></dd>
+                </div>
+                <div className="probe-mgmt-stat">
+                  <dt><Radar size={15} />延迟记录</dt>
+                  <dd>{dbStats.ping_rows.toLocaleString("zh-CN")} <small>条</small></dd>
+                </div>
+              </dl>
             </Surface>
           ) : null}
 
           {retentionLoading && !retention ? (
-            <Surface><div className="probe-mgmt-loading"><Spinner label="正在加载保留策略…" /></div></Surface>
+            <Surface><div className="probe-mgmt-loading"><Spinner label="正在加载保留设置…" /></div></Surface>
           ) : retention ? (
-            <>
+            <form className="probe-mgmt-section" onSubmit={(event) => void saveRetention(event)}>
               <Surface className="probe-mgmt-card">
                 <div className="probe-mgmt-card-head">
-                  <div className="probe-mgmt-card-title">
-                    <Clock3 size={17} />
-                    <h2>指标桶保留时间</h2>
-                  </div>
-                  <p>设置 1 分钟、5 分钟和 1 小时桶的全局保留时间。超期采样将自动降采样聚合，并由每小时清理任务删除。</p>
+                  <h2 className="probe-mgmt-card-title"><Clock3 size={18} />采样精度</h2>
+                  <p>近期数据保留更多细节，较早的数据会合并，历史图表也会更稀疏。</p>
                 </div>
                 <div className="probe-mgmt-buckets-grid">
-                  <label className="probe-mgmt-bucket-field">
-                    <span>1 分钟桶</span>
-                    <div className="probe-mgmt-unit-input">
-                      <input
-                        type="number"
-                        min={10}
-                        max={43200}
-                        value={retention.bucket_1m_minutes}
-                        onChange={(e) => setRetention({ ...retention, bucket_1m_minutes: Number(e.target.value) })}
-                      />
-                      <em>分钟</em>
-                    </div>
-                  </label>
-                  <label className="probe-mgmt-bucket-field">
-                    <span>5 分钟桶</span>
-                    <div className="probe-mgmt-unit-input">
-                      <input
-                        type="number"
-                        min={60}
-                        max={129600}
-                        value={retention.bucket_5m_minutes}
-                        onChange={(e) => setRetention({ ...retention, bucket_5m_minutes: Number(e.target.value) })}
-                      />
-                      <em>分钟</em>
-                    </div>
-                  </label>
-                  <label className="probe-mgmt-bucket-field">
-                    <span>1 小时桶</span>
-                    <div className="probe-mgmt-unit-input">
-                      <input
-                        type="number"
-                        min={24}
-                        max={8760}
-                        value={retention.bucket_1h_hours}
-                        onChange={(e) => setRetention({ ...retention, bucket_1h_hours: Number(e.target.value) })}
-                      />
-                      <em>小时</em>
-                    </div>
-                  </label>
-                </div>
-                <div className="probe-mgmt-card-foot">
-                  <Button variant="secondary" disabled={savingBuckets} onClick={() => void saveRetention("buckets")}>
-                    {savingBuckets ? <Spinner size={14} label="正在保存…" /> : <><Save size={15} /><span>保存桶保留时间</span></>}
-                  </Button>
+                  {retentionTiers.map(({ key, label, unit, minutesPerUnit, min, max }) => {
+                    const value = retention[key];
+                    return (
+                      <label key={key} className="probe-mgmt-bucket-field">
+                        <span>{label}</span>
+                        <strong>{formatRetentionDuration(value * minutesPerUnit)}</strong>
+                        <span className="probe-mgmt-unit-input">
+                          <input
+                            type="number"
+                            min={key === "bucket_5m_minutes" ? Math.max(min, retention.bucket_1m_minutes || 0) : min}
+                            max={max}
+                            step={1}
+                            required
+                            disabled={savingRetention || retentionLoading || compacting}
+                            aria-label={label + "保留时长（" + unit + "）"}
+                            value={Number.isFinite(value) ? value : ""}
+                            onChange={(e) => setRetention({ ...retention, [key]: e.currentTarget.valueAsNumber })}
+                          />
+                          <span aria-hidden="true">{unit}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
                 </div>
               </Surface>
 
               <Surface className="probe-mgmt-card">
                 <div className="probe-mgmt-card-head">
-                  <div className="probe-mgmt-card-title">
-                    <Database size={17} />
-                    <h2>数据保留天数</h2>
+                  <h2 className="probe-mgmt-card-title"><Gauge size={18} />各指标保留天数</h2>
+                  <p>设为 0 天，保存后停止记录该指标并清理其历史。</p>
+                </div>
+                {metricsMeta.length > 0 ? (
+                  <div className="probe-mgmt-metric-list">
+                    {metricsMeta.map((metric) => {
+                      const days = retention.metrics[metric.key] ?? 30;
+                      const Icon = metricIcons.get(metric.key) ?? Activity;
+                      return (
+                        <label className="probe-mgmt-metric-row" key={metric.key}>
+                          <span className="probe-mgmt-metric-icon"><Icon size={18} aria-hidden="true" /></span>
+                          <span className="probe-mgmt-metric-copy">
+                            <strong>{metric.name}{days === 0 ? <Badge tone="neutral">停存</Badge> : null}</strong>
+                            <span>{metric.description}</span>
+                          </span>
+                          <span className="probe-mgmt-unit-input">
+                            <input
+                              type="number"
+                              min={0}
+                              max={365}
+                              step={1}
+                              required
+                              disabled={savingRetention || retentionLoading || compacting}
+                              aria-label={metric.name + " 保留天数"}
+                              value={Number.isFinite(days) ? days : ""}
+                              onChange={(e) => setRetention({
+                                ...retention, metrics: { ...retention.metrics, [metric.key]: e.currentTarget.valueAsNumber },
+                              })}
+                            />
+                            <span aria-hidden="true">天</span>
+                          </span>
+                        </label>
+                      );
+                    })}
                   </div>
-                  <p>为每个指标单独设置历史数据保留天数。设为 0 将禁用该指标持久化并清空历史记录，从而显著减少数据库占用。</p>
-                </div>
-                <div className="probe-mgmt-metrics-toolbar">
-                  <Button disabled={savingMetrics} onClick={() => void saveRetention("metrics")}>
-                    {savingMetrics ? <Spinner size={14} label="正在保存…" /> : <><Save size={15} /><span>保存设置</span></>}
+                ) : null}
+                <div className="probe-mgmt-card-foot">
+                  <Button type="submit" disabled={savingRetention || retentionLoading || compacting}>
+                    {savingRetention ? <Spinner size={14} label="正在保存…" /> : <><Save size={15} />保存保留设置</>}
                   </Button>
-                  <Button variant="ghost" disabled={retentionLoading} onClick={() => void loadRetention()}>
-                    <RefreshCw size={14} className={retentionLoading ? "probe-mgmt-spin" : undefined} />
-                    <span>刷新</span>
-                  </Button>
-                </div>
-                <div className="probe-mgmt-table-scroll">
-                  <table className="probe-mgmt-table">
-                    <thead>
-                      <tr>
-                        <th>指标名称</th>
-                        <th>指标 Key</th>
-                        <th>描述</th>
-                        <th>类型</th>
-                        <th>单位</th>
-                        <th className="probe-mgmt-col-days">保留天数</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {metricsMeta.map((metric) => {
-                        const days = retention.metrics[metric.key] ?? 30;
-                        return (
-                          <tr key={metric.key} className={days === 0 ? "is-disabled-metric" : undefined}>
-                            <td><strong>{metric.name}</strong></td>
-                            <td className="probe-mgmt-mono">{metric.metric_key}</td>
-                            <td className="probe-mgmt-muted">{metric.description}</td>
-                            <td><Badge tone="info">{metric.type}</Badge></td>
-                            <td className="probe-mgmt-mono">{metric.unit}</td>
-                            <td className="probe-mgmt-col-days">
-                              <input
-                                type="number"
-                                className="probe-mgmt-days-input"
-                                min={0}
-                                max={365}
-                                aria-label={`${metric.name} 保留天数`}
-                                value={days}
-                                onChange={(e) => {
-                                  const nextVal = Math.max(0, Math.min(365, Number(e.target.value) || 0));
-                                  setRetention({
-                                    ...retention,
-                                    metrics: { ...retention.metrics, [metric.key]: nextVal },
-                                  });
-                                }}
-                              />
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
                 </div>
               </Surface>
-            </>
+            </form>
           ) : null}
         </section>
       )}

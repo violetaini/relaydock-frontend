@@ -72,17 +72,28 @@ describe("ProbeManagementPage", () => {
     expect(await screen.findByPlaceholderText("1.1.1.1 | 1.1.1.1:80 | https://1.1.1.1")).toBeTruthy();
     fireEvent.click(screen.getByText("关闭"));
 
-    fireEvent.click(screen.getByRole("tab", { name: "指标保留与数据库优化" }));
-    expect(await screen.findByText("指标桶保留时间")).toBeTruthy();
-    expect(screen.getByText("CPU 使用率")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "数据保留" }));
+    expect(await screen.findByRole("heading", { name: "采样精度" })).toBeVisible();
+    expect(screen.getByText("10 小时")).toBeVisible();
+    expect(screen.getByText("2 天 2 小时")).toBeVisible();
+    expect(screen.getByText("25 天")).toBeVisible();
+    expect(screen.getByText("性能记录")).toBeVisible();
+    expect(screen.getByText("占数据库 0%")).toBeVisible();
+    expect(screen.queryByText("gauge")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "1 分钟精度保留时长（分钟）" }), { target: { value: "720" } });
+    expect(screen.getByText("12 小时")).toBeVisible();
+    const cpuDays = screen.getByRole("spinbutton", { name: "CPU 使用率 保留天数" });
+    fireEvent.change(cpuDays, { target: { value: "" } });
+    expect(screen.queryByText("停存")).toBeNull();
+    fireEvent.change(cpuDays, { target: { value: "14" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存保留设置" }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining("/api/admin/monitoring/retention"),
-        expect.objectContaining({ method: "PUT" }),
+        expect.objectContaining({ method: "PUT", body: expect.stringContaining('"bucket_1m_minutes":720') }),
       );
     });
-    expect(notify).toHaveBeenCalledWith("各指标保留天数已保存并生效");
+    expect(notify).toHaveBeenCalledWith("保留设置已保存");
   });
 });

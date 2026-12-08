@@ -828,15 +828,26 @@ export default function WebSSHPanel({
       };
       socket.onclose = (event) => {
         if (socketRef.current !== socket) return;
-        if (event?.reason === "terminal session replaced") {
-          closeSession("此节点的终端已在另一窗口打开。", { stopReconnect: true });
-          return;
+        switch (event?.reason) {
+          case "terminal session replaced":
+            closeSession("此节点的终端已在另一窗口打开。", { stopReconnect: true });
+            break;
+          case "authorization revoked":
+            closeSession("终端授权已失效。", { stopReconnect: true });
+            break;
+          case "terminal idle timeout":
+            closeSession("终端连接闲置超时。");
+            break;
+          case "authorization revoked or idle timeout":
+            // Older controllers use the same reason for both cases. Issuing a new ticket revalidates authorization.
+            closeSession("终端连接已结束。");
+            break;
+          case "Agent is unavailable":
+            closeSession("Agent 暂时不可用。");
+            break;
+          default:
+            closeSession(event?.reason || (!openedReady ? "终端连接已关闭" : "终端连接已断开"));
         }
-        if (event?.reason === "authorization revoked" || event?.reason === "authorization revoked or idle timeout") {
-          closeSession("终端授权已失效或连接闲置超时，请按需重新连接。", { stopReconnect: true });
-          return;
-        }
-        closeSession(event?.reason || (!openedReady ? "终端连接已关闭" : "终端连接已断开"));
       };
     } catch (error) {
       if (!mounted.current || sessionRequest.signal.aborted) return;

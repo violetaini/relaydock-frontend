@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { settingsGetResponses } from "./mock-fixtures";
 
 const profile = {
@@ -1219,6 +1221,54 @@ test("three-column service cards keep flags and complete IP addresses visible", 
 
   await expectViewportIntegrity(page, "three-column service card flags and addresses");
   await page.screenshot({ path: testInfo.outputPath("service-three-column-addresses.png"), fullPage: true });
+});
+
+test("WebSSH reconnects after idle timeout with the installed renderer", async ({ page }) => {
+  const archivePath = process.env.RELAYDOCK_PLUGIN_TEST_PACKAGE;
+  test.skip(!archivePath, "Set RELAYDOCK_PLUGIN_TEST_PACKAGE to the WebSSH archive file.");
+  const archive = JSON.parse(await readFile(archivePath!, "utf8"));
+  const hash = createHash("sha256").update(archive.script).digest("base64");
+  await mockAPI(page, traffic, undefined, {
+    "/api/admin/plugins": { plugins: [{ id: "webssh", installed: true, enabled: true, can_manage: true }] },
+    "/api/admin/plugins/webssh/1": { enabled: true, plugin_enabled: true, agent_state: "ready", ready: true },
+  });
+  let ticketCount = 0;
+  await page.route("**/api/admin/plugins/webssh/1/sessions", (route) =>
+    route.fulfill({ json: { ticket: `test-session-${++ticketCount}` } }));
+  await page.route("**/api/plugins/webssh/renderer", (route) => route.fulfill({
+    contentType: "text/html",
+    headers: { "Content-Security-Policy": `sandbox allow-scripts; default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'` },
+    body: `<!doctype html><meta charset="utf-8"><style>${archive.style}</style><div id="terminal"></div><script>${archive.script}</script>`,
+  }));
+  const closeConnections: Array<(reason: string) => Promise<void>> = [];
+  await page.routeWebSocket("**/api/plugins/webssh/browser", (socket) => {
+    socket.onMessage((message) => {
+      if (typeof message === "string" && message.startsWith("test-session-")) {
+        closeConnections.push((reason) => socket.close({ code: 1008, reason }));
+        socket.send("ready");
+      }
+    });
+  });
+  await page.goto("/#/servers");
+  await page.getByRole("button", { name: "进入 Hong Kong Edge SSH" }).click();
+  const terminal = page.frameLocator('iframe[title="Hong Kong Edge 终端"]');
+  const disconnect = terminal.getByRole("button", { name: "断开连接" });
+  await expect(disconnect).toBeVisible();
+  await expect.poll(() => closeConnections.length).toBe(1);
+  await closeConnections[0]("terminal idle timeout");
+  await expect(terminal.getByText(/终端连接闲置超时.*秒后自动重连/)).toBeVisible();
+  await expect.poll(() => closeConnections.length).toBe(2);
+  await expect(disconnect).toBeVisible();
+
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 100));
+  await closeConnections[1]("authorization revoked or idle timeout");
+  await expect(terminal.getByText(/按 Enter 立即重连/)).toBeVisible();
+  await terminal.locator(".xterm-helper-textarea").press("Enter");
+  await expect.poll(() => closeConnections.length).toBe(3);
+  await expect(disconnect).toBeVisible();
+  await page.clock.runFor(12_000);
+  expect(ticketCount).toBe(3);
 });
 
 for (const viewport of [

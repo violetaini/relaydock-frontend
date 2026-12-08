@@ -192,7 +192,11 @@ it("browses folders, creates folders, renames, uploads, downloads and deletes fi
   expect(filesToggle).toHaveFocus();
 });
 
-it("shows disconnected status and automatically reconnects unless manually disconnected", async () => {
+it.each([
+  "terminal disconnected",
+  "terminal idle timeout",
+  "authorization revoked or idle timeout",
+])("automatically reconnects after %s unless manually disconnected", async (reason) => {
   post.mockResolvedValue({ ticket: "reconnect-ticket" });
   render(<WebSSHPanel serverId={7} serverName="Komari Auto" initialStatus={available} />);
 
@@ -211,7 +215,7 @@ it("shows disconnected status and automatically reconnects unless manually disco
   vi.useFakeTimers();
   try {
     await act(async () => {
-      firstSocket.onclose?.({ reason: "terminal disconnected" });
+      firstSocket.onclose?.({ reason });
     });
     expect(screen.getByText(/已断开 · \d+s 后自动重连/)).toBeInTheDocument();
 
@@ -237,7 +241,7 @@ it("shows disconnected status and automatically reconnects unless manually disco
   }
 });
 
-it("rechecks an offline Agent and lets terminal Enter replace the pending retry", async () => {
+it("rechecks an offline Agent and lets terminal Enter replace the pending retry after the legacy timeout", async () => {
   post.mockResolvedValueOnce({ ticket: "first-ticket" })
     .mockRejectedValueOnce(new ApiError("WebSSH Agent is unavailable", 503))
     .mockResolvedValue({ ticket: "new-ticket" });
@@ -254,7 +258,7 @@ it("rechecks an offline Agent and lets terminal Enter replace the pending retry"
 
   vi.useFakeTimers();
   try {
-    await act(async () => first.onclose?.({ reason: "terminal disconnected" }));
+    await act(async () => first.onclose?.({ reason: "authorization revoked or idle timeout" }));
     expect(renderer.port1.postMessage).toHaveBeenCalledWith(expect.objectContaining({
       type: "host-state", canReconnectOnEnter: true, messageText: expect.stringContaining("按 Enter"),
     }));
@@ -323,7 +327,10 @@ it("connects the terminal while the initial file listing and renderer are still 
   expect(screen.getByDisplayValue("/root")).toBeInTheDocument();
 });
 
-it("holds PTY input until ready and does not auto-reconnect over a replacement", async () => {
+it.each([
+  ["terminal session replaced", "此节点的终端已在另一窗口打开。"],
+  ["authorization revoked", "终端授权已失效。"],
+])("holds PTY input until ready and stops retrying after %s", async (reason, notice) => {
   post.mockResolvedValue({ ticket: "replacement-ticket" });
   render(<WebSSHPanel serverId={7} serverName="BOIL HKT" initialStatus={available} />);
   await waitFor(() => expect(Socket.instances).toHaveLength(1));
@@ -345,10 +352,10 @@ it("holds PTY input until ready and does not auto-reconnect over a replacement",
   vi.useFakeTimers();
   try {
     await act(async () => {
-      socket.onclose?.({ reason: "terminal session replaced" });
+      socket.onclose?.({ reason });
       await vi.advanceTimersByTimeAsync(10_000);
     });
-    expect(screen.getByText("此节点的终端已在另一窗口打开。")).toBeInTheDocument();
+    expect(screen.getByText(notice)).toBeInTheDocument();
     expect(Socket.instances).toHaveLength(1);
   } finally {
     vi.useRealTimers();

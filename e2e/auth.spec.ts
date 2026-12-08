@@ -137,6 +137,8 @@ for (const recoveryMode of [false, true]) {
       if (key === "GET /api/public/branding") return fulfill(route, { name: "RelayDock", logo: "", favicon: "" });
       if (key === "GET /api/public/login-wallpaper") return fulfill(route, { login_wallpaper: "" });
       if (key === "GET /api/public/probe-servers") return fulfill(route, { enabled: false, servers: [] });
+      if (key === "GET /api/public/oauth/providers") return fulfill(route, { providers: [] });
+      if (key === "GET /api/admin/plugins") return fulfill(route, { plugins: [] });
       if (key === "POST /api/login") {
         expect(request.postDataJSON()).toEqual({ username: "admin", password: "correct-password", remember_me: true, turnstile_token: "" });
         return fulfill(route, { requires_2fa: true, two_factor_token: "two-factor-challenge" });
@@ -159,15 +161,22 @@ for (const recoveryMode of [false, true]) {
     if (!recoveryMode) {
       await page.screenshot({ path: path.resolve("../docs/change-records/assets/MMX-060", "arcway-login-desktop.png"), fullPage: true });
     }
+    await page.setViewportSize({ width: 320, height: 720 });
+    const expectMobileWidth = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await expectMobileWidth();
     await page.getByLabel("账号").fill("admin");
     await page.getByLabel("密码").fill("correct-password");
     await page.getByRole("button", { name: "登录" }).click();
     await expect(page.getByRole("heading", { name: "验证第二因素" })).toBeVisible();
+    await expectMobileWidth();
 
     if (recoveryMode) await page.getByRole("button", { name: "使用恢复码" }).click();
+    await expectMobileWidth();
     await page.getByLabel(recoveryMode ? "恢复码" : "动态验证码").fill(recoveryMode ? "ABCD-EFGH" : "123456");
     await page.getByRole("button", { name: "验证并登录" }).click();
     await expect(page.getByRole("heading", { name: "运营总览" })).toBeAttached();
+    await expectMobileWidth();
+    await page.setViewportSize({ width: 1440, height: 900 });
     await expect(page.getByRole("button", { name: "服务管理" })).toBeVisible();
     await assertViewport(page);
     expect(verificationBodies).toEqual([recoveryMode

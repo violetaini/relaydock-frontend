@@ -1623,7 +1623,7 @@ export function TemplatesWorkbenchPage({ notify = noNotify }: ContentPageProps) 
   }, [templates, search, filter, owners, defaultTemplate, username]);
 
   return (
-    <section className="cw-page">
+    <section className="cw-page cw-templates-page">
       <PageHeader
         title="模板管理"
         description="管理 V3 规则模板，支持结构化设计、导入、转换、预览和 YAML 编辑"

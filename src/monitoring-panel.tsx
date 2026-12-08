@@ -358,7 +358,7 @@ export function MonitoringDetailPage({
       </a>
       <div className="monitoring-node-title">
         {node?.country_code ? <CountryFlag countryCode={node.country_code} fallbackSize={20} /> : <Server size={19} aria-hidden="true" />}
-        <h1>{node?.name || "节点监控"}</h1>
+        <h1 title={node?.name}>{node?.name || "节点监控"}</h1>
         {node ? <span className={"monitoring-status " + (node.online ? "is-online" : "is-offline")}>
           <i />{node.online ? "在线" : "离线"}
         </span> : null}

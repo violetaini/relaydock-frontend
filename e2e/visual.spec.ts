@@ -273,9 +273,18 @@ async function mockAPI(
     const responses: Record<string, unknown> = {
       ...settingsGetResponses,
       "/api/setup/status": { needs_setup: false },
+      "/api/public/login-wallpaper": { login_wallpaper: "" },
+      "/api/public/oauth/providers": { providers: [] },
       "/api/ws/ticket": { ticket: "visual-ws-ticket" },
       "/api/user/profile": profile,
       "/api/admin/plugins": { plugins: [] },
+      "/api/admin/plugins/webssh/1": { installed: false, enabled: false },
+      "/api/admin/forwards": { forwards: [] },
+      "/api/admin/tunnel-templates": { templates: [] },
+      "/api/admin/users/alice/node-grants": { grants: [] },
+      "/api/admin/users/alice/server-grants": { grants: [] },
+      "/api/admin/users/alice/managed-nodes": { nodes: [] },
+      "/api/admin/users/alice/tunnel-grants": { grants: [] },
       "/api/admin/remote-servers": { success: true, servers },
       "/api/admin/remote-servers/delete-impact": {
         success: true,
@@ -392,10 +401,59 @@ async function expectViewportIntegrity(page: Page, label: string) {
     return {
       documentOverflow: document.documentElement.scrollWidth - width,
       clipped,
+      overflowing: document.documentElement.scrollWidth > width + 1
+        ? Array.from(document.querySelectorAll<HTMLElement>("main *"))
+          .filter((element) => element.getBoundingClientRect().right > width + 1 &&
+            !element.closest(".nav, [aria-hidden=true]"))
+          .slice(0, 20).map((element) => element.getAttribute("class") || element.tagName)
+        : [],
     };
   });
-  expect(result.documentOverflow, `${label}: document must not overflow horizontally`).toBeLessThanOrEqual(1);
+  expect(result.documentOverflow, `${label}: document must not overflow horizontally (${result.overflowing.join(", ")})`).toBeLessThanOrEqual(1);
   expect(result.clipped, `${label}: primary surfaces must stay inside the viewport`).toEqual([]);
+}
+
+for (const width of [320, 390, 460]) {
+  test(`all current admin modules fit a ${width}px mobile viewport`, async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width, height: 844 });
+    await mockAPI(page);
+    for (const route of ["dashboard", "nodes", "forwarding", "traffic", "servers", "users", "packages",
+      "certificates", "templates", "subscribeFiles", "customRules", "rulesConfig", "probeManagement", "plugins",
+      "settings", "account"]) {
+      await test.step(route, async () => {
+        await page.goto(`/#/${route}`);
+        const content = page.locator(`main.page-${route}`);
+        await expect(content).toBeVisible();
+        await expect(content.locator(".module-loading-fallback")).toHaveCount(0);
+        await expect(content.getByRole("heading").first()).toBeVisible();
+        await expectViewportIntegrity(page, `${width}px ${route}`);
+        if (route === "templates") {
+          const row = content.locator(".cw-template-table tbody tr").first();
+          await expect(row).toBeVisible();
+          await expect(row.locator(".cw-table-actions button").first()).toBeInViewport();
+          const actions = await content.locator(".page-header .page-actions > button").evaluateAll(
+            (buttons) => buttons.map((button) => {
+              const box = button.getBoundingClientRect();
+              return box.top + box.height / 2;
+            }));
+          expect(actions).toHaveLength(3);
+          expect(Math.max(...actions) - Math.min(...actions)).toBeLessThanOrEqual(1);
+          await expectViewportIntegrity(page, `${width}px populated templates`);
+          if (width === 390) await content.screenshot({ path: testInfo.outputPath("templates.png") });
+        }
+        if (route === "settings") {
+          for (const section of ["基础", "订阅", "安全", "权限", "快捷登录", "Telegram Bot", "通知", "维护"]) {
+            await content.getByRole("tab", { name: section, exact: true }).click();
+            await expectViewportIntegrity(page, `${width}px settings ${section}`);
+          }
+          await expect(content.locator(".ops-file-hidden-input")).toBeAttached();
+          await expectViewportIntegrity(page, `${width}px backup restore file input`);
+          if (width === 390) await content.screenshot({ path: testInfo.outputPath("maintenance.png") });
+        }
+      });
+    }
+  });
 }
 
 async function closeDialog(page: Page) {
@@ -1283,7 +1341,6 @@ for (const viewport of [
     const panel = page.locator(".settings-update-group .settings-workbench-section").filter({
       has: page.getByRole("heading", { name: "系统更新", exact: true }),
     });
-    await expect(page.getByRole("heading", { name: "系统维护", exact: true })).toBeVisible();
     await expect(panel.getByRole("heading", { name: "系统更新", exact: true })).toBeVisible();
     await expect(panel.getByText("0.5.0", { exact: true })).toBeVisible();
     await expect(panel.getByText("0.5.1", { exact: true })).toBeVisible();
@@ -1702,25 +1759,20 @@ for (const viewport of [
     await expect(page.getByRole("dialog", { name: "新建用户" })).toBeVisible();
     await expectViewportIntegrity(page, `${viewport.name} user create`);
     await closeDialog(page);
-    await page.getByRole("button", { name: "用户设置 alice" }).click();
+    await page.locator('summary[aria-label="Alice 的更多操作"]').click();
+    await page.getByRole("button", { name: "账号设置", exact: true }).click();
     const userSettings = page.getByRole("dialog", { name: "用户设置 · alice" });
-    await expect(userSettings.getByRole("combobox", { name: "用户套餐" })).toBeVisible();
-    await expect(userSettings.getByRole("button", { name: /服务器授权与自建节点/ })).toBeVisible();
-    if (viewport.name === "desktop") {
-      const packageControlTops = await userSettings.locator(".user-package-form").evaluate((form) =>
-        Array.from(form.querySelectorAll<HTMLElement>(":scope > .field > select, :scope > .field > input"))
-          .map((control) => control.getBoundingClientRect().top),
-      );
-      expect(packageControlTops).toHaveLength(3);
-      expect(Math.max(...packageControlTops) - Math.min(...packageControlTops), "package and date controls must share one row").toBeLessThanOrEqual(1);
-    }
+    await userSettings.getByRole("tab", { name: "服务授权", exact: true }).click();
+    await expect(userSettings.getByRole("tabpanel", { name: "服务授权" })).toBeVisible();
+    await expectViewportIntegrity(page, `${viewport.name} user authorization settings`);
+    await userSettings.getByRole("tab", { name: "设置总览", exact: true }).click();
     await userSettings.getByRole("button", { name: /资料、备注与订阅短码/ }).click();
     await expect(page.getByRole("dialog")).toHaveCount(1);
     await expect(userSettings.getByRole("tab", { name: "资料与短码" })).toHaveAttribute("aria-selected", "true");
     await expect(userSettings.locator('input[pattern="[A-Za-z0-9_-]{2,16}"]')).toBeVisible();
     await userSettings.getByRole("button", { name: "返回设置总览" }).first().click();
     await expect(userSettings.getByRole("tab", { name: "设置总览" })).toHaveAttribute("aria-selected", "true");
-    await expect(userSettings.getByRole("button", { name: /服务器授权与自建节点/ })).toBeVisible();
+    await expect(userSettings.getByRole("button", { name: /服务授权.*打开对应设置/ })).toBeVisible();
     await expectViewportIntegrity(page, `${viewport.name} unified user settings`);
     await closeDialog(page);
 

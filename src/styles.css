@@ -2318,8 +2318,47 @@ td { min-height: 62px; }
     width: 100%;
     opacity: 0;
   }
-  .public-probe-grid {
-    grid-template-columns: 1fr;
+  .public-probe-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+  .public-probe-summary-card {
+    gap: 7px;
+    padding: 10px 8px;
+  }
+  .public-probe-summary-icon {
+    width: 27px;
+    height: 27px;
+    flex-basis: 27px;
+    border-radius: 8px;
+  }
+  .public-probe-summary-icon svg { width: 16px; height: 16px; }
+  .public-probe-summary-body strong {
+    font-size: 16px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .public-probe-grid,
+  .public-probe-grid.is-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .public-probe-item,
+  .public-probe-grid.is-list .public-probe-item {
+    padding: 14px;
+  }
+  .public-probe-grid.is-list .public-probe-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .public-probe-grid.is-list .public-probe-metrics-1 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .public-probe-metric-detail {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .public-probe-metric-icon {
+    flex-shrink: 0;
   }
 }
 

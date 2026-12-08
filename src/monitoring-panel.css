@@ -318,7 +318,18 @@
   .monitoring-overview dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
 }
 @media (max-width: 560px) {
-  .monitoring-overview dl { grid-template-columns: minmax(0, 1fr); }
+  .monitoring-overview { padding: 12px; }
+  .monitoring-overview dl { gap: 10px 12px; }
+  .monitoring-overview dd { font-size: 13px; }
+  .monitoring-node-header { gap: 8px; padding: 9px 12px; }
+  .monitoring-node-title { flex-wrap: nowrap; gap: 6px; }
+  .public-probe .monitoring-node-title h1 {
+    min-width: 0;
+    font-size: 16px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .monitoring-toolbar-bar { justify-content: stretch; }
   .monitoring-toolbar-bar > .monitoring-segment,
   .monitoring-toolbar-controls { width: 100%; }

@@ -460,6 +460,7 @@
 /* 现代上传区域与文件选择美化 */
 .ops-file-hidden-input {
   position: absolute;
+  inset-inline-start: 0;
   width: 1px;
   height: 1px;
   padding: 0;

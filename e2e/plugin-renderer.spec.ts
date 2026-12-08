@@ -104,7 +104,7 @@ test("installed WebSSH renderer relays terminal I/O from its sandbox", async ({ 
   });
 });
 
-test("monitoring charts render the published archive and follow the public visibility flag", async ({ page }) => {
+test("monitoring charts render the published archive and follow the public visibility flag", async ({ page }, testInfo) => {
   const path = process.env.RELAYDOCK_MONITORING_TEST_PACKAGE;
   test.skip(!path, "Set RELAYDOCK_MONITORING_TEST_PACKAGE to the monitoring archive file.");
   const archive = JSON.parse(await readFile(path!, "utf8"));
@@ -115,6 +115,7 @@ test("monitoring charts render the published archive and follow the public visib
   let releaseInitialHistory!: () => void;
   const initialHistory = new Promise<void>((resolve) => { releaseInitialHistory = resolve; });
   const nodeKey = "a".repeat(32);
+  const nodeName = "测试节点 Singapore-International-Edge-Primary-01";
   const from = 1786027200;
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
@@ -123,7 +124,11 @@ test("monitoring charts render the published archive and follow the public visib
         return route.fulfill({ json: { needs_setup: false } });
       case "/api/public/probe-servers":
         return route.fulfill({ json: { enabled: true, title: "测试探针", show_name: true, show_monitoring: shared,
-          servers: [{ name: "测试节点", online: true, monitoring_key: shared ? nodeKey : undefined }] } });
+          show_cpu: true, show_memory: true, show_disk: true,
+          servers: [{ name: nodeName, online: true, monitoring_key: shared ? nodeKey : undefined,
+            cpu_pct: 30, mem_used: 618475290624, mem_total: 1099511627776,
+            disk_used: 2531811155968, disk_total: 9895604649984, traffic_used: 12345678901234,
+            upload_speed: 1234567890, download_speed: 12345678901 }] } });
       case "/api/public/probe-monitoring":
         chartRequests++;
         expect(url.searchParams.get("node")).toBe(nodeKey);
@@ -131,7 +136,7 @@ test("monitoring charts render the published archive and follow the public visib
         if (chartRequests === 1) await initialHistory;
         return route.fulfill({ json: {
           from, to: from + 900, step: 60,
-          node: { name: "测试节点", online: true, country_code: "JP", cpu_pct: 30, mem_used: 512, mem_total: 1024 },
+          node: { name: nodeName, online: true, country_code: "JP", cpu_pct: 30, mem_used: 512, mem_total: 1024 },
           visible: { cpu: true, memory: true, disk: false, speed: true },
           points: [
             { at: from, cpu: 0, memory: 31, cloudflare: 18, cloudflare_failure: 0, download: 524288 },
@@ -157,14 +162,15 @@ test("monitoring charts render the published archive and follow the public visib
   });
   await page.goto("/?probe=1");
   await expect(page.getByRole("heading", { name: "测试探针" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "查看 测试节点 的监控详情" })).toHaveCount(0);
+  const detailLink = page.getByRole("link", { name: `查看 ${nodeName} 的监控详情` });
+  await expect(detailLink).toHaveCount(0);
   expect(chartRequests).toBe(0);
 
   shared = true;
   await page.reload();
-  await page.getByRole("link", { name: "查看 测试节点 的监控详情" }).click();
+  await detailLink.click();
   await expect(page).toHaveURL(new RegExp("node=" + nodeKey));
-  await expect(page.getByRole("heading", { name: "测试节点", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: nodeName, exact: true })).toBeVisible();
   try {
     await expect(page.getByRole("status", { name: "正在加载图表数据" })).toBeVisible();
     await expect.poll(() => [chartRequests, rendererRequested]).toEqual([1, true]);
@@ -191,7 +197,7 @@ test("monitoring charts render the published archive and follow the public visib
   await expect(page.getByRole("status", { name: "正在加载图表数据" })).toHaveCount(0);
   expect(chartRequests).toBe(2);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "测试节点", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: nodeName, exact: true })).toBeVisible();
   await page.setViewportSize({ width: 420, height: 780 });
   await expect(frame.getByRole("heading", { name: "网络", exact: true })).toBeVisible();
   const bounds = await page.locator("iframe").boundingBox();
@@ -199,8 +205,14 @@ test("monitoring charts render the published archive and follow the public visib
   expect(bounds?.height).toBeGreaterThan(400);
   await page.getByRole("button", { name: "延迟", exact: true }).click();
   await expect(frame.getByRole("button", { name: "平滑" })).toBeVisible();
-  for (const width of [320, 390, 420]) {
+  for (const width of [320, 360, 390, 420, 460]) {
     await page.setViewportSize({ width, height: 780 });
+    expect(await page.locator(".monitoring-overview dl").evaluate((list) =>
+      getComputedStyle(list).gridTemplateColumns.split(" ").length)).toBe(2);
+    const title = await page.getByRole("heading", { name: nodeName, exact: true }).boundingBox();
+    const status = await page.locator(".monitoring-status").boundingBox();
+    expect(title!.x + title!.width).toBeLessThan(status!.x);
+    expect(Math.abs(title!.y + title!.height / 2 - status!.y - status!.height / 2)).toBeLessThan(1);
     const ranges = page.getByRole("group", { name: "时间范围" });
     const centers = await ranges.getByRole("button").evaluateAll((buttons) =>
       buttons.map((button) => button.getBoundingClientRect().top));
@@ -224,11 +236,12 @@ test("monitoring charts render the published archive and follow the public visib
     expect(hide.width).toBe(zoom.width);
     expect(smooth.y).toBeLessThan(hide.y);
     await page.getByRole("button", { name: "近 15 分钟", exact: true }).click();
+    if (width === 390) await page.locator(".public-probe-content").screenshot({ path: testInfo.outputPath("mobile-detail.png"), animations: "disabled" });
   }
 
   await page.setViewportSize({ width: 320, height: 780 });
   await page.getByRole("link", { name: "返回节点列表" }).click();
-  await expect(page.getByRole("link", { name: "查看 测试节点 的监控详情" })).toBeVisible();
+  await expect(detailLink).toBeVisible();
   await expect(page.locator('iframe[title="延迟与性能历史图表"]')).toHaveCount(0);
   const heading = (await page.getByRole("heading", { name: "测试探针" }).boundingBox())!;
   const menu = page.getByRole("button", { name: "探针菜单" });
@@ -246,6 +259,26 @@ test("monitoring charts render the published archive and follow the public visib
   await page.getByRole("button", { name: "列表视图" }).click();
   await expect(page.locator(".public-probe-grid")).toHaveClass(/is-list/);
   await expect(menu).toHaveAttribute("aria-expanded", "false");
+
+  for (const width of [320, 360, 390, 420, 460]) {
+    await page.setViewportSize({ width, height: 780 });
+    for (const grid of [".public-probe-summary", ".public-probe-metrics"]) {
+      const cells = page.locator(grid).locator(":scope > *");
+      const rows = await cells.evaluateAll((items) => items.map((item) => (item as HTMLElement).offsetTop));
+      expect(rows).toHaveLength(4);
+      expect(rows[0]).toBe(rows[1]);
+      expect(rows[2]).toBe(rows[3]);
+      expect(rows[0]).toBeLessThan(rows[2]);
+    }
+    const clipped = await page.locator(".public-probe-metric-detail, .public-probe-summary-body strong").evaluateAll(
+      (items) => items.some((item) => item.scrollWidth > item.clientWidth + 1));
+    expect(clipped).toBe(false);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    if (width === 390) {
+      await page.mouse.move(0, 0);
+      await page.locator(".public-probe-content").screenshot({ path: testInfo.outputPath("mobile-list.png"), animations: "disabled" });
+    }
+  }
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(menu).toBeHidden();

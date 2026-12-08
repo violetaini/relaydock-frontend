@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WebSSHPanel, { type WebSSHStatus } from "./webssh-panel";
+import { ApiError } from "./api";
 
 const { get, post, put, del } = vi.hoisted(() => ({
   get: vi.fn(),
@@ -9,9 +10,9 @@ const { get, post, put, del } = vi.hoisted(() => ({
   put: vi.fn(),
   del: vi.fn(),
 }));
-vi.mock("./api", () => ({
+vi.mock("./api", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./api")>(),
   api: { get, post, put, delete: del },
-  ApiError: class extends Error {},
   getToken: () => "test-token",
 }));
 
@@ -210,7 +211,7 @@ it("shows disconnected status and automatically reconnects unless manually disco
   vi.useFakeTimers();
   try {
     await act(async () => {
-      firstSocket.onclose?.();
+      firstSocket.onclose?.({ reason: "terminal disconnected" });
     });
     expect(screen.getByText(/已断开 · \d+s 后自动重连/)).toBeInTheDocument();
 
@@ -231,6 +232,56 @@ it("shows disconnected status and automatically reconnects unless manually disco
       await vi.advanceTimersByTimeAsync(5000);
     });
     expect(Socket.instances).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("rechecks an offline Agent and lets terminal Enter replace the pending retry", async () => {
+  post.mockResolvedValueOnce({ ticket: "first-ticket" })
+    .mockRejectedValueOnce(new ApiError("WebSSH Agent is unavailable", 503))
+    .mockResolvedValue({ ticket: "new-ticket" });
+  render(<WebSSHPanel serverId={7} serverName="Retry Node" initialStatus={available} />);
+  const frame = screen.getByTitle("Retry Node 终端") as HTMLIFrameElement;
+  vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  const [renderer] = RendererChannel.instances;
+  const receive = (data: unknown) => renderer.port1.onmessage({ data });
+  await act(async () => receive({ type: "ready", capability: "webssh.v2", reconnectOnEnter: true }));
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  const [first] = Socket.instances;
+  await act(async () => first.onmessage?.({ data: "ready" }));
+
+  vi.useFakeTimers();
+  try {
+    await act(async () => first.onclose?.({ reason: "terminal disconnected" }));
+    expect(renderer.port1.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: "host-state", canReconnectOnEnter: true, messageText: expect.stringContaining("按 Enter"),
+    }));
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(Socket.instances).toHaveLength(1);
+
+    get.mockResolvedValueOnce({ ...available, ready: false, agent_state: "offline" });
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(get).toHaveBeenLastCalledWith("/api/admin/plugins/webssh/7", expect.objectContaining({ skipCache: true }));
+    expect(post).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      receive({ type: "connect", via: "enter" });
+      receive({ type: "connect", via: "enter" });
+      receive({ type: "input", data: "\r" });
+    });
+    expect(Socket.instances).toHaveLength(2);
+    expect(post).toHaveBeenCalledTimes(3);
+    const [, second] = Socket.instances;
+    second.onopen?.();
+    expect(second.send.mock.calls).toEqual([["new-ticket"]]);
+    await act(async () => second.onmessage?.({ data: "ready" }));
+    await act(async () => vi.advanceTimersByTimeAsync(20000));
+    expect(post).toHaveBeenCalledTimes(3);
+    await act(async () => receive({ type: "input", data: "\r" }));
+    expect(second.send).toHaveBeenLastCalledWith(new Uint8Array([13]));
   } finally {
     vi.useRealTimers();
   }

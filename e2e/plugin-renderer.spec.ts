@@ -102,6 +102,42 @@ test("installed WebSSH renderer relays terminal I/O from its sandbox", async ({ 
     return messages.some((message) => message.type === "input" && message.data === "x") &&
       messages.some((message) => message.type === "size" && (message.cols ?? 0) > 0);
   });
+
+  const terminalInput = terminal.locator(".xterm-helper-textarea");
+  await terminalInput.press("Enter");
+  await page.waitForFunction(() => (window as unknown as ParentPage).messages.some(
+    (message) => message.type === "input" && message.data === "\r",
+  ));
+  await page.evaluate(() => {
+    const { messages, terminalPort } = window as unknown as ParentPage;
+    messages.length = 0;
+    terminalPort.postMessage({ type: "status", online: false });
+    terminalPort.postMessage({
+      type: "host-state", disconnected: true, terminalState: "idle",
+      canReconnect: true, canReconnectOnEnter: true, messageText: "终端内按 Enter 立即重连。",
+    });
+  });
+  await expect(terminal.getByRole("button", { name: "重新连接" })).toBeVisible();
+  await expect(terminalInput).toHaveAttribute("readonly", "");
+  await terminalInput.press("Shift+Enter");
+  await terminalInput.press("Enter");
+  await expect.poll(() => page.evaluate(() => (window as unknown as ParentPage).messages
+    .filter((message) => message.type === "connect" || message.type === "input")))
+    .toEqual([{ type: "connect", via: "enter" }]);
+
+  await page.evaluate(() => {
+    const { terminalPort } = window as unknown as ParentPage;
+    terminalPort.postMessage({
+      type: "host-state", disconnected: true, terminalState: "idle", manualDisconnected: true,
+      canReconnect: true, canReconnectOnEnter: false, messageText: "已手动断开连接",
+    });
+  });
+  await expect(terminal.getByText("已手动断开连接")).toBeVisible();
+  await terminalInput.press("Enter");
+  await terminal.getByRole("button", { name: "重新连接" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as ParentPage).messages
+    .filter((message) => message.type === "connect" || message.type === "input")))
+    .toEqual([{ type: "connect", via: "enter" }, { type: "connect" }]);
 });
 
 test("monitoring charts render the published archive and follow the public visibility flag", async ({ page }, testInfo) => {

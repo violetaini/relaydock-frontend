@@ -1963,12 +1963,17 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
           headers: { Accept: "text/event-stream" },
         });
         let liveOutput = "";
-        const result = await consumeRemoteServiceStream(response, (output) => {
-          liveOutput += `${liveOutput && !liveOutput.endsWith("\n") ? "\n" : ""}${output}${output.endsWith("\n") ? "" : "\n"}`;
-          setUpgrade({ ...state, current: index, done, failed, logs: [...logs, `${server.name}\n${liveOutput}`], running: true });
-        });
-        logs.push(`${server.name}\n${liveOutput}${liveOutput && !liveOutput.endsWith("\n") ? "\n" : ""}[完成] ${result}`);
-        done++;
+        try {
+          const result = await consumeRemoteServiceStream(response, (output) => {
+            liveOutput += `${liveOutput && !liveOutput.endsWith("\n") ? "\n" : ""}${output}${output.endsWith("\n") ? "" : "\n"}`;
+            setUpgrade({ ...state, current: index, done, failed, logs: [...logs, `${server.name}\n${liveOutput}`], running: true });
+          });
+          logs.push(`${server.name}\n${liveOutput}${liveOutput && !liveOutput.endsWith("\n") ? "\n" : ""}[完成] ${result}`);
+          done++;
+        } catch (streamReason) {
+          logs.push(`${server.name}\n${liveOutput}${liveOutput && !liveOutput.endsWith("\n") ? "\n" : ""}[失败] ${messageFrom(streamReason, "升级失败")}`);
+          failed++;
+        }
       } catch (reason) {
         logs.push(`${server.name}\n[失败] ${messageFrom(reason, "升级失败")}`);
         failed++;

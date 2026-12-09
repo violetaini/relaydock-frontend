@@ -122,19 +122,30 @@ input[type="number"]:focus::-webkit-inner-spin-button {
   opacity: 0.95;
 }
 
-/* Custom modern SVG chevron arrows for select dropdowns across the console */
-select:not(.public-probe-sort-select) {
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  padding-right: 32px !important;
-  cursor: pointer;
+:root {
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
-:root[data-theme="dark"] select:not(.public-probe-sort-select) {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+:root[data-theme="dark"] {
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* Keep the chevron intact when a workbench sets a background shorthand. */
+select:not(:where(.public-probe-sort-select, .nw-server-select, .um-toolbar-select > select, [multiple], [size]:not([size="1"]))) {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: var(--select-chevron) !important;
+  background-repeat: no-repeat !important;
+  background-position: right 12px center !important;
+  padding-right: 32px !important;
+}
+
+@media (forced-colors: active) {
+  select:not(:where(.public-probe-sort-select, .nw-server-select, .um-toolbar-select > select, [multiple], [size]:not([size="1"]))) {
+    appearance: auto;
+    background-image: none !important;
+    padding-right: 12px !important;
+  }
 }
 
 /* Baseline spacing for standalone form controls outside .field wrappers (0 specificity so specialized embedded inputs override cleanly) */
@@ -3164,8 +3175,9 @@ td { min-height: 62px; }
   letter-spacing: 0.2px;
 }
 
-.module-loading-text {
-  color: var(--text);
+.module-loading-card .spinner {
+  font-size: inherit;
+  letter-spacing: inherit;
 }
 
 @keyframes module-fade-in {

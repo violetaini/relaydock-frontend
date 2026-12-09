@@ -415,6 +415,25 @@ async function expectViewportIntegrity(page: Page, label: string) {
   expect(result.clipped, `${label}: primary surfaces must stay inside the viewport`).toEqual([]);
 }
 
+test("service module loading shows one status while the console is ready", async ({ page }) => {
+  await mockAPI(page);
+  let releaseModule!: () => void;
+  const moduleGate = new Promise<void>((resolve) => { releaseModule = resolve; });
+  await page.route(/\/(?:assets\/services-workbench-[^/]+\.js|src\/services-workbench\.tsx)(?:\?|$)/, async (route) => {
+    await moduleGate;
+    await route.continue();
+  });
+  try {
+    await page.goto("/#/servers", { waitUntil: "domcontentloaded" });
+    const loader = page.locator(".module-loading-fallback");
+    await expect(loader).toHaveText("正在载入服务管理...");
+    await expect(loader.getByRole("status")).toHaveCount(1);
+  } finally {
+    releaseModule();
+  }
+  await expect(page.getByRole("heading", { name: "服务管理", exact: true })).toBeVisible();
+});
+
 for (const width of [320, 390, 460]) {
   test(`all current admin modules fit a ${width}px mobile viewport`, async ({ page }, testInfo) => {
     test.setTimeout(90_000);
@@ -430,6 +449,16 @@ for (const width of [320, 390, 460]) {
         await expect(content.locator(".module-loading-fallback")).toHaveCount(0);
         await expect(content.getByRole("heading").first()).toBeVisible();
         await expectViewportIntegrity(page, `${width}px ${route}`);
+        const invalidChevrons = await content.locator("select:visible").evaluateAll((selects) =>
+          selects.flatMap((element) => {
+            const select = element as HTMLSelectElement;
+            if (select.multiple || select.size > 1 || select.matches(".nw-server-select, .public-probe-sort-select")) return [];
+            const { backgroundImage, backgroundRepeat } = getComputedStyle(select);
+            const hasOwnIcon = select.matches(".um-toolbar-select > select");
+            return (hasOwnIcon ? backgroundImage === "none" : backgroundImage.includes("data:image/svg+xml") && backgroundRepeat === "no-repeat")
+              ? [] : [select.getAttribute("aria-label") || select.className || select.name];
+          }));
+        expect(invalidChevrons, `${route}: each dropdown should show one chevron`).toEqual([]);
         if (route === "templates") {
           const row = content.locator(".cw-template-table tbody tr").first();
           await expect(row).toBeVisible();
@@ -1640,6 +1669,21 @@ for (const viewport of [
     const routingDialog = page.getByRole("dialog", { name: "添加路由规则" });
     await expect(routingDialog).toHaveClass(/dialog-medium/);
     await expect(routingDialog.getByRole("combobox", { name: "路由网络" })).toHaveValue("");
+    const originalTheme = await page.locator("html").getAttribute("data-theme");
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+      for (const name of ["路由网络", "路由出站 Tag", "路由负载均衡 Tag"]) {
+        const select = routingDialog.getByRole("combobox", { name, exact: true });
+        await select.focus();
+        await expect(select).toHaveCSS("background-image", /data:image\/svg\+xml/);
+        await expect(select).toHaveCSS("background-repeat", "no-repeat");
+        await expect(select).toHaveCSS("background-position", "calc(100% - 12px) 50%");
+      }
+    }
+    await page.evaluate((theme) => {
+      if (theme === null) delete document.documentElement.dataset.theme;
+      else document.documentElement.dataset.theme = theme;
+    }, originalTheme);
     const protocolSelect = routingDialog.getByRole("button", { name: "路由协议" });
     await expect(protocolSelect).toBeVisible();
     await expect(routingDialog.getByRole("button", { name: "路由入站 Tag" })).toBeVisible();

@@ -215,10 +215,9 @@ class LazyPageBoundary extends Component<{ pageKey: PageKey; children: ReactNode
 
 function ModuleLoadingFallback({ label }: { label: string }) {
   return (
-    <div className="module-loading-fallback" role="status" aria-live="polite">
+    <div className="module-loading-fallback">
       <div className="module-loading-card">
-        <Spinner size={18} />
-        <span className="module-loading-text">{label}</span>
+        <Spinner size={18} label={label} />
       </div>
     </div>
   );

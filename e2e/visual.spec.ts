@@ -434,6 +434,86 @@ test("service module loading shows one status while the console is ready", async
   await expect(page.getByRole("heading", { name: "服务管理", exact: true })).toBeVisible();
 });
 
+for (const input of ["mouse", "touch"] as const) {
+  test(`routing rules drag across multiple rows and roll back with ${input}`, async ({ page }) => {
+    await page.setViewportSize(input === "touch" ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+    const rules = ["first", "second", "third"].map((name) => ({
+      type: "field", domain: [`domain:${name}.example`], outboundTag: "direct",
+    }));
+    const routing = { rules, domainStrategy: "IPIfNonMatch" };
+    await mockAPI(page);
+    let reads = 0;
+    let fullConfigReads = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/admin/remote/xray/config") fullConfigReads += 1;
+    });
+    let moves = 0;
+    let resolveMove!: () => void;
+    const moveGate = new Promise<void>((resolve) => { resolveMove = resolve; });
+    await page.route("**/api/admin/remote/routing?*", async (route) => {
+      if (route.request().method() === "GET") {
+        reads += 1;
+        return route.fulfill({ json: { success: true, routing } });
+      }
+      moves += 1;
+      if (moves === 1) {
+        expect(route.request().postDataJSON()).toEqual({
+          action: "move_rule_hot", from: 0, to: 2, expected_rule: rules[0],
+        });
+        await moveGate;
+        return route.fulfill({ json: { success: true, routing: { ...routing, rules: [rules[1], rules[2], rules[0]] } } });
+      }
+      return route.fulfill({ status: 409, json: { error: "规则已变化，请刷新" } });
+    });
+    await page.goto("/#/servers");
+    await page.getByRole("button", { name: /^管理(?: Hong Kong Edge)?$/ }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Hong Kong Edge" });
+    await dialog.getByRole("tab", { name: "Xray 设置" }).click();
+    await dialog.getByRole("tab", { name: "路由规则" }).click();
+    const table = dialog.getByRole("region", { name: "路由规则列表" });
+    const rows = table.locator("tbody tr");
+    const first = table.getByRole("button", { name: "拖动路由规则 1" });
+    await expect(first).toBeEnabled();
+    const initialFullConfigReads = fullConfigReads;
+    const start = (await first.boundingBox())!;
+    const target = (await rows.nth(2).boundingBox())!;
+    const x = start.x + start.width / 2;
+    try {
+      const startY = start.y + start.height / 2;
+      const targetY = target.y + target.height / 2;
+      if (input === "touch") {
+        const touch = await page.context().newCDPSession(page);
+        await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+        await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: startY }] });
+        await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: targetY }] });
+        await expect(rows.nth(2)).toHaveAttribute("data-drop", "after");
+        expect(moves).toBe(0);
+        await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await touch.detach();
+      } else {
+        await page.mouse.move(x, startY);
+        await page.mouse.down();
+        await page.mouse.move(x, targetY, { steps: 8 });
+        await expect(rows.nth(2)).toHaveAttribute("data-drop", "after");
+        expect(moves).toBe(0);
+        await page.mouse.up();
+      }
+      await expect(rows.nth(2)).toContainText("domain:first.example");
+      await expect(dialog.getByText("正在应用顺序…")).toBeVisible();
+    } finally {
+      resolveMove();
+    }
+    await expect(page.getByText("路由顺序已调整")).toBeVisible();
+    expect(reads).toBe(1);
+    expect(fullConfigReads).toBe(initialFullConfigReads);
+    await expect(first).toBeEnabled();
+    await first.press("ArrowDown");
+    await expect(dialog.getByText("规则已变化，请刷新")).toBeVisible();
+    await expect(rows.first()).toContainText("domain:second.example");
+    expect(moves).toBe(2);
+  });
+}
+
 for (const width of [320, 390, 460]) {
   test(`all current admin modules fit a ${width}px mobile viewport`, async ({ page }, testInfo) => {
     test.setTimeout(90_000);

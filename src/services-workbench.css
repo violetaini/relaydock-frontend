@@ -1303,8 +1303,13 @@
 .xray3-table tbody tr:hover { background: color-mix(in srgb, var(--accent-soft) 28%, transparent); }
 .xray3-cell-stack { min-width: 0; display: inline-flex; flex-direction: column; gap: 3px; vertical-align: top; }
 .xray3-cell-stack > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.xray3-rule-order { display: inline-flex; align-items: center; gap: 6px; color: var(--text-soft); }
+.xray3-rule-order { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 2px 4px; border-radius: 5px; background: transparent; color: var(--text-soft); cursor: grab; touch-action: none; user-select: none; }
+.xray3-rule-order:hover:not(:disabled) { background: var(--surface-muted); color: var(--text); }
+.xray3-rule-order:disabled { cursor: default; }
 .xray3-rule-order svg { color: var(--text-faint); }
+.xray3-table tr[data-dragging="true"] .xray3-rule-order { cursor: grabbing; }
+.xray3-table tr[data-drop="before"] > td { box-shadow: inset 0 2px var(--accent); }
+.xray3-table tr[data-drop="after"] > td { box-shadow: inset 0 -2px var(--accent); }
 .xray3-row-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .xray3-row-actions .icon-button { width: 32px; height: 32px; }
 .xray3-primary { display: block; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }

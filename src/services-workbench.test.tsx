@@ -2144,12 +2144,16 @@ describe("service management workbench", () => {
     expect(notify).toHaveBeenCalledWith("路由规则 #2 已删除");
   });
 
-  it("reorders routing rules through one hot atomic replacement", async () => {
+  it("reorders routing rules with one hot mutation and confirms order on an older Agent", async () => {
     const first = { type: "field", domain: ["domain:first.example"], outboundTag: "direct" };
     const second = { type: "field", domain: ["domain:second.example"], outboundTag: "proxy" };
-    mockServerReads([onlineServer], { routing: { domainStrategy: "IPIfNonMatch", rules: [first, second] } });
+    const routing = { domainStrategy: "IPIfNonMatch", rules: [first, second] };
+    const get = mockServerReads([onlineServer], { routing });
     const notify = vi.fn();
-    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
+    const post = vi.spyOn(api, "post").mockImplementation(async <T,>() => {
+      routing.rules = [second, first];
+      return { success: true } as T;
+    });
     render(<ServicesWorkbenchPage notify={notify} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "管理" }));
@@ -2166,6 +2170,11 @@ describe("service management workbench", () => {
       expected_rule: first,
     }));
     expect(notify).toHaveBeenCalledWith("路由顺序已调整");
+    expect(get).toHaveBeenCalledWith("/api/admin/remote/routing?server_id=11", { skipCache: true });
+    expect(get.mock.calls.filter(([path]) => path === "/api/admin/remote/routing?server_id=11")).toHaveLength(2);
+    const rows = within(within(dialog).getByRole("region", { name: "路由规则列表" })).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("domain:second.example");
+    expect(post).toHaveBeenCalledOnce();
   });
 
   it("surfaces an HTTP 200 routing response whose success flag is false", async () => {

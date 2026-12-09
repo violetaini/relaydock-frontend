@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getViewCache, setViewCache } from "./view-cache";
 import {
   Activity,
@@ -3549,6 +3549,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
   const [dnsDraftError, setDNSDraftError] = useState("");
   const [resetBasicConfirm, setResetBasicConfirm] = useState(false);
   const configLoadAttempted = useRef(false);
+  const configReadRevision = useRef(0);
   const allowNextNavigation = useRef(false);
   const [shares, setShares] = useState<SharedServerToken[]>([]);
   const [shareLabel, setShareLabel] = useState("");
@@ -3678,10 +3679,12 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
   };
 
   const loadConfig = useCallback(async () => {
+    const revision = ++configReadRevision.current;
     setWorking("config-load");
     setError("");
     try {
-      const result = assertSuccess(await api.get<XrayConfigResponse>(`/api/admin/remote/xray/config?server_id=${server.id}`), "读取 Xray 配置失败");
+      const result = assertSuccess(await api.get<XrayConfigResponse>(`/api/admin/remote/xray/config?server_id=${server.id}`, { skipCache: true }), "读取 Xray 配置失败");
+      if (revision !== configReadRevision.current) return false;
       const nextConfig = result.config ?? "";
       setConfig(nextConfig);
       setSavedConfig(nextConfig);
@@ -3692,18 +3695,18 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
       setDNSDraftError("");
       return true;
     } catch (reason) {
-      setError(messageFrom(reason, "读取 Xray 配置失败"));
+      if (revision === configReadRevision.current) setError(messageFrom(reason, "读取 Xray 配置失败"));
       return false;
     } finally {
-      setWorking("");
+      if (revision === configReadRevision.current) setWorking("");
     }
   }, [server.id]);
 
   useEffect(() => {
-    if (tab !== "xray" || configLoaded || configLoadAttempted.current) return;
+    if (tab !== "xray" || xrayTab === "routing" || configLoaded || configLoadAttempted.current) return;
     configLoadAttempted.current = true;
     void loadConfig();
-  }, [configLoaded, loadConfig, tab]);
+  }, [configLoaded, loadConfig, tab, xrayTab]);
 
   useEffect(() => {
     if (!configDirty) return;
@@ -3815,6 +3818,12 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
     }
   };
 
+  const invalidateXrayConfig = () => {
+    configReadRevision.current += 1;
+    configLoadAttempted.current = false;
+    setConfigLoaded(false);
+    setWorking((current) => current === "config-load" ? "" : current);
+  };
   const updateDNS = (value: string) => {
     setDNSDraft(value);
     try {
@@ -3981,7 +3990,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
     {tab === "webssh" ? <div id="service-panel-webssh" role="tabpanel" aria-labelledby="service-operation-webssh">{webSSH ? <Suspense fallback={<WebSSHLoadingShell serverName={server.name} label="正在加载终端" />}><WebSSHPanel key={server.id} serverId={server.id} serverName={server.name} initialStatus={webSSH} onUninstalled={() => { setWebSSH(null); setWebSSHState("unavailable"); setTab("overview"); }} /></Suspense> : webSSHState === "loading" ? <WebSSHLoadingShell serverName={server.name} label="正在检查 WebSSH 状态" /> : <EmptyState icon={<TerminalSquare size={22} />} title="WebSSH 暂不可用" description="WebSSH 插件未安装、已被卸载或当前账号无权访问此节点终端。" action={<Button variant="secondary" onClick={() => setTab("overview")}>返回概览</Button>} />}</div> : null}
     {!loading && tab === "xray" ? <div id="service-panel-xray" role="tabpanel" aria-labelledby="service-operation-xray" className="xray-settings-shell">
       <div className="xray-settings-tabs" role="tablist" aria-label="Xray 设置分类">{xrayTabs.map((item) => <button type="button" id={`xray-setting-${item.key}`} data-tab-key={item.key} key={item.key} role="tab" tabIndex={xrayTab === item.key ? 0 : -1} aria-selected={xrayTab === item.key} aria-controls={`xray-panel-${item.key}`} className={xrayTab === item.key ? "is-active" : ""} disabled={hotMutationWorking && xrayTab !== item.key} onKeyDown={(event) => handleTabKey(event, xrayTabs.map((entry) => entry.key), xrayTab, selectXrayTab)} onClick={() => selectXrayTab(item.key)}>{item.icon}{item.label}</button>)}</div>
-      {xrayTab === "routing" ? <div id="xray-panel-routing" role="tabpanel" aria-labelledby="xray-setting-routing"><XrayRoutingWorkbench serverId={server.id} notify={notify} onChanged={syncHotXrayMutation} onMutationStateChange={setHotMutationWorking} /></div> : null}
+      {xrayTab === "routing" ? <div id="xray-panel-routing" role="tabpanel" aria-labelledby="xray-setting-routing"><XrayRoutingWorkbench serverId={server.id} notify={notify} onChanged={syncHotXrayMutation} onReordered={invalidateXrayConfig} onMutationStateChange={setHotMutationWorking} /></div> : null}
       {xrayTab === "outbounds" ? <div id="xray-panel-outbounds" role="tabpanel" aria-labelledby="xray-setting-outbounds"><XrayResourcesWorkbench serverId={server.id} serverDomain={server.domain} serverIPv4={server.ip_address} serverIPv6={server.ip_address_v6} kind="outbound" notify={notify} onChanged={syncHotXrayMutation} onMutationStateChange={setHotMutationWorking} /></div> : null}
       {xrayTab === "warp" && !server.is_federated ? <div id="xray-panel-warp" role="tabpanel" aria-labelledby="xray-setting-warp"><WarpManagement server={server} notify={notify} configDirty={configDirty} onSaveConfig={saveConfig} onChanged={async () => { await loadConfig(); await onChanged(); }} /></div> : null}
       {xrayTab === "basic" || xrayTab === "dns" || xrayTab === "advanced" ? <div id={`xray-panel-${xrayTab}`} role="tabpanel" aria-labelledby={`xray-setting-${xrayTab}`} className="service-config-panel">
@@ -4704,7 +4713,18 @@ function XrayResourcesWorkbench({ serverId, serverDomain = "", serverIPv4 = "", 
   </div>;
 }
 
-function XrayRoutingWorkbench({ serverId, notify, onChanged, onMutationStateChange }: { serverId: number; notify: Notify; onChanged: () => Promise<void>; onMutationStateChange: (working: boolean) => void }) {
+function routingTags(values: Array<string | undefined>) {
+  return [...new Set(values.map((value) => value?.trim() || "").filter(Boolean))]
+    .sort((left, right) => left.localeCompare(right, "zh-CN"));
+}
+
+function XrayRoutingWorkbench({ serverId, notify, onChanged, onReordered, onMutationStateChange }: {
+  serverId: number;
+  notify: Notify;
+  onChanged: () => Promise<void>;
+  onReordered: () => void;
+  onMutationStateChange: (working: boolean) => void;
+}) {
   const endpoint = `/api/admin/remote/routing?server_id=${serverId}`;
   const [rules, setRules] = useState<XrayRoutingRule[]>([]);
   const [domainStrategy, setDomainStrategy] = useState("");
@@ -4731,36 +4751,46 @@ function XrayRoutingWorkbench({ serverId, notify, onChanged, onMutationStateChan
   const [jsonDraft, setJsonDraft] = useState("{\n  \"type\": \"field\"\n}");
   const [editorError, setEditorError] = useState("");
   const [working, setWorking] = useState(false);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const dragPointer = useRef<{ id: number; from: number; startY: number; active: boolean } | null>(null);
   const [deleting, setDeleting] = useState<{ index: number; rule: XrayRoutingRule } | null>(null);
   const [editing, setEditing] = useState<{ index: number; rule: XrayRoutingRule } | null>(null);
+  const ruleActionsDisabled = loading || working || needsRefresh;
+
+  const applyRoutingSnapshot = useCallback((routing: XrayRoutingResponse["routing"]) => {
+    setRules(Array.isArray(routing?.rules) ? routing.rules : []);
+    const balancers = Array.isArray(routing?.balancers) ? routing.balancers : [];
+    setBalancerTags(routingTags(balancers.map(xrayResourceTag)));
+    setDomainStrategy(typeof routing?.domainStrategy === "string" ? routing.domainStrategy : "");
+    setNeedsRefresh(false);
+  }, []);
 
   const load = useCallback(async () => {
+    dragPointer.current = null;
+    setDrag(null);
     setLoading(true);
     setListError("");
     try {
       const [routingResponse, outboundResponse, inboundResponse] = await Promise.all([
-        api.get<XrayRoutingResponse>(endpoint),
+        api.get<XrayRoutingResponse>(endpoint, { skipCache: true }),
         api.get<XrayResourceListResponse>(`/api/admin/remote/outbounds?server_id=${serverId}`),
         api.get<XrayResourceListResponse>(`/api/admin/remote/inbounds?server_id=${serverId}`).catch(() => null),
       ]);
       const result = assertSuccess(routingResponse, "路由规则加载失败");
       const outbounds = assertSuccess(outboundResponse, "出站 Tag 加载失败").outbounds ?? [];
       const inbounds = inboundResponse?.success === false ? [] : inboundResponse?.inbounds ?? [];
-      const nextRules = Array.isArray(result.routing?.rules) ? result.routing.rules : [];
-      const nextBalancers = Array.isArray(result.routing?.balancers) ? result.routing.balancers : [];
-      const tags = (values: Array<string | undefined>) => [...new Set(values.map((value) => value?.trim() || "").filter(Boolean))].sort((left, right) => left.localeCompare(right, "zh-CN"));
-      setRules(nextRules);
-      setInboundTags(tags(inbounds.map(xrayResourceTag)));
+      applyRoutingSnapshot(result.routing);
+      setInboundTags(routingTags(inbounds.map(xrayResourceTag)));
       setUserSuggestions(xrayResourceEmails(inbounds));
-      setOutboundTags(tags(outbounds.map(xrayResourceTag)));
-      setBalancerTags(tags(nextBalancers.map(xrayResourceTag)));
-      setDomainStrategy(typeof result.routing?.domainStrategy === "string" ? result.routing.domainStrategy : "");
+      setOutboundTags(routingTags(outbounds.map(xrayResourceTag)));
     } catch (reason) {
       setListError(messageFrom(reason, "路由规则加载失败"));
     } finally {
       setLoading(false);
     }
-  }, [endpoint, serverId]);
+  }, [applyRoutingSnapshot, endpoint, serverId]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -4927,23 +4957,75 @@ function XrayRoutingWorkbench({ serverId, notify, onChanged, onMutationStateChan
     }
   };
 
-  const moveRule = async (index: number, direction: -1 | 1) => {
-    const target = index + direction;
-    if (target < 0 || target >= rules.length || working) return;
+  const moveRule = async (from: number, to: number) => {
+    if (ruleActionsDisabled || from === to || !rules[from] || !rules[to]) return;
+    const previous = rules;
+    const next = [...previous];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    setRules(next);
+    setSavingOrder(true);
     setWorking(true);
     onMutationStateChange(true);
     setListError("");
     try {
-      assertSuccess(await api.post<ActionResponse>(endpoint, { action: "move_rule_hot", from: index, to: target, expected_rule: rules[index] }), "调整路由顺序失败");
+      const result = assertSuccess(await api.post<XrayRoutingResponse>(endpoint, {
+        action: "move_rule_hot", from, to, expected_rule: previous[from],
+      }), "调整路由顺序失败");
+      onReordered();
       notify("路由顺序已调整");
-      await load();
-      await onChanged();
+      setSavingOrder(false);
+      if (result.routing) {
+        applyRoutingSnapshot(result.routing);
+      } else {
+        try {
+          const snapshot = assertSuccess(await api.get<XrayRoutingResponse>(endpoint, { skipCache: true }), "读取路由规则失败");
+          applyRoutingSnapshot(snapshot.routing);
+        } catch {
+          setNeedsRefresh(true);
+          setListError("顺序已保存，列表同步失败，请刷新后继续调整。");
+        }
+      }
     } catch (reason) {
+      setRules(previous);
+      setNeedsRefresh(true);
+      onReordered();
       setListError(messageFrom(reason, "调整路由顺序失败"));
     } finally {
+      setSavingOrder(false);
       setWorking(false);
       onMutationStateChange(false);
     }
+  };
+
+  const rowAtPointer = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLTableRowElement>("tr[data-routing-index]");
+    return row && row.parentElement === event.currentTarget.closest("tbody") ? Number(row.dataset.routingIndex) : null;
+  };
+
+  const startRuleDrag = (event: ReactPointerEvent<HTMLButtonElement>, from: number) => {
+    if (ruleActionsDisabled || rules.length < 2 || !event.isPrimary || event.button !== 0) return;
+    dragPointer.current = { id: event.pointerId, from, startY: event.clientY, active: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const moveRuleDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const pointer = dragPointer.current;
+    if (!pointer || pointer.id !== event.pointerId) return;
+    if (!pointer.active && Math.abs(pointer.startY - event.clientY) < 5) return;
+    pointer.active = true;
+    const to = rowAtPointer(event);
+    setDrag(to === null ? null : { from: pointer.from, to });
+  };
+
+  const endRuleDrag = (event: ReactPointerEvent<HTMLButtonElement>, drop: boolean) => {
+    const pointer = dragPointer.current;
+    if (!pointer || pointer.id !== event.pointerId) return;
+    dragPointer.current = null;
+    setDrag(null);
+    if (!drop || !pointer.active) return;
+    const to = rowAtPointer(event);
+    if (to !== null) void moveRule(pointer.from, to);
   };
 
   const selectedProtocols = parseRoutingValues(protocol);
@@ -4956,10 +5038,10 @@ function XrayRoutingWorkbench({ serverId, notify, onChanged, onMutationStateChan
   return <div className="xray-resource-workbench xray-routing-workbench">
     <div className="xray-resource-head">
       <span><strong>路由规则管理</strong><small>目标服务器 #{serverId} · {rules.length} 条{domainStrategy ? ` · ${domainStrategy}` : ""}</small></span>
-      <div><Button variant="ghost" onClick={() => void load()} disabled={loading || working}><RefreshCw size={15} />刷新</Button><Button onClick={() => openEditor()} disabled={working}><Plus size={16} />添加规则</Button></div>
+      <div>{savingOrder ? <Spinner label="正在应用顺序…" size={14} /> : null}<Button variant="ghost" onClick={() => void load()} disabled={loading || working}><RefreshCw size={15} />刷新</Button><Button onClick={() => openEditor()} disabled={ruleActionsDisabled}><Plus size={16} />添加规则</Button></div>
     </div>
-    {listError ? <ErrorState message={listError} onRetry={() => void load()} /> : null}
-    {loading ? <div className="center-state"><Spinner label="正在加载路由规则" /></div> : rules.length === 0 ? <EmptyState icon={<Network size={23} />} title="暂无路由规则" description={`此列表直接读取服务器 #${serverId} 当前 Xray 配置`} action={<Button onClick={() => openEditor()}><Plus size={16} />添加规则</Button>} /> : <div className="xray3-table-wrap" role="region" aria-label="路由规则列表"><table className="xray3-table"><thead><tr><th>#</th><th>来源</th><th>网络</th><th>目标</th><th>入站</th><th>出站</th><th>负载均衡</th><th aria-label="操作" /></tr></thead><tbody>
+    {listError ? <ErrorState message={listError} onRetry={working ? undefined : () => void load()} /> : null}
+    {loading ? <div className="center-state"><Spinner label="正在加载路由规则" /></div> : rules.length === 0 ? <EmptyState icon={<Network size={23} />} title="暂无路由规则" description={`此列表直接读取服务器 #${serverId} 当前 Xray 配置`} action={<Button onClick={() => openEditor()} disabled={ruleActionsDisabled}><Plus size={16} />添加规则</Button>} /> : <div className="xray3-table-wrap" role="region" aria-label="路由规则列表" aria-busy={savingOrder}><table className="xray3-table"><thead><tr><th>#</th><th>来源</th><th>网络</th><th>目标</th><th>入站</th><th>出站</th><th>负载均衡</th><th aria-label="操作" /></tr></thead><tbody>
       {rules.map((rule, index) => {
         const target = typeof rule.outboundTag === "string" ? rule.outboundTag : "—";
         const balancer = typeof rule.balancerTag === "string" ? rule.balancerTag : "—";
@@ -4969,7 +5051,33 @@ function XrayRoutingWorkbench({ serverId, notify, onChanged, onMutationStateChan
           return entries.length ? entries.map((entry, entryIndex) => <span key={`${entry.key}-${entry.value}-${entryIndex}`}>{entry.value}</span>) : "—";
         };
         const sourceKey = rule.sourceIP !== undefined && rule.sourceIP !== null ? "sourceIP" : "source";
-        return <tr key={`${target}-${index}`}><td><span className="xray3-rule-order"><GripVertical size={14} /><strong>{index + 1}</strong></span></td><td><span className="xray3-cell-stack">{valuesCell(sourceKey, "sourcePort")}</span></td><td>{networkValue}</td><td><span className="xray3-cell-stack">{valuesCell("ip", "domain", "port")}</span></td><td><span className="xray3-cell-stack">{valuesCell("inboundTag", "user")}</span></td><td><Badge tone={target === "—" ? "neutral" : "good"}>{target}</Badge></td><td><Badge tone={balancer === "—" ? "neutral" : "info"}>{balancer}</Badge></td><td><div className="xray3-row-actions"><IconButton label={`上移路由规则 ${index + 1}`} onClick={() => void moveRule(index, -1)} disabled={working || index === 0}><ArrowUp size={14} /></IconButton><IconButton label={`下移路由规则 ${index + 1}`} onClick={() => void moveRule(index, 1)} disabled={working || index === rules.length - 1}><ArrowDown size={14} /></IconButton><IconButton label={`编辑路由规则 ${index + 1}`} onClick={() => openEditor({ index, rule })} disabled={working}><Pencil size={15} /></IconButton><IconButton label={`删除路由规则 ${index + 1}`} onClick={() => setDeleting({ index, rule })} disabled={working}><Trash2 size={15} /></IconButton></div></td></tr>;
+        const drop = drag?.to === index && drag.from !== index ? (drag.from > index ? "before" : "after") : undefined;
+        return <tr key={`${target}-${index}`} data-routing-index={index} data-drop={drop} data-dragging={drag?.from === index || undefined}>
+          <td><button type="button" className="xray3-rule-order" aria-label={`拖动路由规则 ${index + 1}`} title="拖动调整顺序，也可按上、下箭头移动"
+            disabled={ruleActionsDisabled || rules.length < 2}
+            onPointerDown={(event) => startRuleDrag(event, index)}
+            onPointerMove={moveRuleDrag}
+            onPointerUp={(event) => endRuleDrag(event, true)}
+            onPointerCancel={(event) => endRuleDrag(event, false)}
+            onLostPointerCapture={(event) => endRuleDrag(event, false)}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+              event.preventDefault();
+              void moveRule(index, index + (event.key === "ArrowUp" ? -1 : 1));
+            }}><GripVertical size={14} aria-hidden="true" /><strong>{index + 1}</strong></button></td>
+          <td><span className="xray3-cell-stack">{valuesCell(sourceKey, "sourcePort")}</span></td>
+          <td>{networkValue}</td>
+          <td><span className="xray3-cell-stack">{valuesCell("ip", "domain", "port")}</span></td>
+          <td><span className="xray3-cell-stack">{valuesCell("inboundTag", "user")}</span></td>
+          <td><Badge tone={target === "—" ? "neutral" : "good"}>{target}</Badge></td>
+          <td><Badge tone={balancer === "—" ? "neutral" : "info"}>{balancer}</Badge></td>
+          <td><div className="xray3-row-actions">
+            <IconButton label={`上移路由规则 ${index + 1}`} onClick={() => void moveRule(index, index - 1)} disabled={ruleActionsDisabled || index === 0}><ArrowUp size={14} /></IconButton>
+            <IconButton label={`下移路由规则 ${index + 1}`} onClick={() => void moveRule(index, index + 1)} disabled={ruleActionsDisabled || index === rules.length - 1}><ArrowDown size={14} /></IconButton>
+            <IconButton label={`编辑路由规则 ${index + 1}`} onClick={() => openEditor({ index, rule })} disabled={ruleActionsDisabled}><Pencil size={15} /></IconButton>
+            <IconButton label={`删除路由规则 ${index + 1}`} onClick={() => setDeleting({ index, rule })} disabled={ruleActionsDisabled}><Trash2 size={15} /></IconButton>
+          </div></td>
+        </tr>;
       })}
     </tbody></table></div>}
     {editorOpen ? <Dialog title={editing ? "编辑路由规则" : "添加路由规则"} onClose={closeEditor} dismissible={!working} medium><div className="xray-resource-dialog routing-rule-editor">

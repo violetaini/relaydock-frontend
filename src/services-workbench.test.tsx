@@ -2072,7 +2072,7 @@ describe("service management workbench", () => {
   });
 
   it("does not activate legacy source when an explicit empty sourceIP is saved", async () => {
-    const originalRule = { type: "field", sourceIP: [], source: ["10.0.0.0/8"], outboundTag: "direct" };
+    const originalRule = { type: "field", sourceIP: [], source: ["10.0.0.0/8"], localPort: "443", outboundTag: "direct" };
     mockServerReads([onlineServer], {
       outbounds: [{ tag: "direct", protocol: "freedom" }],
       routing: { rules: [originalRule] },
@@ -2094,7 +2094,7 @@ describe("service management workbench", () => {
       action: "replace_rule_hot",
       index: 0,
       expected_rule: originalRule,
-      rule: { type: "field", outboundTag: "direct" },
+      rule: { type: "field", localPort: "443", outboundTag: "direct" },
     }));
   });
 
@@ -2177,10 +2177,38 @@ describe("service management workbench", () => {
     expect(post).toHaveBeenCalledOnce();
   });
 
-  it("surfaces an HTTP 200 routing response whose success flag is false", async () => {
+  it.each([
+    ["路由出站 Tag", "IPv4", "outboundTag"],
+    ["路由负载均衡 Tag", "pool", "balancerTag"],
+  ])("fills TCP and UDP when only %s is set", async (label, target, targetKey) => {
+    mockServerReads([onlineServer], {
+      outbounds: [{ tag: "IPv4", protocol: "freedom" }],
+      routing: { rules: [], balancers: [{ tag: "pool" }] },
+    });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
+    const notify = vi.fn();
+    render(<ServicesWorkbenchPage notify={notify} />);
+    fireEvent.click(await screen.findByRole("button", { name: "管理" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
+    fireEvent.click(await within(dialog).findByRole("tab", { name: "Xray 设置" }));
+    fireEvent.click(within(dialog).getByRole("tab", { name: "路由规则" }));
+    const addButtons = await within(dialog).findAllByRole("button", { name: "添加规则" });
+    fireEvent.click(addButtons[0]);
+    const editor = await screen.findByRole("dialog", { name: "添加路由规则" });
+    expect(within(editor).getByLabelText("路由网络")).toHaveAccessibleDescription(/保存会自动补为 TCP \+ UDP/);
+    fireEvent.change(within(editor).getByLabelText(label), { target: { value: target } });
+    fireEvent.click(within(editor).getByRole("button", { name: "创建规则" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote/routing?server_id=11", {
+      action: "add_rule_hot",
+      rule: { type: "field", network: "tcp,udp", [targetKey]: target },
+    }));
+    expect(notify).toHaveBeenCalledWith("路由规则已创建，匹配条件留空时已自动补为 TCP + UDP。");
+  });
+
+  it("identifies which existing routing rule is missing conditions", async () => {
     mockServerReads([onlineServer], { outbounds: [{ tag: "direct", protocol: "freedom" }], routing: { rules: [{ type: "field", outboundTag: "direct" }] } });
     const notify = vi.fn();
-    vi.spyOn(api, "post").mockResolvedValue({ success: false, error: "规则语义无效" });
+    vi.spyOn(api, "post").mockResolvedValue({ success: false, error: "Invalid routing config: routing rule #1 is missing match conditions" });
     render(<ServicesWorkbenchPage notify={notify} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "管理" }));
@@ -2191,9 +2219,10 @@ describe("service management workbench", () => {
     await within(dialog).findByRole("button", { name: "删除路由规则 1" });
     fireEvent.click(within(dialog).getByRole("button", { name: "添加规则" }));
     fireEvent.change(within(dialog).getByLabelText("路由出站 Tag"), { target: { value: "direct" } });
+    fireEvent.change(within(dialog).getByLabelText("路由网络"), { target: { value: "tcp" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "创建规则" }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("规则语义无效");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("路由规则 #1缺少有效匹配条件");
     expect(within(dialog).getByLabelText("路由出站 Tag")).toHaveValue("direct");
     expect(notify).not.toHaveBeenCalled();
   });

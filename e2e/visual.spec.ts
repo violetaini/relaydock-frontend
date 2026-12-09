@@ -1767,7 +1767,10 @@ for (const viewport of [
     const protocolSelect = routingDialog.getByRole("button", { name: "路由协议" });
     await expect(protocolSelect).toBeVisible();
     await expect(routingDialog.getByRole("button", { name: "路由入站 Tag" })).toBeVisible();
-    await expect(routingDialog.getByRole("combobox", { name: "路由出站 Tag" }).locator("option")).toHaveText(["(不使用)", "direct"]);
+    const outboundSelect = routingDialog.getByRole("combobox", { name: "路由出站 Tag" });
+    await expect(outboundSelect.locator("option")).toHaveText(["(不使用)", "direct"]);
+    await expect(routingDialog.getByRole("combobox", { name: "路由网络" }))
+      .toHaveAccessibleDescription(/保存会自动补为 TCP \+ UDP/);
     await protocolSelect.click();
     await expect(routingDialog.getByRole("listbox", { name: "路由协议选项" })).toBeVisible();
     await expectViewportIntegrity(page, `${viewport.name} routing protocol selector`);

@@ -1075,6 +1075,28 @@ function parseRoutingValues(value: string): string[] {
 }
 
 const xrayRoutingProtocols = ["http", "tls", "bittorrent", "quic"];
+const routingMatchFields = new Set([
+  "domain", "domains", "ip", "port", "sourceport", "localport", "network",
+  "sourceip", "localip", "user", "vlessroute", "inboundtag", "protocol", "process",
+]);
+const routingFallbackNetwork = "tcp,udp";
+const routingFallbackHint = "匹配条件全部留空时，保存会自动补为 TCP + UDP。用作兜底时，规则应放在最后。";
+
+function hasRoutingMatch(rule: XrayRoutingRule): boolean {
+  return Object.entries(rule).some(([key, value]) =>
+    key.toLowerCase() === "attrs"
+      ? value !== null && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0
+      : routingMatchFields.has(key.toLowerCase()) && routingRuleValues(rule, key).length > 0,
+  );
+}
+
+function routingMutationError(reason: unknown, fallback: string): string {
+  const message = messageFrom(reason, fallback);
+  if (!/no effective fields|is missing match conditions/i.test(message) || /rollback failed/i.test(message)) return message;
+  const index = /routing rule #(\d+)/i.exec(message)?.[1];
+  const rule = index ? `路由规则 #${index}` : "有路由规则";
+  return `${rule}缺少有效匹配条件（网络、域名、IP、端口、入站等）。出站 Tag 和负载均衡 Tag 只指定转发目标。请编辑缺条件的规则并保存。`;
+}
 
 function RoutingFormRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return <div className="routing-compact-row">
@@ -4917,6 +4939,8 @@ function XrayRoutingWorkbench({ serverId, notify, onChanged, onReordered, onMuta
       return;
     }
 
+    const filledFallback = !hasRoutingMatch(rule);
+    if (filledFallback) rule.network = routingFallbackNetwork;
     setWorking(true);
     onMutationStateChange(true);
     try {
@@ -4924,13 +4948,14 @@ function XrayRoutingWorkbench({ serverId, notify, onChanged, onReordered, onMuta
         ? { action: "replace_rule_hot", index: editing.index, expected_rule: editing.rule, rule }
         : { action: "add_rule_hot", rule };
       assertSuccess(await api.post<ActionResponse>(endpoint, request), editing ? "更新路由规则失败" : "创建路由规则失败");
-      notify(editing ? "路由规则已更新" : "路由规则已创建");
+      const success = editing ? "路由规则已更新" : "路由规则已创建";
+      notify(filledFallback ? `${success}，匹配条件留空时已自动补为 TCP + UDP。` : success);
       setEditorOpen(false);
       setEditing(null);
       await load();
       await onChanged();
     } catch (reason) {
-      setEditorError(messageFrom(reason, "创建路由规则失败"));
+      setEditorError(routingMutationError(reason, "保存路由规则失败"));
     } finally {
       setWorking(false);
       onMutationStateChange(false);
@@ -4950,7 +4975,7 @@ function XrayRoutingWorkbench({ serverId, notify, onChanged, onReordered, onMuta
       await onChanged();
     } catch (reason) {
       setDeleting(null);
-      setListError(messageFrom(reason, "删除路由规则失败"));
+      setListError(routingMutationError(reason, "删除路由规则失败"));
     } finally {
       setWorking(false);
       onMutationStateChange(false);
@@ -4990,7 +5015,7 @@ function XrayRoutingWorkbench({ serverId, notify, onChanged, onReordered, onMuta
       setRules(previous);
       setNeedsRefresh(true);
       onReordered();
-      setListError(messageFrom(reason, "调整路由顺序失败"));
+      setListError(routingMutationError(reason, "调整路由顺序失败"));
     } finally {
       setSavingOrder(false);
       setWorking(false);
@@ -5085,7 +5110,12 @@ function XrayRoutingWorkbench({ serverId, notify, onChanged, onReordered, onMuta
       <form className="form-stack routing-compact-form" onSubmit={submit}>
         <RoutingFormRow label="Source IPs" hint="多个值使用逗号分隔"><input aria-label="路由来源 IP" value={sourceIP} onChange={(event) => setSourceIP(event.target.value)} placeholder="0.0.0.0/8, geoip:private" /></RoutingFormRow>
         <RoutingFormRow label="Source Port" hint="支持端口及端口范围"><input aria-label="路由来源端口" value={sourcePort} onChange={(event) => setSourcePort(event.target.value)} placeholder="53,443,1000-2000" /></RoutingFormRow>
-        <RoutingFormRow label="Network"><select aria-label="路由网络" value={network} onChange={(event) => setNetwork(event.target.value)}><option value="">(any)</option><option value="tcp">tcp</option><option value="udp">udp</option><option value="tcp,udp">tcp,udp</option></select></RoutingFormRow>
+        <RoutingFormRow label="Network">
+          <select aria-label="路由网络" aria-describedby={`routing-network-hint-${serverId}`} value={network} onChange={(event) => setNetwork(event.target.value)}>
+            <option value="">不限</option><option value="tcp">TCP</option><option value="udp">UDP</option><option value={routingFallbackNetwork}>TCP + UDP</option>
+          </select>
+          <small id={`routing-network-hint-${serverId}`} className="routing-network-hint">{routingFallbackHint}</small>
+        </RoutingFormRow>
         <RoutingFormRow label="Protocol"><RoutingMultiSelect ariaLabel="路由协议" values={selectedProtocols} options={protocolOptions} onChange={(values) => setProtocol(values.join(","))} placeholder="请选择协议" /></RoutingFormRow>
         <RoutingFormRow label="Attributes"><IconButton type="button" label="添加路由属性" onClick={() => setAttributes((current) => [...current, ["", ""]])}><Plus size={15} /></IconButton></RoutingFormRow>
         {attributes.length ? <div className="routing-attribute-list routing-compact-attributes">{attributes.map(([key, value], index) => <div className="routing-attribute-row" key={index}><span>{index + 1}</span><input aria-label={`路由属性名称 ${index + 1}`} value={key} onChange={(event) => setAttributes((current) => current.map((item, itemIndex) => itemIndex === index ? [event.target.value, item[1]] : item))} placeholder="名称" /><input aria-label={`路由属性值 ${index + 1}`} value={value} onChange={(event) => setAttributes((current) => current.map((item, itemIndex) => itemIndex === index ? [item[0], event.target.value] : item))} placeholder="值" /><IconButton type="button" label={`删除路由属性 ${index + 1}`} onClick={() => setAttributes((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={14} /></IconButton></div>)}</div> : null}

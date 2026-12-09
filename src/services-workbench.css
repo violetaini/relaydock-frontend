@@ -1243,6 +1243,7 @@
 .routing-compact-label { display: flex; align-items: center; justify-content: flex-end; gap: 5px; color: var(--text-soft); font-size: 13.5px; font-weight: 650; text-align: right; }
 .routing-field-help { width: 16px; height: 16px; flex: 0 0 16px; display: inline-grid; place-items: center; border: 1px solid var(--border-strong); border-radius: 50%; color: var(--text-faint); font-size: 10px; cursor: help; }
 .routing-compact-control { min-width: 0; }
+.routing-network-hint { display: block; margin-top: 5px; color: var(--text-soft); font-size: 12px; }
 .routing-compact-control > input,
 .routing-compact-control > select,
 .routing-compact-control > textarea,

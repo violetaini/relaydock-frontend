@@ -164,6 +164,7 @@
 .service-address-value { display: block; width: max-content; min-width: max-content; font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; animation: service-address-enter .22s ease-out both; }
 .service-address-count { flex: 0 0 auto; color: var(--text-faint); font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .service-runtime-controls { min-width: 0; display: grid; grid-template-columns: minmax(70px, 1fr) auto 96px minmax(92px, auto); align-items: stretch; gap: 6px; }
+.service-runtime-controls.is-probe { grid-template-columns: minmax(0, 1fr); }
 
 @container (max-width: 430px) {
   .service-runtime-controls { grid-template-columns: minmax(0, 1fr) minmax(88px, 1.35fr) minmax(82px, auto); }
@@ -570,6 +571,51 @@
   color: var(--text);
   margin-left: 2px;
 }
+
+.service-platform-field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.service-platform-field legend {
+  padding: 0;
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.service-platform-options {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+.service-platform-options label { position: relative; min-width: 0; }
+.service-platform-options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.service-platform-options span {
+  min-height: 38px;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+.service-platform-options input:not(:disabled):hover + span { background: var(--surface-raised); color: var(--text); }
+.service-platform-options input:checked + span {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.service-platform-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.service-platform-options input:disabled { cursor: default; }
+.service-platform-hint { margin: 9px 0; font-size: 13px; }
 
 .service-install-box {
   border: 1px solid var(--border-strong);

@@ -93,6 +93,11 @@ function formatWebSSHDetail(detail?: string): string {
   if (detail.startsWith("config_permissions:")) {
     return `Agent 配置文件权限过宽（${detail}），请升级 Agent 至 v0.4.21+（会自动收紧为 0600）或手动执行 chmod 600`;
   }
+  if (detail === "openwrt_cgroup_unavailable") return "当前 OpenWrt 的 procd 服务缺少支持终端会话清理的 cgroup v2";
+  if (detail === "requires_openwrt_procd") return "需要通过 OpenWrt 的 procd 服务运行 Agent";
+  if (detail === "openwrt_config_not_private") return "OpenWrt Agent 配置须由 root 持有，权限为 0600";
+  if (detail === "windows_conpty_unavailable") return "需要 Windows 10 1809、Windows Server 2019 或更新版本";
+  if (detail === "windows_powershell_unavailable") return "系统目录中找不到 Windows PowerShell";
   return detail.replace(/_/g, " ");
 }
 
@@ -100,6 +105,12 @@ function blockedReason(status: WebSSHStatus, serverName: string): string {
   if (!status.plugin_enabled) return "WebSSH 插件已在全局关闭。";
   if (!status.enabled) return `已按你的设置在「${serverName}」停用 WebSSH。`;
   if (status.agent_state === "offline") return "Agent 当前离线。";
+  if (status.agent_state === "disabled" && status.agent_detail === "openwrt_local_policy_required") {
+    return "在 OpenWrt 的 /etc/relaydock-portable/webssh.yaml 中设置 webssh_enabled: true，文件须由 root 持有且权限为 0600。";
+  }
+  if (status.agent_state === "disabled" && status.agent_detail === "windows_local_policy_required") {
+    return "在 Windows 的 RelayDock-Agent 安装目录中创建 webssh.yaml，写入 webssh_enabled: true。文件须由 Administrators 或 SYSTEM 持有，访问权限仅限这两者。";
+  }
   if (status.agent_state === "disabled") return "该服务器已通过本机配置关闭 WebSSH。";
   if (status.agent_state === "unsupported") return "Agent 版本或运行环境暂不支持 WebSSH。";
   return "";

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getViewCache, setViewCache } from "./view-cache";
 import {
   Activity,
@@ -451,6 +451,7 @@ interface XrayRoutingResponse extends ActionResponse {
 type ProbeInstallPlatform = "linux" | "windows" | "openwrt";
 type PortableProbeCommands = Partial<Record<Exclude<ProbeInstallPlatform, "linux">, string>>;
 const installPlatformLabels = { linux: "Linux（systemd）", windows: "Windows", openwrt: "OpenWrt" };
+const installPlatforms: readonly ProbeInstallPlatform[] = ["linux", "windows", "openwrt"];
 type ServerInstallResponse = ActionResponse & {
   server?: ManagedServer;
   token?: string;
@@ -2553,7 +2554,7 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
 }) {
   const connected = isConnected(server);
   const probe = server.xray_mode === "probe";
-  const showWebSSHQuick = webSSHAvailable && !server.is_federated && !isPortableServer(server);
+  const showWebSSHQuick = webSSHAvailable && !server.is_federated;
   const sshTitle = !webSSHEnabled
     ? "WebSSH 已在插件市场全局关闭，点击可查看状态"
     : connected
@@ -2580,7 +2581,7 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
         {server.warp_installed ? <Badge tone="info">WARP</Badge> : null}
       </div>
       <div className="service-runtime-row">
-        <div className="service-runtime-controls">
+        <div className={`service-runtime-controls${probe ? " is-probe" : ""}`}>
           <ServerAddressCarousel server={server} />
           <span className={`service-transport is-${transport ? transport.toLowerCase() : "offline"}`} title={transport ? "当前连接通道（根据 Agent 在线状态推断）" : "Agent 离线，当前没有活动数据通道"}>{transport ? <Wifi size={12} /> : <WifiOff size={12} />}{transport || "--"}</span>
           {!probe && <XrayQuickControl server={server} status={serviceStatus} working={xrayWorking} onAction={onXrayAction} />}
@@ -2668,7 +2669,7 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
         <td><span className="speed-pair"><small><ArrowUpFromLine size={13} />{formatBytes(server.current_upload_speed, true)}</small><small><ArrowDownToLine size={13} />{formatBytes(server.current_download_speed, true)}</small></span></td>
         <td><strong>{formatBytes(server.traffic_used)}</strong><small className="cell-note">{server.traffic_limit > 0 ? `展示额度 ${formatBytes(server.traffic_limit)}` : trafficDisplayEmpty}</small>{!server.is_federated ? <button className="service-traffic-edit" type="button" aria-label={`设置 ${server.name} 流量展示额度`} onClick={() => onEditTrafficDisplay(server)}><Pencil size={13} />设置</button> : null}</td>
         <td><div className="service-version-stack">{server.xray_mode === "probe" ? <Badge tone="info">纯探针</Badge> : <XrayQuickControl compact server={server} status={serviceStatuses[server.id]} working={quickWorking?.serverId === server.id} onAction={(action) => onXrayAction(server, action)} />}<AgentVersionButton compact server={server} version={agentVersions[server.id]} working={Boolean(upgrade?.running && upgrade.serverIDs.includes(server.id))} onUpgrade={() => onAgentUpgrade(server)} /></div></td>
-        <td><div className="service-row-actions">{webSSHAvailable && !server.is_federated && !isPortableServer(server) ? <IconButton className={`service-row-ssh-button${connected && webSSHEnabled ? " is-ready" : ""}`} label={`进入 ${server.name} SSH`} onMouseEnter={() => void preloadWebSSHPanel()} onFocus={() => void preloadWebSSHPanel()} onClick={() => onOpen(server, "webssh")}><TerminalSquare size={16} /></IconButton> : null}<IconButton label={`管理 ${server.name}`} onClick={() => onOpen(server, "overview")}><Settings2 size={16} /></IconButton><IconButton label={`编辑 ${server.name}`} onClick={() => onEdit(server)}><Pencil size={16} /></IconButton>{!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={() => onCredentials(server)} disabled={credentialsLoading === server.id}>{credentialsLoading === server.id ? <RefreshCw className="service-spin" size={16} /> : <KeyRound size={16} />}</IconButton> : null}<IconButton label={`删除 ${server.name}`} onClick={() => onDelete(server)}><Trash2 size={16} /></IconButton></div></td>
+        <td><div className="service-row-actions">{webSSHAvailable && !server.is_federated ? <IconButton className={`service-row-ssh-button${connected && webSSHEnabled ? " is-ready" : ""}`} label={`进入 ${server.name} SSH`} onMouseEnter={() => void preloadWebSSHPanel()} onFocus={() => void preloadWebSSHPanel()} onClick={() => onOpen(server, "webssh")}><TerminalSquare size={16} /></IconButton> : null}<IconButton label={`管理 ${server.name}`} onClick={() => onOpen(server, "overview")}><Settings2 size={16} /></IconButton><IconButton label={`编辑 ${server.name}`} onClick={() => onEdit(server)}><Pencil size={16} /></IconButton>{!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={() => onCredentials(server)} disabled={credentialsLoading === server.id}>{credentialsLoading === server.id ? <RefreshCw className="service-spin" size={16} /> : <KeyRound size={16} />}</IconButton> : null}<IconButton label={`删除 ${server.name}`} onClick={() => onDelete(server)}><Trash2 size={16} /></IconButton></div></td>
       </tr>;
     })}</tbody></table></div></Surface>
   );
@@ -3024,6 +3025,24 @@ function ServerFormFields({ form, setForm, editing = false, shared = false, port
   </>;
 }
 
+function InstallPlatformSelector({ platform, onChange, platforms = installPlatforms, disabled = false }: {
+  platform: ProbeInstallPlatform;
+  onChange: (platform: ProbeInstallPlatform) => void;
+  platforms?: readonly ProbeInstallPlatform[];
+  disabled?: boolean;
+}) {
+  const name = useId();
+  return <fieldset className="service-platform-field" disabled={disabled}>
+    <legend>安装平台</legend>
+    <div className="service-platform-options">
+      {platforms.map((option) => <label key={option}>
+        <input type="radio" name={name} checked={platform === option} onChange={() => onChange(option)} />
+        <span>{option === "linux" ? "Linux" : installPlatformLabels[option]}</span>
+      </label>)}
+    </div>
+  </fieldset>;
+}
+
 function CreateServerDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (result: ServerInstallResponse, platform: ProbeInstallPlatform) => void }) {
   const [form, setForm] = useState<CreateServerForm>(emptyCreateForm);
   const [platform, setPlatform] = useState<ProbeInstallPlatform>("linux");
@@ -3078,11 +3097,7 @@ function CreateServerDialog({ onClose, onCreated }: { onClose: () => void; onCre
   return <Dialog title="添加服务器" description="创建 Agent 身份并生成安装命令" onClose={() => !working && onClose()} wide>
     <form className="form-stack" onSubmit={submit}>
       {error ? <ErrorState message={error} /> : null}
-      <Field label="安装平台">
-        <select value={platform} onChange={(event) => setPlatform(event.target.value as ProbeInstallPlatform)}>
-          {Object.entries(installPlatformLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
-      </Field>
+      <InstallPlatformSelector platform={platform} onChange={setPlatform} disabled={working} />
       <ServerFormFields form={form} setForm={setForm} portable={portable} />
       <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在创建" /> : <><Plus size={16} />创建并生成命令</>}</Button></div>
     </form>
@@ -3238,7 +3253,10 @@ function AddSharedServerDialog({ onClose, onCreated }: { onClose: () => void; on
 function CredentialsDialog({ value, notify, onClose }: { value: Credentials; notify: Notify; onClose: () => void }) {
   const [onlineServer, setOnlineServer] = useState<ManagedServer>(value.server);
   const [copied, setCopied] = useState(false);
-  const [platform, setPlatform] = useState<ProbeInstallPlatform>(() => value.initialPlatform ?? (value.command ? "linux" : value.portableCommands?.windows ? "windows" : "openwrt"));
+  const commands = { linux: value.command, ...value.portableCommands };
+  const platforms = installPlatforms.filter((option) => commands[option]);
+  const preferredPlatform = value.initialPlatform ?? value.server.install_platform;
+  const [platform, setPlatform] = useState<ProbeInstallPlatform>(() => platforms.find((option) => option === preferredPlatform) ?? platforms[0] ?? "linux");
 
   useEffect(() => {
     let active = true;
@@ -3274,7 +3292,7 @@ function CredentialsDialog({ value, notify, onClose }: { value: Credentials; not
 
   const connected = isConnected(onlineServer);
   const isProbe = value.server.xray_mode === "probe";
-  const command = platform === "linux" ? value.command : value.portableCommands?.[platform] ?? value.command;
+  const command = commands[platform] ?? "";
   const platformHints = {
     linux: "在目标设备的 root 终端执行。",
     windows: "在目标设备以管理员身份打开 Windows PowerShell 后执行。支持 x64 和 ARM64。",
@@ -3323,18 +3341,11 @@ function CredentialsDialog({ value, notify, onClose }: { value: Credentials; not
         </div>
       </div>
 
-      {value.portableCommands?.windows || value.portableCommands?.openwrt ? (
-        <Field label="安装平台" hint={platformHints[platform]}>
-          <select aria-label="接入安装平台" value={platform} onChange={(event) => {
-            setPlatform(event.target.value as ProbeInstallPlatform);
-            setCopied(false);
-          }}>
-            {value.command ? <option value="linux">{installPlatformLabels.linux}</option> : null}
-            {value.portableCommands.windows ? <option value="windows">{installPlatformLabels.windows}</option> : null}
-            {value.portableCommands.openwrt ? <option value="openwrt">{installPlatformLabels.openwrt}</option> : null}
-          </select>
-        </Field>
-      ) : null}
+      {platforms.length > 1 ? <InstallPlatformSelector platform={platform} platforms={platforms} onChange={(option) => {
+        setPlatform(option);
+        setCopied(false);
+      }} /> : null}
+      <p className="service-platform-hint muted">{platformHints[platform]}</p>
       <div className="service-install-box">
         <div className="service-install-header">
           <div className="service-install-dots">
@@ -3347,6 +3358,7 @@ function CredentialsDialog({ value, notify, onClose }: { value: Credentials; not
             type="button"
             className={`service-install-copy-btn ${copied ? "is-copied" : ""}`}
             onClick={() => void copy(command, "安装命令")}
+            disabled={!command}
           >
             {copied ? <Check size={14} /> : <Copy size={14} />}
             <span>{copied ? "已复制命令！" : "一键复制命令"}</span>
@@ -3652,7 +3664,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
   const [webSSH, setWebSSH] = useState<WebSSHStatus | null>(null);
   const [webSSHState, setWebSSHState] = useState<"loading" | "ready" | "unavailable">(() => server.is_federated ? "unavailable" : "loading");
   useEffect(() => {
-    if (server.is_federated || portable) {
+    if (server.is_federated) {
       setWebSSH(null);
       setWebSSHState("unavailable");
       return;
@@ -3672,7 +3684,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
       }
     });
     return () => request.abort();
-  }, [server.id, server.is_federated, server.connection_mode, server.encrypted, portable]);
+  }, [server.id, server.connection_mode, server.encrypted, server.is_federated]);
   const [xrayTab, setXrayTab] = useState<XraySettingsTab>("basic");
   const [status, setStatus] = useState<ServiceStatusResponse | null>(null);
   const [version, setVersion] = useState<AgentVersionResponse | null>(null);

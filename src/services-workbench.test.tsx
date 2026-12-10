@@ -505,12 +505,13 @@ describe("service management workbench", () => {
     })));
     expect(await screen.findByText(/纯探针安装命令/)).toBeInTheDocument();
     const credentials = screen.getByRole("dialog", { name: "Probe HK 接入凭据" });
-    const platform = within(credentials).getByRole("combobox", { name: "接入安装平台" });
+    const platform = within(within(credentials).getByRole("group", { name: "安装平台" }));
     expect(within(credentials).getByText("install-probe")).toBeInTheDocument();
-    fireEvent.change(platform, { target: { value: "windows" } });
+    expect(platform.getByRole("radio", { name: "Linux" })).toBeChecked();
+    fireEvent.click(platform.getByRole("radio", { name: "Windows" }));
     expect(within(credentials).getByText("install-probe-powershell")).toBeInTheDocument();
     expect(within(credentials).getByText(/管理员身份打开 Windows PowerShell/)).toBeInTheDocument();
-    fireEvent.change(platform, { target: { value: "openwrt" } });
+    fireEvent.click(platform.getByRole("radio", { name: "OpenWrt" }));
     expect(within(credentials).getByText("install-probe-procd")).toBeInTheDocument();
     expect(within(credentials).getByText(/路由器的 root SSH/)).toBeInTheDocument();
   });
@@ -2300,7 +2301,9 @@ describe("service management workbench", () => {
 
   it("shows a quick SSH button on cards and table rows only after webssh plugin is installed", async () => {
     const federatedServer: RemoteServer = { ...onlineServer, id: 13, name: "Shared Edge", is_federated: true };
-    mockServerReads([onlineServer, offlineServer, federatedServer], {
+    const openWrtProbe: RemoteServer = { ...onlineServer, id: 14, name: "OpenWrt Router", install_platform: "openwrt", xray_mode: "probe" };
+    const windowsProbe: RemoteServer = { ...onlineServer, id: 15, name: "Windows Probe", install_platform: "windows", xray_mode: "probe" };
+    mockServerReads([onlineServer, offlineServer, federatedServer, openWrtProbe, windowsProbe], {
       plugins: [{ id: "webssh", name: "Agent WebSSH", version: "1.0.0", publisher: "RelayDock", installed: true, enabled: true, can_manage: true, can_install: false }],
     });
     render(<ServicesWorkbenchPage notify={vi.fn()} />);
@@ -2308,6 +2311,8 @@ describe("service management workbench", () => {
     const cardSSH = await screen.findByRole("button", { name: "进入 Edge Hong Kong SSH" });
     expect(screen.getByRole("button", { name: "进入 Edge Tokyo SSH" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "进入 Shared Edge SSH" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "进入 OpenWrt Router SSH" })).toBeInTheDocument();
+    const windowsSSH = screen.getByRole("button", { name: "进入 Windows Probe SSH" });
 
     fireEvent.click(cardSSH);
     const dialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
@@ -2317,11 +2322,17 @@ describe("service management workbench", () => {
     expect(within(dialog).queryByLabelText("两步验证码")).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
 
+    fireEvent.click(windowsSSH);
+    const windowsDialog = await screen.findByRole("dialog", { name: "Windows Probe" });
+    expect(await within(windowsDialog).findByTitle("Windows Probe 终端")).toBeInTheDocument();
+    fireEvent.click(within(windowsDialog).getByRole("button", { name: "关闭" }));
+
     fireEvent.click(screen.getByRole("button", { name: "列表视图" }));
-    const tableSSH = await screen.findByRole("button", { name: "进入 Edge Hong Kong SSH" });
+    const tableSSH = await screen.findByRole("button", { name: "进入 OpenWrt Router SSH" });
     fireEvent.click(tableSSH);
-    const tableDialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
+    const tableDialog = await screen.findByRole("dialog", { name: "OpenWrt Router" });
     expect(within(tableDialog).getByRole("tab", { name: "终端" })).toHaveAttribute("aria-selected", "true");
+    expect(await within(tableDialog).findByTitle("OpenWrt Router 终端")).toBeInTheDocument();
   });
 
   it("hides the quick SSH button when webssh plugin is not installed", async () => {

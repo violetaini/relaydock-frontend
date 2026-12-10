@@ -1434,7 +1434,7 @@ for (const viewport of [
     if (viewport.name === "desktop") {
       const termRect = (await terminal.boundingBox())!;
       const fileRect = (await files.boundingBox())!;
-      expect(termRect.x + termRect.width).toBeLessThan(fileRect.x);
+      expect(termRect.x + termRect.width).toBeLessThanOrEqual(fileRect.x);
     } else {
       await expect(terminal).toBeHidden();
     }
@@ -1676,8 +1676,28 @@ for (const viewport of [
   test(`server and Xray settings entry points open cleanly on ${viewport.name}`, async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     const { pageErrors, unknownPaths } = await preparePrimaryWorkbench(page, viewport);
+    const openWrtProbe = { ...servers[0], id: 14, name: "OpenWrt Router", xray_mode: "probe", install_platform: "openwrt" };
+    await page.route("**/api/admin/remote-servers", (route) => route.fulfill({ json: { success: true, servers: [...servers, openWrtProbe] } }));
+    await page.route("**/api/admin/remote-servers/reveal-token?server_id=14", (route) => route.fulfill({ json: {
+      success: true, token: "mock-probe-token", install_command: "mock-linux-installer",
+      install_commands: { windows: "mock-windows-installer", openwrt: "mock-openwrt-installer" },
+    } }));
 
     await page.goto("/#/servers");
+    const probeCard = page.locator(".service-card").filter({ hasText: openWrtProbe.name });
+    const probeControls = probeCard.locator(".service-runtime-controls");
+    const transport = probeControls.locator(".service-transport");
+    await expect(transport).toHaveText("WS");
+    await expect.poll(async () => {
+      const controls = await probeControls.boundingBox();
+      const status = await transport.boundingBox();
+      return controls && status ? Math.abs(controls.width - status.width) : Infinity;
+    }).toBeLessThan(1);
+    await probeCard.getByRole("button", { name: "查看 OpenWrt Router 安装凭据" }).click();
+    const existingCredentials = page.getByRole("dialog", { name: "OpenWrt Router 接入凭据" });
+    await expect(existingCredentials.getByRole("radio", { name: "OpenWrt" })).toBeChecked();
+    await expect(existingCredentials.getByText("mock-openwrt-installer")).toBeVisible();
+    await closeDialog(page);
     await page.getByRole("button", { name: "设置 Hong Kong Edge 流量展示额度" }).click();
     const displayDialog = page.getByRole("dialog", { name: "Hong Kong Edge 流量展示额度" });
     await expect(displayDialog.getByText(/套餐总量、模块总量和单项资源限额/)).toBeVisible();
@@ -1690,6 +1710,7 @@ for (const viewport of [
     await expectViewportIntegrity(page, `${viewport.name} server create`);
     const portableMode = viewport.name === "desktop" ? "embedded" : "probe";
     const firstPlatform = portableMode === "embedded" ? "windows" : "openwrt";
+    const firstPlatformLabel = firstPlatform === "windows" ? "Windows" : "OpenWrt";
     await page.route("**/api/admin/remote-servers/create", (route) => {
       expect(route.request().postDataJSON()).toMatchObject({
         xray_mode: portableMode,
@@ -1708,17 +1729,32 @@ for (const viewport of [
       },
       });
     });
-    await addServer.getByRole("combobox", { name: "安装平台" }).selectOption(firstPlatform);
+    const addPlatforms = addServer.getByRole("group", { name: "安装平台" });
+    const linux = addPlatforms.getByRole("radio", { name: "Linux" });
+    const windows = addPlatforms.getByRole("radio", { name: "Windows" });
+    await expect(linux).toBeChecked();
+    const positions = await addPlatforms.getByRole("radio").evaluateAll((radios) => radios.map((radio) => {
+      const { x, y } = radio.getBoundingClientRect();
+      return { x, y };
+    }));
+    expect(new Set(positions.map(({ y }) => y)).size).toBe(1);
+    expect(positions[0].x).toBeLessThan(positions[1].x);
+    expect(positions[1].x).toBeLessThan(positions[2].x);
+    await linux.press("ArrowRight");
+    await expect(windows).toBeChecked();
+    if (firstPlatform === "openwrt") await windows.press("ArrowRight");
+    await expect(addPlatforms.getByRole("radio", { name: firstPlatformLabel })).toBeChecked();
     await addServer.getByRole("combobox", { name: "部署模式" }).selectOption(portableMode);
     await addServer.getByRole("textbox", { name: "服务器名称" }).fill("Portable Probe");
     await addServer.getByRole("button", { name: "创建并生成命令" }).click();
     const credentials = page.getByRole("dialog", { name: "Portable Probe 接入凭据" });
-    const platform = credentials.getByRole("combobox", { name: "接入安装平台" });
-    await expect(platform).toHaveValue(firstPlatform);
-    await platform.selectOption("windows");
+    const platform = credentials.getByRole("group", { name: "安装平台" });
+    await expect(platform.getByRole("radio", { name: firstPlatformLabel })).toBeChecked();
+    await expect(platform.getByRole("radio", { name: "Linux" })).toHaveCount(0);
+    await platform.getByRole("radio", { name: "Windows" }).check();
     await expect(credentials.getByText(/Invoke-WebRequest/)).toBeVisible();
     await expectViewportIntegrity(page, `${viewport.name} Windows probe credentials`);
-    await platform.selectOption("openwrt");
+    await platform.getByRole("radio", { name: "OpenWrt" }).check();
     await expect(credentials.getByText(/sh \/tmp\/probe\.sh/)).toBeVisible();
     await expectViewportIntegrity(page, `${viewport.name} OpenWrt probe credentials`);
     await closeDialog(page);

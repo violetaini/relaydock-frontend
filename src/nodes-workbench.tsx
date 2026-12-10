@@ -126,6 +126,7 @@ import {
 } from "./tls-cert-match";
 import { SelfServiceNodes } from "./self-service-nodes";
 import type { NodeItem, RemoteServer, ServerListResponse } from "./types";
+import { isPortableServer } from "./types";
 import { CountryFlag, normalizeCountryCode } from "./country-flag";
 import {
   Badge,
@@ -3036,7 +3037,7 @@ function serverCreateReady(server: RemoteServer, isAdmin: boolean): boolean {
 }
 
 function availableInboundPort(server: RemoteServer | undefined, protocol: ManagedProtocol): string {
-  // WSS is multiplexed by the server's Nginx listener; its public port remains 443.
+  // The server's HTTPS listener multiplexes WSS on public port 443.
   if (isManagedWSSProtocol(protocol)) return "443";
   const used = new Set((server?.inbounds ?? []).map((inbound) => Number(inbound.port)).filter(Boolean));
   const preferred = protocol === "anydoor"
@@ -3114,10 +3115,10 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
   const [outboundPolicy, setOutboundPolicy] = useState<OutboundPolicy>({});
   const [error, setError] = useState("");
   const selectedServer = servers.find((server) => String(server.id) === serverID);
+  const portable = isPortableServer(selectedServer);
   const selectedGrant = userCreationGrant(selectedServer);
   const readyServers = servers.filter((server) => serverCreateReady(server, isAdmin));
-  const allowedProtocolOptions = isAdmin
-    ? managedProtocolOptions
+  const allowedProtocolOptions = isAdmin ? managedProtocolOptions
     : managedProtocolOptions.filter((item) => managedGrantAllowsProtocol(selectedGrant, item.value));
   const selectedProtocol = managedProtocolOptions.find((item) => item.value === draft.protocol);
   const selectedFamily = selectedProtocol?.family ?? "vless";
@@ -3305,8 +3306,9 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
     setError("");
     setServerID(String(server.id));
     setDraft((current) => {
-      const currentAllowed = isAdmin || managedGrantAllowsProtocol(userCreationGrant(server), current.protocol, current.protocol === "shadowsocks" ? current.ssCipher : undefined);
-      const firstAllowed = managedProtocolOptions.find((item) => managedGrantAllowsProtocol(userCreationGrant(server), item.value));
+      const grant = userCreationGrant(server);
+      const currentAllowed = isAdmin || managedGrantAllowsProtocol(grant, current.protocol, current.protocol === "shadowsocks" ? current.ssCipher : undefined);
+      const firstAllowed = managedProtocolOptions.find((item) => isAdmin || managedGrantAllowsProtocol(grant, item.value));
       const protocol = currentAllowed ? current.protocol : firstAllowed?.value ?? current.protocol;
       const defaults = currentAllowed ? {} : protocolDefaults(protocol);
       const next = { ...current, ...defaults, protocol };
@@ -3627,7 +3629,7 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
         {isGRPC ? <Field label="gRPC Service Name" hint="客户端必须填写相同值；无需以 / 开头"><input value={draft.wsPath} onChange={(event) => setDraft({ ...draft, wsPath: event.target.value })} placeholder="grpc-service" /></Field> : null}
         {isWSS ? <>
           <div className="form-grid">
-            <Field label="TLS 节点域名" hint="创建时同步节点域名并自动匹配/下发 Nginx TLS 证书">
+            <Field label="TLS 节点域名" hint="创建时同步节点域名并自动匹配、下发 TLS 证书">
               <input value={draft.domain} onChange={(event) => updateTLSDomain(event.target.value)} placeholder="node.example.com" />
             </Field>
             <Field label="托管 TLS 证书" hint={tlsMatchHint}>
@@ -3648,11 +3650,11 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
                   <option value="proxy">反向代理指定伪装网站</option>
                 </select>
               </Field>
-              <Field label={draft.wssSiteType === "proxy" ? "反代伪装网站地址" : "静态站点目录（可选）"} hint={draft.wssSiteType === "proxy" ? "仅允许源站直连网站，严禁填写套了 Cloudflare CDN 的站点" : "留空默认返回 404 或 /usr/local/nginx/html"}>
-                <input aria-label="WSS 伪装站点目标" value={draft.wssSiteValue || ""} onChange={(event) => setDraft({ ...draft, wssSiteValue: event.target.value })} placeholder={draft.wssSiteType === "proxy" ? "https://www.apple.com" : "留空使用默认 404"} />
+              <Field label={draft.wssSiteType === "proxy" ? "反代伪装网站地址" : "静态站点目录（可选）"} hint={draft.wssSiteType === "proxy" ? "填入可直连的 HTTP 或 HTTPS 源站" : portable ? "填写 Agent 安装目录下 site 的相对路径，留空使用内置页面" : "留空默认返回 404 或 /usr/local/nginx/html"}>
+                <input aria-label="WSS 伪装站点目标" value={draft.wssSiteValue || ""} onChange={(event) => setDraft({ ...draft, wssSiteValue: event.target.value })} placeholder={draft.wssSiteType === "proxy" ? "https://www.example.com" : portable ? "例如 portal" : "留空使用默认 404"} />
               </Field>
             </div>
-            {draft.wssSiteType === "proxy" ? <div className="nw-inline-note"><ShieldCheck size={16} /><span><strong>防 CF 优选节点滥用保护已启用</strong>：系统会自动检测并拦截 Cloudflare 域名与 CDN IP 段（含 DNS 解析校验），且 Nginx 强制锁定 <code>Host: $proxy_host</code>、<code>SNI: $proxy_host</code> 并阻断非节点路径的 WebSocket 升级，防止服务器被扫描当成免费 CF 优选节点。</span></div> : null}
+            {draft.wssSiteType === "proxy" ? <div className="nw-inline-note"><ShieldCheck size={16} /><span>系统会检查源站的 Cloudflare 域名和 CDN IP。HTTPS 反代使用源站域名，WebSocket 升级仅开放给节点路径。</span></div> : null}
           </> : null}
         </> : isPlainWS ? <div className="form-grid"><Field label="WebSocket Host（可选）" hint="留空即可直接使用服务器 IP 或节点地址"><input value={draft.domain} onChange={(event) => setDraft({ ...draft, domain: event.target.value })} placeholder="可留空" /></Field><Field label="WebSocket 路径"><input value={draft.wsPath} onChange={(event) => setDraft({ ...draft, wsPath: event.target.value })} /></Field></div> : null}
         {draft.protocol === "vless" ? <div className="nw-inline-note"><Shield size={16} /><span>VLESS TCP（无 TLS）未启用传输加密，支持直接通过 IP 监听或作为中转落地节点。</span></div> : null}

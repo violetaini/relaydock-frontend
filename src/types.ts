@@ -2,6 +2,10 @@ export type Theme = "light" | "dark";
 
 export type NginxMode = "managed" | "reuse_existing";
 
+export function isPortableServer(server?: Pick<RemoteServer, "install_platform"> | null): boolean {
+  return server?.install_platform === "windows" || server?.install_platform === "openwrt";
+}
+
 export interface Session {
   token: string;
   expires_at: string;
@@ -33,6 +37,7 @@ export interface RemoteServer {
   domain?: string;
   connection_mode: string;
   listen_port?: number;
+  install_platform?: "linux" | "windows" | "openwrt";
   current_upload_speed: number;
   current_download_speed: number;
   xray_running: boolean;

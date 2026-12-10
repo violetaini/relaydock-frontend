@@ -57,6 +57,7 @@ import {
 import { CountryFlag, GLOBAL_COUNTRY_REGIONS, getCountryRegionLabel } from "./country-flag";
 import { NAVIGATION_REQUEST_EVENT, type NavigationRequestDetail } from "./navigation-guard";
 import type { NginxMode, RealtimeMessage, RemoteServer, ServerListResponse, SharedServerToken } from "./types";
+import { isPortableServer } from "./types";
 import {
   findBestMatchingCertificate,
   managedTLSHostnameForCertificate,
@@ -447,12 +448,26 @@ interface XrayRoutingResponse extends ActionResponse {
   } | null;
 }
 
+type ProbeInstallPlatform = "linux" | "windows" | "openwrt";
+type PortableProbeCommands = Partial<Record<Exclude<ProbeInstallPlatform, "linux">, string>>;
+const installPlatformLabels = { linux: "Linux（systemd）", windows: "Windows", openwrt: "OpenWrt" };
+type ServerInstallResponse = ActionResponse & {
+  server?: ManagedServer;
+  token?: string;
+  pull_token?: string;
+  agent_token?: string;
+  install_command?: string;
+  install_commands?: PortableProbeCommands;
+};
+
 interface Credentials {
   server: ManagedServer;
   token: string;
   pullToken: string;
   agentToken: string;
   command: string;
+  portableCommands?: PortableProbeCommands;
+  initialPlatform?: ProbeInstallPlatform;
 }
 
 interface UpgradeState {
@@ -725,6 +740,9 @@ function bytesToGB(value?: number): string {
   if (!value || value <= 0) return "";
   return (value / 1024 ** 3).toFixed(2).replace(/\.00$/, "");
 }
+
+const trafficDisplayHint = "仅用于展示用量进度，子用户仍受套餐总量、模块总量和单项资源限额约束。";
+const trafficDisplayEmpty = "未设展示额度";
 
 export function parseSSELog(raw: string): string {
   if (!raw.trim()) return "操作已完成";
@@ -1626,6 +1644,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
   const [createOpen, setCreateOpen] = useState(false);
   const [sharedOpen, setSharedOpen] = useState(false);
   const [editing, setEditing] = useState<ManagedServer | null>(null);
+  const [editingTrafficDisplay, setEditingTrafficDisplay] = useState<ManagedServer | null>(null);
   const [details, setDetails] = useState<{ server: ManagedServer; initialTab: OperationTab } | null>(null);
   const [credentials, setCredentials] = useState<Credentials | null>(null);
   const [credentialsLoading, setCredentialsLoading] = useState<number | null>(null);
@@ -1884,7 +1903,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
   const selectedOnline = servers.filter((server) => selected.includes(server.id) && isConnected(server) && !server.is_federated);
   const hasSelection = selected.length > 0;
   const upgradePool = hasSelection ? selectedOnline : onlineOwned;
-  const upgradeTargets = upgradePool.filter((server) => canUpgradeAgent(agentVersions[server.id]));
+  const upgradeTargets = upgradePool.filter((server) => !isPortableServer(server) && canUpgradeAgent(agentVersions[server.id]));
   const allTargetVersionsCurrent = upgradePool.length > 0 && upgradePool.every((server) => agentVersionIsCurrent(agentVersions[server.id]));
   const upgradeLabel = hasSelection
     ? `升级选中 Agent (${upgradeTargets.length}/${selected.length})`
@@ -1900,15 +1919,16 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
   const revealCredentials = async (server: ManagedServer) => {
     setCredentialsLoading(server.id);
     try {
-      const result = assertSuccess(await api.get<ActionResponse & { token?: string; pull_token?: string; agent_token?: string; install_command?: string }>(`/api/admin/remote-servers/reveal-token?server_id=${server.id}`), "读取凭据失败");
+      const result = assertSuccess(await api.get<ServerInstallResponse>(`/api/admin/remote-servers/reveal-token?server_id=${server.id}`, { skipCache: true }), "读取凭据失败");
       if (!result.token) throw new Error("服务端未返回服务器 Token");
-      if (!result.install_command) throw new Error("服务端未返回权威安装命令，请先升级控制端");
+      if (!result.install_command && !result.install_commands?.windows && !result.install_commands?.openwrt) throw new Error("服务端未返回安装命令");
       setCredentials({
         server,
         token: result.token,
         pullToken: result.pull_token ?? "",
         agentToken: result.agent_token ?? "",
-        command: result.install_command,
+        command: result.install_command ?? "",
+        portableCommands: result.install_commands,
       });
     } catch (reason) {
       notify(messageFrom(reason, "读取凭据失败"), "error");
@@ -1954,6 +1974,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
 
   const requestAgentUpgrade = (targets: ManagedServer[], overrideVersion?: AgentVersionResponse) => {
     const candidates = targets.flatMap((server) => {
+      if (isPortableServer(server)) return [];
       const cachedVersion = agentVersions[server.id];
       const usesOverride = Boolean(overrideVersion && targets.length === 1);
       const version = usesOverride ? overrideVersion : cachedVersion;
@@ -2095,17 +2116,29 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
             onXrayAction={(action) => requestXrayAction(server, action)}
             onAgentUpgrade={() => requestAgentUpgrade([server])}
             onEdit={() => setEditing(server)}
+            onEditTrafficDisplay={() => setEditingTrafficDisplay(server)}
             onCredentials={() => void revealCredentials(server)}
             onDelete={() => openDeleteServer(server)}
           />)}
         </div>
       ) : (
-        <ServerTable servers={visible} serviceStatuses={serviceStatuses} agentVersions={agentVersions} webSSHAvailable={webSSHAvailable} webSSHEnabled={webSSHEnabled} selected={selected} credentialsLoading={credentialsLoading} quickWorking={quickWorking} upgrade={upgrade} onSelect={setSelected} onOpen={(server, initialTab = "overview") => setDetails({ server, initialTab })} onXrayAction={requestXrayAction} onAgentUpgrade={(server) => requestAgentUpgrade([server])} onEdit={setEditing} onCredentials={(server) => void revealCredentials(server)} onDelete={openDeleteServer} />
+        <ServerTable servers={visible} serviceStatuses={serviceStatuses} agentVersions={agentVersions} webSSHAvailable={webSSHAvailable} webSSHEnabled={webSSHEnabled} selected={selected} credentialsLoading={credentialsLoading} quickWorking={quickWorking} upgrade={upgrade} onSelect={setSelected} onOpen={(server, initialTab = "overview") => setDetails({ server, initialTab })} onXrayAction={requestXrayAction} onAgentUpgrade={(server) => requestAgentUpgrade([server])} onEdit={setEditing} onEditTrafficDisplay={setEditingTrafficDisplay} onCredentials={(server) => void revealCredentials(server)} onDelete={openDeleteServer} />
       )}
 
-      {createOpen ? <CreateServerDialog onClose={() => setCreateOpen(false)} onCreated={async (result) => { setCreateOpen(false); await load(); if (result.server && result.install_command) setCredentials({ server: result.server, token: result.server.token ?? "", pullToken: result.server.pull_token ?? "", agentToken: result.server.agent_token ?? "", command: result.install_command }); notify("服务器已创建"); }} /> : null}
+      {createOpen ? <CreateServerDialog onClose={() => setCreateOpen(false)} onCreated={async (result, initialPlatform) => { setCreateOpen(false); await load(); if (result.server) setCredentials({ server: result.server, token: result.server.token ?? "", pullToken: result.server.pull_token ?? "", agentToken: result.server.agent_token ?? "", command: result.install_command ?? "", portableCommands: result.install_commands, initialPlatform }); notify("服务器已创建"); }} /> : null}
       {sharedOpen ? <AddSharedServerDialog onClose={() => setSharedOpen(false)} onCreated={async () => { setSharedOpen(false); notify("共享服务器已接入"); await load(); }} /> : null}
       {editing ? <EditServerDialog server={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); notify("服务器设置已保存"); await load(); }} /> : null}
+      {editingTrafficDisplay ? <TrafficDisplayDialog server={editingTrafficDisplay} onClose={() => setEditingTrafficDisplay(null)} onSaved={(limit) => {
+        const updateLimit = (current: ManagedServer[]) => current.map((server) =>
+          server.id === editingTrafficDisplay.id ? { ...server, traffic_limit: limit } : server,
+        );
+        serverListGeneration.current += 1;
+        setServers(updateLimit);
+        const cached = getViewCache<ManagedServer[]>("services:servers");
+        if (cached) setViewCache("services:servers", updateLimit(cached));
+        setEditingTrafficDisplay(null);
+        notify("流量展示额度已保存");
+      }} /> : null}
       {details && detailsServer ? <ServerOperationsDialog key={`${details.server.id}-${details.initialTab}`} server={detailsServer} initialTab={details.initialTab} notify={notify} onClose={() => setDetails(null)} onChanged={refreshDetails} onUpgrade={(version) => requestAgentUpgrade([detailsServer], version)} /> : null}
       {credentials ? <CredentialsDialog value={credentials} notify={notify} onClose={() => setCredentials(null)} /> : null}
       {deleting ? <DeleteServerDialog server={deleting} working={deleteWorking} error={deleteError} refreshVersion={deleteRefreshVersion} onCancel={closeDeleteServer} onConfirm={(shared) => void deleteServer(shared)} /> : null}
@@ -2327,10 +2360,11 @@ function AgentVersionButton({ server, version, working, compact = false, onUpgra
   const current = cleanVersion(version?.current);
   const latest = cleanVersion(version?.latest);
   const checking = Boolean(version?.loading);
-  const upgradeAvailable = canUpgradeAgent(version);
+  const portable = isPortableServer(server);
+  const upgradeAvailable = !portable && canUpgradeAgent(version);
   const currentVersion = agentVersionIsCurrent(version);
   const label = current ? `Agent v${current}` : compact ? "Agent --" : "Agent 未知";
-  const title = upgradeAvailable
+  const title = portable ? "通过接入凭据执行最新安装命令来更新" : upgradeAvailable
     ? `Agent 当前 v${current || "未知"}，上游最新 v${latest}；点击后确认升级`
     : currentVersion
       ? `Agent 当前已是上游最新版 v${latest}`
@@ -2497,7 +2531,7 @@ function ServiceHostMetric({ icon, label, value, detail, tone = "blue" }: { icon
   </div>;
 }
 
-function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = false, webSSHEnabled = false, checked, credentialsLoading, xrayWorking, agentWorking, style, onCheck, onOpen, onXrayAction, onAgentUpgrade, onEdit, onCredentials, onDelete }: {
+function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = false, webSSHEnabled = false, checked, credentialsLoading, xrayWorking, agentWorking, style, onCheck, onOpen, onXrayAction, onAgentUpgrade, onEdit, onEditTrafficDisplay, onCredentials, onDelete }: {
   server: ManagedServer;
   serviceStatus?: CachedServiceStatus;
   agentVersion?: CachedAgentVersion;
@@ -2513,18 +2547,20 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
   onXrayAction: (action: XrayQuickAction) => void;
   onAgentUpgrade: () => void;
   onEdit: () => void;
+  onEditTrafficDisplay: () => void;
   onCredentials: () => void;
   onDelete: () => void;
 }) {
   const connected = isConnected(server);
   const probe = server.xray_mode === "probe";
-  const showWebSSHQuick = webSSHAvailable && !server.is_federated;
+  const showWebSSHQuick = webSSHAvailable && !server.is_federated && !isPortableServer(server);
   const sshTitle = !webSSHEnabled
     ? "WebSSH 已在插件市场全局关闭，点击可查看状态"
     : connected
       ? `打开 ${server.name} WebSSH 终端`
       : `${server.name} 当前离线（可进入管理 WebSSH 状态）`;
-  const usage = server.traffic_limit > 0 ? Math.min(100, server.traffic_used / server.traffic_limit * 100) : 0;
+  const hasTrafficDisplayLimit = server.traffic_limit > 0;
+  const usage = hasTrafficDisplayLimit ? Math.max(0, server.traffic_used / server.traffic_limit * 100) : 0;
   const transport = connected ? activeTransport(server) : null;
   const cpuUsage = connected ? boundedUsage(server.cpu_pct) : undefined;
   const memoryUsage = connected ? boundedUsage(server.mem_used, server.mem_total) : undefined;
@@ -2539,7 +2575,7 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
       </div>
       <div className="service-badges">
         {server.is_federated ? <Badge tone="info">共享</Badge> : null}
-        <Badge tone={probe ? "neutral" : "good"}>{probe ? "纯探针" : "Agent 全托管"}</Badge>
+        <Badge tone={probe ? "neutral" : "good"}>{probe ? "纯探针" : isPortableServer(server) ? "内嵌 Xray" : "Agent 全托管"}</Badge>
         {server.encrypted ? <Badge tone="good"><ShieldCheck size={12} />加密连接</Badge> : null}
         {server.warp_installed ? <Badge tone="info">WARP</Badge> : null}
       </div>
@@ -2559,9 +2595,14 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
         </div>
         <div className="service-speed-row"><span><Activity size={14} />实时网速</span><strong><i className="is-up">↑ {formatBytes(server.current_upload_speed, true)}</i><i className="is-down">↓ {formatBytes(server.current_download_speed, true)}</i></strong></div>
         <div className="service-traffic">
-          <div><small>流量统计</small><strong>{formatBytes(server.traffic_used)}{server.traffic_limit > 0 ? ` / ${formatBytes(server.traffic_limit)}` : " · 不限流量"}</strong></div>
-          <span className={server.traffic_limit > 0 ? "" : "is-unlimited"} aria-label={server.traffic_limit > 0 ? `已使用 ${usage.toFixed(1)}%` : "不限流量"}><i style={{ width: server.traffic_limit > 0 ? `${usage}%` : "100%" }} /></span>
-          <div className="service-traffic-caption"><small>{server.traffic_reset_day ? `每月 ${server.traffic_reset_day} 日重置` : "无需重置"}</small></div>
+          <div><small>流量统计</small><strong>{formatBytes(server.traffic_used)}{hasTrafficDisplayLimit ? ` / ${formatBytes(server.traffic_limit)}` : ` · ${trafficDisplayEmpty}`}</strong></div>
+          {hasTrafficDisplayLimit
+            ? <span role="meter" aria-label={`${server.name} 流量展示额度使用比例`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, usage)} aria-valuetext={`已使用展示额度的 ${usage.toFixed(1)}%`}><i style={{ width: `${Math.min(100, usage)}%` }} /></span>
+            : <span aria-hidden="true" />}
+          <div className="service-traffic-caption">
+            <small>{server.traffic_reset_day ? `每月 ${server.traffic_reset_day} 日重置` : "无需重置"}</small>
+            {!server.is_federated ? <button className="service-traffic-edit" type="button" aria-label={`设置 ${server.name} 流量展示额度`} onClick={onEditTrafficDisplay}><Pencil size={13} />展示额度</button> : null}
+          </div>
         </div>
         <div className="service-heartbeat"><Activity size={13} /><span>最后心跳：{relativeTime(server.last_heartbeat)}</span></div>
       </div>
@@ -2592,7 +2633,7 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
   );
 }
 
-function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable = false, webSSHEnabled = false, selected, credentialsLoading, quickWorking, upgrade, onSelect, onOpen, onXrayAction, onAgentUpgrade, onEdit, onCredentials, onDelete }: {
+function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable = false, webSSHEnabled = false, selected, credentialsLoading, quickWorking, upgrade, onSelect, onOpen, onXrayAction, onAgentUpgrade, onEdit, onEditTrafficDisplay, onCredentials, onDelete }: {
   servers: ManagedServer[];
   serviceStatuses: Record<number, CachedServiceStatus>;
   agentVersions: Record<number, CachedAgentVersion>;
@@ -2607,6 +2648,7 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
   onXrayAction: (server: ManagedServer, action: XrayQuickAction) => void;
   onAgentUpgrade: (server: ManagedServer) => void;
   onEdit: (server: ManagedServer) => void;
+  onEditTrafficDisplay: (server: ManagedServer) => void;
   onCredentials: (server: ManagedServer) => void;
   onDelete: (server: ManagedServer) => void;
 }) {
@@ -2624,15 +2666,15 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
         <td><Badge tone={connected ? "good" : statusTone(server.status)}>{connected ? transport : server.status || "离线"}</Badge><small className="cell-note">{connectionPolicyLabel(server.connection_mode)} · {relativeTime(server.last_heartbeat)}</small></td>
         <td><div className="service-resource-compact"><span><Cpu size={12} />{usageLabel(cpuUsage)}</span><span><MemoryStick size={12} />{usageLabel(memoryUsage)}</span><span><HardDrive size={12} />{usageLabel(diskUsage)}</span></div></td>
         <td><span className="speed-pair"><small><ArrowUpFromLine size={13} />{formatBytes(server.current_upload_speed, true)}</small><small><ArrowDownToLine size={13} />{formatBytes(server.current_download_speed, true)}</small></span></td>
-        <td><strong>{formatBytes(server.traffic_used)}</strong><small className="cell-note">{server.traffic_limit ? `限额 ${formatBytes(server.traffic_limit)}` : "不限额"}</small></td>
+        <td><strong>{formatBytes(server.traffic_used)}</strong><small className="cell-note">{server.traffic_limit > 0 ? `展示额度 ${formatBytes(server.traffic_limit)}` : trafficDisplayEmpty}</small>{!server.is_federated ? <button className="service-traffic-edit" type="button" aria-label={`设置 ${server.name} 流量展示额度`} onClick={() => onEditTrafficDisplay(server)}><Pencil size={13} />设置</button> : null}</td>
         <td><div className="service-version-stack">{server.xray_mode === "probe" ? <Badge tone="info">纯探针</Badge> : <XrayQuickControl compact server={server} status={serviceStatuses[server.id]} working={quickWorking?.serverId === server.id} onAction={(action) => onXrayAction(server, action)} />}<AgentVersionButton compact server={server} version={agentVersions[server.id]} working={Boolean(upgrade?.running && upgrade.serverIDs.includes(server.id))} onUpgrade={() => onAgentUpgrade(server)} /></div></td>
-        <td><div className="service-row-actions">{webSSHAvailable && !server.is_federated ? <IconButton className={`service-row-ssh-button${connected && webSSHEnabled ? " is-ready" : ""}`} label={`进入 ${server.name} SSH`} onMouseEnter={() => void preloadWebSSHPanel()} onFocus={() => void preloadWebSSHPanel()} onClick={() => onOpen(server, "webssh")}><TerminalSquare size={16} /></IconButton> : null}<IconButton label={`管理 ${server.name}`} onClick={() => onOpen(server, "overview")}><Settings2 size={16} /></IconButton><IconButton label={`编辑 ${server.name}`} onClick={() => onEdit(server)}><Pencil size={16} /></IconButton>{!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={() => onCredentials(server)} disabled={credentialsLoading === server.id}>{credentialsLoading === server.id ? <RefreshCw className="service-spin" size={16} /> : <KeyRound size={16} />}</IconButton> : null}<IconButton label={`删除 ${server.name}`} onClick={() => onDelete(server)}><Trash2 size={16} /></IconButton></div></td>
+        <td><div className="service-row-actions">{webSSHAvailable && !server.is_federated && !isPortableServer(server) ? <IconButton className={`service-row-ssh-button${connected && webSSHEnabled ? " is-ready" : ""}`} label={`进入 ${server.name} SSH`} onMouseEnter={() => void preloadWebSSHPanel()} onFocus={() => void preloadWebSSHPanel()} onClick={() => onOpen(server, "webssh")}><TerminalSquare size={16} /></IconButton> : null}<IconButton label={`管理 ${server.name}`} onClick={() => onOpen(server, "overview")}><Settings2 size={16} /></IconButton><IconButton label={`编辑 ${server.name}`} onClick={() => onEdit(server)}><Pencil size={16} /></IconButton>{!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={() => onCredentials(server)} disabled={credentialsLoading === server.id}>{credentialsLoading === server.id ? <RefreshCw className="service-spin" size={16} /> : <KeyRound size={16} />}</IconButton> : null}<IconButton label={`删除 ${server.name}`} onClick={() => onDelete(server)}><Trash2 size={16} /></IconButton></div></td>
       </tr>;
     })}</tbody></table></div></Surface>
   );
 }
 
-function ServerFormFields({ form, setForm, editing = false }: { form: CreateServerForm; setForm: (value: CreateServerForm) => void; editing?: boolean }) {
+function ServerFormFields({ form, setForm, editing = false, shared = false, portable = false }: { form: CreateServerForm; setForm: (value: CreateServerForm) => void; editing?: boolean; shared?: boolean; portable?: boolean }) {
   const [dnsProviders, setDNSProviders] = useState<DNSProviderOption[]>([]);
   const [dnsProvidersLoading, setDNSProvidersLoading] = useState(true);
   const [dnsProvidersError, setDNSProvidersError] = useState("");
@@ -2759,10 +2801,10 @@ function ServerFormFields({ form, setForm, editing = false }: { form: CreateServ
       <Field label="服务器名称">
         <input required autoFocus value={form.name} onChange={(event) => patch("name", event.target.value)} placeholder="Hong Kong 01" />
       </Field>
-      <Field label="部署模式" hint={editing ? "已部署节点请在服务器「概览」的运行模式卡片中切换 Agent / 纯探针" : probe ? "仅采集在线状态、CPU、内存、磁盘和网卡流量，并保留创始管理员 WebSSH 终端" : "由 Agent 内嵌并托管 Xray 核心，支持多用户凭据隔离、限速与转发"}>
+      <Field label="部署模式" hint={editing ? "可在服务器概览查看运行模式" : portable ? (probe ? "仅采集在线状态、负载、流量与延迟。" : "通过加密 WebSocket 管理内嵌 Xray，核心随 Agent 更新。托管 Nginx 和到期守卫需标准 Linux 安装。") : probe ? "采集在线状态、CPU、内存、磁盘和网卡流量，并提供创始管理员 WebSSH 终端" : "由 Agent 内嵌并托管 Xray 核心，支持多用户凭据隔离、限速与转发"}>
         <select aria-label="部署模式" value={form.xrayMode} disabled={editing} onChange={(event) => patch("xrayMode", event.target.value)}>
-          <option value="embedded">Agent（全托管 · 自带 Xray，支持多用户与限速）</option>
-          <option value="probe">纯探针（无 Xray · 仅监控与终端）</option>
+          <option value="embedded">{portable ? "Xray（内嵌核心）" : "Agent（全托管 · 自带 Xray，支持多用户与限速）"}</option>
+          <option value="probe">{portable ? "纯探针（仅监控）" : "纯探针（无 Xray · 仅监控与终端）"}</option>
         </select>
       </Field>
     </div>
@@ -2774,11 +2816,11 @@ function ServerFormFields({ form, setForm, editing = false }: { form: CreateServ
 
     <details className="service-advanced-settings-accordion" open={editing}>
       <summary className="service-advanced-settings-summary">
-        <span className="summary-title"><SlidersHorizontal size={15} />{probe ? "高级选项（IP / 域名 / 流量限额）" : "高级与网络选项（IP / 域名 / 端口 / DDNS / Nginx / 流量限额）"}</span>
+        <span className="summary-title"><SlidersHorizontal size={15} />{probe || portable ? "高级选项（IP / 域名 / 流量）" : "高级与网络选项（IP / 域名 / 端口 / DDNS / Nginx / 流量）"}</span>
         <span className="summary-tip">{editing ? "编辑所有高级参数" : "已预设最优默认值，非特殊拓扑通常保持默认即可"}</span>
       </summary>
       <div className="service-advanced-settings-body">
-        {!probe && form.connectionMode === "pull" ? (
+        {!probe && !portable && form.connectionMode === "pull" ? (
           <div className="form-grid">
             <Field label="公网 IPv4 / 初始地址" hint="允许留空，Agent 首次连接后自动上报">
               <input value={form.ipAddress} onChange={(event) => patch("ipAddress", event.target.value)} placeholder="203.0.113.10" disabled={editing} />
@@ -2792,7 +2834,7 @@ function ServerFormFields({ form, setForm, editing = false }: { form: CreateServ
             <input value={form.ipAddress} onChange={(event) => patch("ipAddress", event.target.value)} placeholder="203.0.113.10" disabled={editing} />
           </Field>
         )}
-        {probe ? <Field label="服务器域名（可选）"><input value={form.domain} onChange={(event) => patch("domain", event.target.value)} /></Field> : <>
+        {probe || portable ? <Field label="服务器域名（可选）"><input value={form.domain} onChange={(event) => patch("domain", event.target.value)} /></Field> : <>
         <div className="form-grid">
           <Field label="Agent 监听端口"><input type="number" min="1024" max="65534" value={form.listenPort} onChange={(event) => patch("listenPort", event.target.value)} disabled={editing} /></Field>
           <Field label="Pull 端口"><input type="number" min="1" max="65535" value={form.pullPort} onChange={(event) => patch("pullPort", event.target.value)} disabled={form.connectionMode !== "pull"} /></Field>
@@ -2971,10 +3013,10 @@ function ServerFormFields({ form, setForm, editing = false }: { form: CreateServ
 
         <fieldset className="service-nginx-mode"><legend>Nginx 管理模式</legend><div className="service-nginx-mode-options" role="radiogroup" aria-label="Nginx 管理模式"><button type="button" role="radio" aria-checked={form.nginxMode === "managed"} className={form.nginxMode === "managed" ? "is-active" : ""} onClick={() => patch("nginxMode", "managed")}><Server size={18} /><span><strong>Arcway 管理 Nginx</strong><small>由面板安装、启停、更新配置</small></span></button><button type="button" role="radio" aria-checked={form.nginxMode === "reuse_existing"} className={form.nginxMode === "reuse_existing" ? "is-active" : ""} onClick={() => patch("nginxMode", "reuse_existing")}><ShieldCheck size={18} /><span><strong>复用系统已有 Nginx</strong><small>只下发独立站点配置，不接管服务</small></span></button></div>{form.nginxMode === "reuse_existing" ? <div className="service-nginx-mode-note" role="note"><ShieldCheck size={17} /><span><strong>现有 Nginx 保持系统托管</strong><small>Arcway 不会安装、卸载、覆盖主配置或控制服务启停；部署前会预检配置，失败时由服务端回滚。</small></span></div> : null}</fieldset>
         </>}
-        <div className="form-grid"><Field label="流量限额（GB）" hint="0 或留空表示不限"><input type="number" min="0" step="0.01" value={form.trafficLimitGB} onChange={(event) => patch("trafficLimitGB", event.target.value)} /></Field><Field label={editing ? "已用流量校准（GB，可选）" : "初始已用流量（GB）"}><input type="number" min="0" step="0.01" value={form.trafficUsedGB} onChange={(event) => patch("trafficUsedGB", event.target.value)} placeholder={editing ? "留空保持不变" : "0"} /></Field></div>
+        <div className="form-grid"><Field label="流量展示额度（GB）" hint={shared ? "由共享服务器的拥有方设置" : trafficDisplayHint}><input type="number" min="0" step="0.01" value={form.trafficLimitGB} disabled={shared} placeholder={trafficDisplayEmpty} onChange={(event) => patch("trafficLimitGB", event.target.value)} /></Field><Field label={editing ? "已用流量校准（GB，可选）" : "初始已用流量（GB）"}><input type="number" min="0" step="0.01" value={form.trafficUsedGB} onChange={(event) => patch("trafficUsedGB", event.target.value)} placeholder={editing ? "留空保持不变" : "0"} /></Field></div>
         <div className="form-grid"><Field label="每月重置日" hint="0 表示不自动重置"><input type="number" min="0" max="31" value={form.trafficResetDay} onChange={(event) => patch("trafficResetDay", event.target.value)} /></Field><Field label="服务器流量来源"><select value={probe ? "system" : form.trafficSource} disabled={probe} onChange={(event) => patch("trafficSource", event.target.value)}><option value="system">系统网卡（VPS 计费口径）</option><option value="xray">Xray 节点聚合</option></select></Field></div>
         <Field label="流量统计方向"><select value={form.trafficStatsMode} onChange={(event) => patch("trafficStatsMode", event.target.value)}><option value="both">上行 + 下行</option><option value="max">上行 / 下行取较大值</option><option value="upload">仅上行</option><option value="download">仅下行</option></select></Field>
-        {!probe && <Field label="Agent 自动更新" hint="检测到新版本 Agent 时，由控制端在后台自动执行平滑升级（默认开启）">
+        {!probe && !portable && <Field label="Agent 自动更新" hint="检测到新版本 Agent 时，由控制端在后台自动执行平滑升级（默认开启）">
           <Toggle label={form.autoUpdateAgent ? "已启用 Agent 自动更新" : "已关闭 Agent 自动更新"} checked={form.autoUpdateAgent} onChange={(checked) => patch("autoUpdateAgent", checked)} />
         </Field>}
       </div>
@@ -2982,38 +3024,42 @@ function ServerFormFields({ form, setForm, editing = false }: { form: CreateServ
   </>;
 }
 
-function CreateServerDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (result: ActionResponse & { server?: ManagedServer; install_command?: string }) => void }) {
+function CreateServerDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (result: ServerInstallResponse, platform: ProbeInstallPlatform) => void }) {
   const [form, setForm] = useState<CreateServerForm>(emptyCreateForm);
+  const [platform, setPlatform] = useState<ProbeInstallPlatform>("linux");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const portable = platform !== "linux";
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setWorking(true);
     setError("");
     try {
       const probe = form.xrayMode === "probe";
+      const outboundOnly = probe || portable;
       const effectiveDomain = form.domain.trim();
       const effectivePull = form.pullAddress.trim() || effectiveDomain;
-      const response = assertSuccess(await api.post<ActionResponse & { server?: ManagedServer; install_command?: string }>("/api/admin/remote-servers/create", {
+      const response = assertSuccess(await api.post<ServerInstallResponse>("/api/admin/remote-servers/create", {
         name: form.name.trim(),
         ip_address: form.ipAddress.trim(),
-        pull_address: probe ? "" : effectivePull,
-        pull_port: probe ? 0 : Number(form.pullPort) || 23889,
-        pull_token: probe ? "" : form.pullToken.trim(),
-        connection_mode: probe ? "websocket" : form.connectionMode,
-        listen_port: probe ? 0 : Number(form.listenPort) || 0,
+        pull_address: outboundOnly ? "" : effectivePull,
+        pull_port: outboundOnly ? 0 : Number(form.pullPort) || 23889,
+        pull_token: outboundOnly ? "" : form.pullToken.trim(),
+        connection_mode: outboundOnly ? "websocket" : form.connectionMode,
+        listen_port: outboundOnly ? 0 : Number(form.listenPort) || 0,
         domain: effectiveDomain,
         xray_mode: form.xrayMode,
-        nginx_mode: probe ? "managed" : form.nginxMode,
+        install_platform: platform,
+        nginx_mode: outboundOnly ? "managed" : form.nginxMode,
         traffic_limit: gbToBytes(form.trafficLimitGB),
         traffic_used_offset: gbToBytes(form.trafficUsedGB),
         traffic_reset_day: Number(form.trafficResetDay) || 0,
         traffic_stats_mode: form.trafficStatsMode,
         traffic_source: probe ? "system" : form.trafficSource,
-        auto_update_agent: !probe && form.autoUpdateAgent,
+        auto_update_agent: !outboundOnly && form.autoUpdateAgent,
         ipv6_enabled: form.ipv6Enabled,
-        ddns_enabled: !probe && form.ddnsEnabled,
-        ddns_provider_id: probe ? 0 : Number(form.ddnsProviderID) || 0,
+        ddns_enabled: !outboundOnly && form.ddnsEnabled,
+        ddns_provider_id: outboundOnly ? 0 : Number(form.ddnsProviderID) || 0,
         steal_self: false,
         front_service: "xray",
         use_443: false,
@@ -3021,15 +3067,26 @@ function CreateServerDialog({ onClose, onCreated }: { onClose: () => void; onCre
         site_type: "static",
         site_value: "",
       }), "创建服务器失败");
-      if (!response.server || !response.install_command) throw new Error("创建成功，但响应缺少服务器信息或权威安装命令");
-      onCreated(response);
+      if (!response.server || (platform === "linux" ? !response.install_command : !response.install_commands?.[platform])) throw new Error("创建成功，但响应缺少服务器信息或所选平台的安装命令");
+      onCreated(response, platform);
     } catch (reason) {
       setError(messageFrom(reason, "创建服务器失败"));
     } finally {
       setWorking(false);
     }
   };
-  return <Dialog title="添加服务器" description="创建 Agent 身份并生成安装命令" onClose={() => !working && onClose()} wide><form className="form-stack" onSubmit={submit}>{error ? <ErrorState message={error} /> : null}<ServerFormFields form={form} setForm={setForm} /><div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在创建" /> : <><Plus size={16} />创建并生成命令</>}</Button></div></form></Dialog>;
+  return <Dialog title="添加服务器" description="创建 Agent 身份并生成安装命令" onClose={() => !working && onClose()} wide>
+    <form className="form-stack" onSubmit={submit}>
+      {error ? <ErrorState message={error} /> : null}
+      <Field label="安装平台">
+        <select value={platform} onChange={(event) => setPlatform(event.target.value as ProbeInstallPlatform)}>
+          {Object.entries(installPlatformLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </Field>
+      <ServerFormFields form={form} setForm={setForm} portable={portable} />
+      <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在创建" /> : <><Plus size={16} />创建并生成命令</>}</Button></div>
+    </form>
+  </Dialog>;
 }
 
 function formFromServer(server: ManagedServer): CreateServerForm {
@@ -3064,6 +3121,7 @@ function EditServerDialog({ server, onClose, onSaved }: { server: ManagedServer;
   const [form, setForm] = useState<CreateServerForm>(() => formFromServer(server));
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const portable = isPortableServer(server);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setWorking(true);
@@ -3071,7 +3129,7 @@ function EditServerDialog({ server, onClose, onSaved }: { server: ManagedServer;
     try {
       const effectiveDomain = form.domain.trim();
       const effectivePull = form.pullAddress.trim() || effectiveDomain;
-      const updatesPullConfig = Boolean(effectivePull) || form.connectionMode === "pull";
+      const updatesPullConfig = !portable && (Boolean(effectivePull) || form.connectionMode === "pull");
       let pullToken = "";
       if (updatesPullConfig) {
         const credentials = assertSuccess(await api.get<ActionResponse & { pull_token?: string; agent_token?: string }>(`/api/admin/remote-servers/reveal-token?server_id=${server.id}`), "读取现有 Agent Token 失败");
@@ -3082,10 +3140,9 @@ function EditServerDialog({ server, onClose, onSaved }: { server: ManagedServer;
         id: server.id,
         name: form.name.trim(),
         domain: effectiveDomain,
-        traffic_limit: gbToBytes(form.trafficLimitGB),
         traffic_reset_day: Number(form.trafficResetDay) || 0,
         connection_mode: form.connectionMode,
-        listen_port: Number(form.listenPort) || 0,
+        listen_port: portable ? 0 : Number(form.listenPort) || 0,
         pull_address: updatesPullConfig ? effectivePull : "",
         pull_port: updatesPullConfig ? Number(form.pullPort) || 23889 : 0,
         pull_token: pullToken,
@@ -3101,6 +3158,9 @@ function EditServerDialog({ server, onClose, onSaved }: { server: ManagedServer;
         site_type: form.siteType,
         site_value: form.siteValue.trim(),
       };
+      if (!server.is_federated && form.trafficLimitGB !== bytesToGB(server.traffic_limit)) {
+        payload.traffic_limit = gbToBytes(form.trafficLimitGB);
+      }
       if (form.trafficUsedGB.trim()) payload.traffic_used = gbToBytes(form.trafficUsedGB);
       assertSuccess(await api.put<ActionResponse>("/api/admin/remote-servers/update", payload), "保存服务器设置失败");
       onSaved();
@@ -3110,7 +3170,49 @@ function EditServerDialog({ server, onClose, onSaved }: { server: ManagedServer;
       setWorking(false);
     }
   };
-  return <Dialog title={`编辑 ${server.name}`} description={server.xray_mode === "probe" ? "管理探针名称、地址与统计设置" : "保存后名称、地址与流量口径会同步到 Agent"} onClose={() => !working && onClose()} wide><form className="form-stack" onSubmit={submit}>{error ? <ErrorState message={error} /> : null}<ServerFormFields form={form} setForm={setForm} editing /><div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在保存" /> : <><Check size={16} />保存更改</>}</Button></div></form></Dialog>;
+  return <Dialog title={`编辑 ${server.name}`} description={server.xray_mode === "probe" ? "管理探针名称、地址与统计设置" : "管理服务器名称、连接与流量统计"} onClose={() => !working && onClose()} wide><form className="form-stack" onSubmit={submit}>{error ? <ErrorState message={error} /> : null}<ServerFormFields form={form} setForm={setForm} editing shared={server.is_federated} portable={portable} /><div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在保存" /> : <><Check size={16} />保存更改</>}</Button></div></form></Dialog>;
+}
+
+function TrafficDisplayDialog({ server, onClose, onSaved }: { server: ManagedServer; onClose: () => void; onSaved: (limit: number) => void }) {
+  const initialValue = bytesToGB(server.traffic_limit);
+  const [value, setValue] = useState(initialValue);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const limit = gbToBytes(value);
+    if (!Number.isSafeInteger(limit)) {
+      setError("展示额度过大，请输入较小的数值");
+      return;
+    }
+    setWorking(true);
+    setError("");
+    try {
+      assertSuccess(await api.patch<ActionResponse>("/api/admin/remote-servers/update", {
+        id: server.id,
+        traffic_limit: limit,
+      }), "保存流量展示额度失败");
+      onSaved(limit);
+    } catch (reason) {
+      setError(messageFrom(reason, "保存流量展示额度失败"));
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  return <Dialog title={`${server.name} 流量展示额度`} description={trafficDisplayHint} onClose={() => !working && onClose()}>
+    <form className="form-stack" onSubmit={submit}>
+      {error ? <ErrorState message={error} /> : null}
+      <Field label="流量展示额度（GB）" hint="输入 0 或清空可取消展示额度">
+        <input type="number" min="0" step="0.01" value={value} onChange={(event) => setValue(event.target.value)} disabled={working} />
+      </Field>
+      <div className="dialog-actions">
+        <Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button>
+        <Button type="submit" disabled={working || value === initialValue}>{working ? <Spinner label="正在保存" /> : "保存展示额度"}</Button>
+      </div>
+    </form>
+  </Dialog>;
 }
 
 function AddSharedServerDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
@@ -3136,6 +3238,7 @@ function AddSharedServerDialog({ onClose, onCreated }: { onClose: () => void; on
 function CredentialsDialog({ value, notify, onClose }: { value: Credentials; notify: Notify; onClose: () => void }) {
   const [onlineServer, setOnlineServer] = useState<ManagedServer>(value.server);
   const [copied, setCopied] = useState(false);
+  const [platform, setPlatform] = useState<ProbeInstallPlatform>(() => value.initialPlatform ?? (value.command ? "linux" : value.portableCommands?.windows ? "windows" : "openwrt"));
 
   useEffect(() => {
     let active = true;
@@ -3170,6 +3273,13 @@ function CredentialsDialog({ value, notify, onClose }: { value: Credentials; not
   };
 
   const connected = isConnected(onlineServer);
+  const isProbe = value.server.xray_mode === "probe";
+  const command = platform === "linux" ? value.command : value.portableCommands?.[platform] ?? value.command;
+  const platformHints = {
+    linux: "在目标设备的 root 终端执行。",
+    windows: "在目标设备以管理员身份打开 Windows PowerShell 后执行。支持 x64 和 ARM64。",
+    openwrt: `在路由器的 root SSH 终端执行。支持 x86_64、ARM64、ARMv7、MIPS 和 MIPSel，需至少 ${isProbe ? 40 : 96} MiB 可写空间。`,
+  };
 
   return (
     <Dialog
@@ -3207,12 +3317,24 @@ function CredentialsDialog({ value, notify, onClose }: { value: Credentials; not
                 <Badge tone="good">在线运行中</Badge>
               </span>
             ) : (
-              "在目标 VPS 执行下方一键安装命令后，Agent 会自动握手。检测到心跳后将立即更新。"
+              "在目标设备执行安装命令。Agent 连接后，这里会显示在线状态。"
             )}
           </div>
         </div>
       </div>
 
+      {value.portableCommands?.windows || value.portableCommands?.openwrt ? (
+        <Field label="安装平台" hint={platformHints[platform]}>
+          <select aria-label="接入安装平台" value={platform} onChange={(event) => {
+            setPlatform(event.target.value as ProbeInstallPlatform);
+            setCopied(false);
+          }}>
+            {value.command ? <option value="linux">{installPlatformLabels.linux}</option> : null}
+            {value.portableCommands.windows ? <option value="windows">{installPlatformLabels.windows}</option> : null}
+            {value.portableCommands.openwrt ? <option value="openwrt">{installPlatformLabels.openwrt}</option> : null}
+          </select>
+        </Field>
+      ) : null}
       <div className="service-install-box">
         <div className="service-install-header">
           <div className="service-install-dots">
@@ -3220,20 +3342,21 @@ function CredentialsDialog({ value, notify, onClose }: { value: Credentials; not
             <span className="dot yellow" />
             <span className="dot green" />
           </div>
-          <span className="service-install-title">{value.server.xray_mode === "probe" ? "纯探针安装命令（Linux systemd · root）" : "Linux 一键安装命令（推荐以 root 身份运行）"}</span>
+          <span className="service-install-title">{`${isProbe ? "纯探针" : "Xray"}安装命令 · ${installPlatformLabels[platform]}`}</span>
           <button
             type="button"
             className={`service-install-copy-btn ${copied ? "is-copied" : ""}`}
-            onClick={() => void copy(value.command, "安装命令")}
+            onClick={() => void copy(command, "安装命令")}
           >
             {copied ? <Check size={14} /> : <Copy size={14} />}
             <span>{copied ? "已复制命令！" : "一键复制命令"}</span>
           </button>
         </div>
         <div className="service-install-code-wrap">
-          <code>{value.command}</code>
+          <code>{command}</code>
         </div>
       </div>
+      {isProbe || value.portableCommands ? <small className="muted">安装命令 5 分钟内有效，每条仅可使用一次。过期后重新打开接入凭据可获取新命令。</small> : null}
 
       <details className="service-tokens-accordion">
         <summary>
@@ -3524,11 +3647,12 @@ function ProbeOverview({ server, notify, onRefresh }: { server: ManagedServer; n
 
 function ServerOperationsDialog({ server, initialTab = "overview", notify, onClose, onChanged, onUpgrade }: { server: ManagedServer; initialTab?: OperationTab; notify: Notify; onClose: () => void; onChanged: () => Promise<void>; onUpgrade: (version: AgentVersionResponse) => void }) {
   const probe = server.xray_mode === "probe";
+  const portable = isPortableServer(server);
   const [tab, setTab] = useState<OperationTab>(probe && initialTab !== "webssh" ? "overview" : initialTab);
   const [webSSH, setWebSSH] = useState<WebSSHStatus | null>(null);
   const [webSSHState, setWebSSHState] = useState<"loading" | "ready" | "unavailable">(() => server.is_federated ? "unavailable" : "loading");
   useEffect(() => {
-    if (server.is_federated) {
+    if (server.is_federated || portable) {
       setWebSSH(null);
       setWebSSHState("unavailable");
       return;
@@ -3548,7 +3672,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
       }
     });
     return () => request.abort();
-  }, [server.id, server.is_federated, server.connection_mode, server.encrypted]);
+  }, [server.id, server.is_federated, server.connection_mode, server.encrypted, portable]);
   const [xrayTab, setXrayTab] = useState<XraySettingsTab>("basic");
   const [status, setStatus] = useState<ServiceStatusResponse | null>(null);
   const [version, setVersion] = useState<AgentVersionResponse | null>(null);
@@ -3636,6 +3760,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
   };
 
   const serviceAction = async (service: "xray" | "nginx", action: "start" | "stop" | "restart" | "install" | "remove") => {
+    if (service === "nginx" && portable) return;
     if (service === "nginx" && reusesExistingNginx) {
       setError("当前服务器复用系统已有 Nginx，Arcway 不会安装、卸载或控制该服务。");
       return;
@@ -4002,12 +4127,12 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
     ? `将从 ${server.name} 卸载 ${confirmServiceLabel}，现有配置和节点可能立即不可用。`
     : `停止 ${confirmServiceLabel} 会中断由该服务承载的连接。`;
   const needsExtraWideDialog = tab === "xray" || tab === "webssh";
-  const agentUpgradeAvailable = Boolean(version?.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
+  const agentUpgradeAvailable = !portable && Boolean(version?.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
   const agentVersionCurrent = Boolean(version && !version.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
 
   return <Dialog title={server.name} description={`${probe ? "纯探针 · " : ""}${server.domain || server.ip_address || server.ip_address_v6 || "地址待上报"} · ${isConnected(server) ? "Agent 在线" : "Agent 离线"}`} onClose={() => requestDiscardIntent({ kind: "close" })} wide extraWide={needsExtraWideDialog}><div className="service-operation-tabs" role="tablist" aria-label="服务器管理分类">{tabs.map((item) => <button type="button" id={`service-operation-${item.key}`} data-tab-key={item.key} key={item.key} role="tab" tabIndex={tab === item.key ? 0 : -1} aria-selected={tab === item.key} aria-controls={`service-panel-${item.key}`} className={tab === item.key ? "is-active" : ""} disabled={hotMutationWorking && tab !== item.key} onKeyDown={(event) => handleTabKey(event, tabs.map((entry) => entry.key), tab, selectOperationTab)} onClick={() => selectOperationTab(item.key)}>{item.icon}{item.label}</button>)}</div>{error && tab !== "webssh" ? <ErrorState message={error} onRetry={() => tab === "xray" ? requestDiscardIntent({ kind: "reload" }) : void loadStatus()} /> : null}{loading && tab !== "webssh" ? <div className="center-state"><Spinner label="正在读取 Agent 状态" /></div> : null}
-    {!loading && tab === "overview" ? probe ? <ProbeOverview server={server} notify={notify} onRefresh={onChanged} /> : <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview"><div className="service-overview-grid"><InfoTile label="连接状态" value={isConnected(server) ? "在线" : "离线"} detail={server.encrypted ? "加密 WebSocket" : server.connection_mode} icon={<Wifi size={18} />} /><InfoTile label="Agent 版本" value={version?.current || system?.agent_version || "未知"} detail={version?.latest ? `最新 ${version.latest}` : version?.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /><InfoTile label="主机名" value={system?.hostname || server.name} detail={system?.uptime ? `运行 ${Math.floor(Number(system.uptime) / 3600)} 小时` : relativeTime(server.last_heartbeat)} icon={<Server size={18} />} /><InfoTile label="系统负载" value={system?.loadavg?.split(" ").slice(0, 3).join(" / ") || "暂无"} detail={system?.memory?.MemAvailable ? `可用内存 ${system.memory.MemAvailable}` : "Agent 未上报内存"} icon={<Gauge size={18} />} /></div><Surface className="service-address-panel"><h3>连接与流量</h3><dl><div><dt>IPv4</dt><dd>{server.ip_address || "未上报"}</dd></div><div><dt>IPv6</dt><dd>{server.ipv6_enabled ? server.ip_address_v6 || "未上报" : "已关闭"}</dd></div><div><dt>节点域名</dt><dd>{server.domain || "未设置"}</dd></div><div><dt>Agent 端口</dt><dd>{server.listen_port || 23889}</dd></div><div><dt>统计口径</dt><dd>{server.traffic_source === "system" ? "系统网卡" : "Xray 聚合"} / {server.traffic_stats_mode || "both"}</dd></div><div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}{server.traffic_limit ? ` / ${formatBytes(server.traffic_limit)}` : "（不限）"}</dd></div></dl></Surface><DDNSOverviewPanel status={ddnsStatus} working={working === "ddns-test"} onRetry={() => void triggerDDNS()} />{!server.is_federated && server.xray_mode === "embedded" ? <ProbeSwitchControl server={server} notify={notify} onChanged={onChanged} /> : null}<div className="dialog-actions"><Button variant="secondary" onClick={() => void loadStatus()}><RefreshCw size={16} />刷新状态</Button><Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version?.latest)}` : agentVersionCurrent ? "当前已是最新版" : version?.latest_error || "未读取到可用的新版本"} onClick={() => version && onUpgrade(version)} disabled={!isConnected(server) || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button></div></div> : null}
-    {!loading && tab === "services" ? <div id="service-panel-services" role="tabpanel" aria-labelledby="service-operation-services" className="service-control-stack">{reusesExistingNginx ? <div className="service-nginx-reuse-notice" role="note"><ShieldCheck size={18} /><span><strong>正在复用系统已有 Nginx</strong><small>Arcway 仅下发独立站点配置并执行预检与安全重载，不安装、不卸载、不覆盖主配置，也不接管服务启停。</small></span></div> : null}<ServiceControlCard name="Xray" state={status?.xray} fallbackVersion={server.xray_version} working={working} embeddedCore allowCoreMaintenance={!server.is_federated} onAction={(action) => action === "stop" ? setConfirm({ service: "xray", action }) : void serviceAction("xray", action)} onRemove={() => {}} /><ServiceControlCard name="Nginx" state={status?.nginx} working={working} externallyManaged={reusesExistingNginx} onAction={(action) => action === "stop" ? setConfirm({ service: "nginx", action }) : void serviceAction("nginx", action)} onRemove={() => setConfirm({ service: "nginx", action: "remove" })} /></div> : null}
+    {!loading && tab === "overview" ? probe ? <ProbeOverview server={server} notify={notify} onRefresh={onChanged} /> : <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview"><div className="service-overview-grid"><InfoTile label="连接状态" value={isConnected(server) ? "在线" : "离线"} detail={server.encrypted ? "加密 WebSocket" : server.connection_mode} icon={<Wifi size={18} />} /><InfoTile label="Agent 版本" value={version?.current || system?.agent_version || "未知"} detail={version?.latest ? `最新 ${version.latest}` : version?.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /><InfoTile label="主机名" value={system?.hostname || server.name} detail={system?.uptime ? `运行 ${Math.floor(Number(system.uptime) / 3600)} 小时` : relativeTime(server.last_heartbeat)} icon={<Server size={18} />} /><InfoTile label="系统负载" value={system?.loadavg?.split(" ").slice(0, 3).join(" / ") || "暂无"} detail={system?.memory?.MemAvailable ? `可用内存 ${system.memory.MemAvailable}` : "Agent 未上报内存"} icon={<Gauge size={18} />} /></div><Surface className="service-address-panel"><h3>连接与流量</h3><dl><div><dt>IPv4</dt><dd>{server.ip_address || "未上报"}</dd></div><div><dt>IPv6</dt><dd>{server.ipv6_enabled ? server.ip_address_v6 || "未上报" : "已关闭"}</dd></div><div><dt>节点域名</dt><dd>{server.domain || "未设置"}</dd></div><div><dt>{portable ? "管理通道" : "Agent 端口"}</dt><dd>{portable ? "加密 WebSocket" : server.listen_port || 23889}</dd></div><div><dt>统计口径</dt><dd>{server.traffic_source === "system" ? "系统网卡" : "Xray 聚合"} / {server.traffic_stats_mode || "both"}</dd></div><div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}{server.traffic_limit > 0 ? ` / ${formatBytes(server.traffic_limit)} 展示额度` : ` · ${trafficDisplayEmpty}`}</dd></div></dl></Surface><DDNSOverviewPanel status={ddnsStatus} working={working === "ddns-test"} onRetry={() => void triggerDDNS()} />{!server.is_federated && !portable && server.xray_mode === "embedded" ? <ProbeSwitchControl server={server} notify={notify} onChanged={onChanged} /> : null}<div className="dialog-actions"><Button variant="secondary" onClick={() => void loadStatus()}><RefreshCw size={16} />刷新状态</Button>{portable ? <small className="muted">在接入凭据获取安装命令来更新 Agent 和内嵌 Xray。</small> : <Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version?.latest)}` : agentVersionCurrent ? "当前已是最新版" : version?.latest_error || "未读取到可用的新版本"} onClick={() => version && onUpgrade(version)} disabled={!isConnected(server) || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button>}</div></div> : null}
+    {!loading && tab === "services" ? <div id="service-panel-services" role="tabpanel" aria-labelledby="service-operation-services" className="service-control-stack">{reusesExistingNginx ? <div className="service-nginx-reuse-notice" role="note"><ShieldCheck size={18} /><span><strong>正在复用系统已有 Nginx</strong><small>Arcway 仅下发独立站点配置并执行预检与安全重载，不安装、不卸载、不覆盖主配置，也不接管服务启停。</small></span></div> : null}<ServiceControlCard name="Xray" state={status?.xray} fallbackVersion={server.xray_version} working={working} embeddedCore allowCoreMaintenance={!server.is_federated} onAction={(action) => action === "stop" ? setConfirm({ service: "xray", action }) : void serviceAction("xray", action)} onRemove={() => {}} />{!portable ? <ServiceControlCard name="Nginx" state={status?.nginx} working={working} externallyManaged={reusesExistingNginx} onAction={(action) => action === "stop" ? setConfirm({ service: "nginx", action }) : void serviceAction("nginx", action)} onRemove={() => setConfirm({ service: "nginx", action: "remove" })} /> : null}</div> : null}
     {!loading && tab === "speedtest" ? <div id="service-panel-speedtest" role="tabpanel" aria-labelledby="service-operation-speedtest"><ServerSpeedtestPanel server={server} notify={notify} /></div> : null}
     {tab === "webssh" ? <div id="service-panel-webssh" role="tabpanel" aria-labelledby="service-operation-webssh">{webSSH ? <Suspense fallback={<WebSSHLoadingShell serverName={server.name} label="正在加载终端" />}><WebSSHPanel key={server.id} serverId={server.id} serverName={server.name} initialStatus={webSSH} onUninstalled={() => { setWebSSH(null); setWebSSHState("unavailable"); setTab("overview"); }} /></Suspense> : webSSHState === "loading" ? <WebSSHLoadingShell serverName={server.name} label="正在检查 WebSSH 状态" /> : <EmptyState icon={<TerminalSquare size={22} />} title="WebSSH 暂不可用" description="WebSSH 插件未安装、已被卸载或当前账号无权访问此节点终端。" action={<Button variant="secondary" onClick={() => setTab("overview")}>返回概览</Button>} />}</div> : null}
     {!loading && tab === "xray" ? <div id="service-panel-xray" role="tabpanel" aria-labelledby="service-operation-xray" className="xray-settings-shell">

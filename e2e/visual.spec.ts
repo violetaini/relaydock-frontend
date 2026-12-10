@@ -1678,9 +1678,49 @@ for (const viewport of [
     const { pageErrors, unknownPaths } = await preparePrimaryWorkbench(page, viewport);
 
     await page.goto("/#/servers");
+    await page.getByRole("button", { name: "设置 Hong Kong Edge 流量展示额度" }).click();
+    const displayDialog = page.getByRole("dialog", { name: "Hong Kong Edge 流量展示额度" });
+    await expect(displayDialog.getByText(/套餐总量、模块总量和单项资源限额/)).toBeVisible();
+    await expect(displayDialog.getByRole("spinbutton", { name: /流量展示额度（GB）/ })).toBeVisible();
+    await expectViewportIntegrity(page, `${viewport.name} server traffic display allowance`);
+    await closeDialog(page);
     await page.getByRole("button", { name: "添加服务器" }).click();
-    await expect(page.getByRole("dialog", { name: "添加服务器" })).toBeVisible();
+    const addServer = page.getByRole("dialog", { name: "添加服务器" });
+    await expect(addServer).toBeVisible();
     await expectViewportIntegrity(page, `${viewport.name} server create`);
+    const portableMode = viewport.name === "desktop" ? "embedded" : "probe";
+    const firstPlatform = portableMode === "embedded" ? "windows" : "openwrt";
+    await page.route("**/api/admin/remote-servers/create", (route) => {
+      expect(route.request().postDataJSON()).toMatchObject({
+        xray_mode: portableMode,
+        install_platform: firstPlatform,
+        connection_mode: "websocket",
+        listen_port: 0,
+      });
+      return route.fulfill({
+      json: {
+        success: true,
+        server: { ...servers[0], id: 91, name: "Portable Probe", xray_mode: portableMode },
+        install_commands: {
+          windows: "& { Invoke-WebRequest -UseBasicParsing -Uri 'https://panel.example/install-probe.ps1' }",
+          openwrt: "curl -qfsS https://panel.example/install-probe.sh -o /tmp/probe.sh && sh /tmp/probe.sh",
+        },
+      },
+      });
+    });
+    await addServer.getByRole("combobox", { name: "安装平台" }).selectOption(firstPlatform);
+    await addServer.getByRole("combobox", { name: "部署模式" }).selectOption(portableMode);
+    await addServer.getByRole("textbox", { name: "服务器名称" }).fill("Portable Probe");
+    await addServer.getByRole("button", { name: "创建并生成命令" }).click();
+    const credentials = page.getByRole("dialog", { name: "Portable Probe 接入凭据" });
+    const platform = credentials.getByRole("combobox", { name: "接入安装平台" });
+    await expect(platform).toHaveValue(firstPlatform);
+    await platform.selectOption("windows");
+    await expect(credentials.getByText(/Invoke-WebRequest/)).toBeVisible();
+    await expectViewportIntegrity(page, `${viewport.name} Windows probe credentials`);
+    await platform.selectOption("openwrt");
+    await expect(credentials.getByText(/sh \/tmp\/probe\.sh/)).toBeVisible();
+    await expectViewportIntegrity(page, `${viewport.name} OpenWrt probe credentials`);
     await closeDialog(page);
     await page.getByRole("button", { name: /^管理(?: Hong Kong Edge)?$/ }).first().click();
     const serverDialog = page.getByRole("dialog", { name: "Hong Kong Edge" });

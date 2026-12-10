@@ -389,6 +389,37 @@ describe("service management workbench", () => {
     expect(within(card).getByText("流量统计")).toBeInTheDocument();
   });
 
+  it("edits the server display allowance from the card and clears it from the list", async () => {
+    const sharedServer = { ...offlineServer, is_federated: true };
+    const get = mockServerReads([onlineServer, sharedServer]);
+    const patch = vi.spyOn(api, "patch").mockResolvedValue({ success: true });
+    const notify = vi.fn();
+    render(<ServicesWorkbenchPage notify={notify} />);
+
+    const name = "设置 Edge Hong Kong 流量展示额度";
+    fireEvent.click(await screen.findByRole("button", { name }));
+    expect(screen.queryByRole("button", { name: "设置 Edge Tokyo 流量展示额度" })).not.toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Edge Hong Kong 流量展示额度" });
+    expect(within(dialog).getByText(/套餐总量、模块总量和单项资源限额/)).toBeInTheDocument();
+    const value = within(dialog).getByRole("spinbutton", { name: /流量展示额度（GB）/ });
+    expect(value).toHaveValue(100);
+    fireEvent.change(value, { target: { value: "20" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存展示额度" }));
+    await waitFor(() => expect(screen.getByRole("meter", { name: "Edge Hong Kong 流量展示额度使用比例" })).toHaveAttribute("aria-valuetext", "已使用展示额度的 125.0%"));
+    expect(patch).toHaveBeenCalledWith("/api/admin/remote-servers/update", { id: onlineServer.id, traffic_limit: 20 * 1024 ** 3 });
+    expect(notify).toHaveBeenCalledWith("流量展示额度已保存");
+    expect(get.mock.calls.some(([path]) => path.includes("reveal-token"))).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "列表视图" }));
+    expect(screen.getByText("展示额度 20.0 GB")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name }));
+    const edit = screen.getByRole("dialog", { name: "Edge Hong Kong 流量展示额度" });
+    fireEvent.change(within(edit).getByRole("spinbutton", { name: /流量展示额度（GB）/ }), { target: { value: "" } });
+    fireEvent.click(within(edit).getByRole("button", { name: "保存展示额度" }));
+    expect(await screen.findByText("未设展示额度")).toBeInTheDocument();
+    expect(patch).toHaveBeenLastCalledWith("/api/admin/remote-servers/update", { id: onlineServer.id, traffic_limit: 0 });
+  });
+
   it("never falls back to unselected online servers when an offline server is selected", async () => {
     mockServerReads();
     render(<ServicesWorkbenchPage notify={vi.fn()} />);
@@ -416,7 +447,7 @@ describe("service management workbench", () => {
     expect(within(dialog).getByRole("spinbutton", { name: "Agent 监听端口" })).toHaveAttribute("max", "65534");
     fireEvent.change(within(dialog).getByRole("textbox", { name: "服务器名称" }), { target: { value: "Edge Singapore" } });
     fireEvent.change(within(dialog).getByRole("textbox", { name: /公网 IPv4 \/ 初始地址/ }), { target: { value: "203.0.113.13" } });
-    fireEvent.change(within(dialog).getByRole("spinbutton", { name: /流量限额（GB）/ }), { target: { value: "500" } });
+    fireEvent.change(within(dialog).getByRole("spinbutton", { name: /流量展示额度（GB）/ }), { target: { value: "500" } });
     expect(within(dialog).getByRole("combobox", { name: "部署模式" })).toHaveValue("embedded");
     fireEvent.click(within(dialog).getByRole("button", { name: "创建并生成命令" }));
 
@@ -447,6 +478,7 @@ describe("service management workbench", () => {
       success: true,
       server: probe,
       install_command: "install-probe",
+      install_commands: { windows: "install-probe-powershell", openwrt: "install-probe-procd" },
     });
     render(<ServicesWorkbenchPage notify={vi.fn()} />);
 
@@ -472,6 +504,15 @@ describe("service management workbench", () => {
       traffic_source: "system", auto_update_agent: false, ddns_enabled: false,
     })));
     expect(await screen.findByText(/纯探针安装命令/)).toBeInTheDocument();
+    const credentials = screen.getByRole("dialog", { name: "Probe HK 接入凭据" });
+    const platform = within(credentials).getByRole("combobox", { name: "接入安装平台" });
+    expect(within(credentials).getByText("install-probe")).toBeInTheDocument();
+    fireEvent.change(platform, { target: { value: "windows" } });
+    expect(within(credentials).getByText("install-probe-powershell")).toBeInTheDocument();
+    expect(within(credentials).getByText(/管理员身份打开 Windows PowerShell/)).toBeInTheDocument();
+    fireEvent.change(platform, { target: { value: "openwrt" } });
+    expect(within(credentials).getByText("install-probe-procd")).toBeInTheDocument();
+    expect(within(credentials).getByText(/路由器的 root SSH/)).toBeInTheDocument();
   });
 
   it.each([

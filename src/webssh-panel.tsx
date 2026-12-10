@@ -72,6 +72,7 @@ type TerminalState = "idle" | "connecting" | "online";
 
 const MAX_PENDING_OUTPUT_BYTES = 256 * 1024;
 const MAX_TERMINAL_FRAME_BYTES = 8 * 1024;
+const TERMINAL_RTT_INTERVAL_MS = 5000;
 
 const QUICK_COMMANDS: Array<{ label: string; command: string }> = [
   { label: "ls -la", command: "ls -la\n" },
@@ -296,11 +297,15 @@ export default function WebSSHPanel({
   const terminalPort = useRef<MessagePort | null>(null);
   const rendererReadyRef = useRef(false);
   const terminalOnline = useRef(false);
+  const [rttSupported, setRTTSupported] = useState(false);
+  const [rttMs, setRTTMs] = useState<number | null>(null);
+  const rttProbe = useRef<{ id: string; startedAt: number } | null>(null);
   const pendingOutput = useRef<{ frames: ArrayBuffer[]; bytes: number }>({ frames: [], bytes: 0 });
   const socketRef = useRef<WebSocket | null>(null);
   const sessionAbort = useRef<AbortController | null>(null);
   const initialFilesRequested = useRef(false);
   const sizeRef = useRef<{ rows: number; cols: number } | null>(null);
+  const sentSizeRef = useRef<{ socket: WebSocket; cols: number; rows: number } | null>(null);
   const mounted = useRef(true);
   const onUninstalledRef = useRef(onUninstalled);
   onUninstalledRef.current = onUninstalled;
@@ -339,6 +344,8 @@ export default function WebSSHPanel({
     clearReconnectTimers();
     setDisconnected(false);
     setManualDisconnected(false);
+    setRTTSupported(false);
+    setRTTMs(null);
     setFilesOpen(false);
     setFilesLoadedOnce(false);
     setEntries([]);
@@ -361,6 +368,7 @@ export default function WebSSHPanel({
       sessionAbort.current = null;
       socketRef.current?.close();
       socketRef.current = null;
+      sentSizeRef.current = null;
       terminalOnline.current = false;
       pendingOutput.current = { frames: [], bytes: 0 };
       terminalPort.current?.close();
@@ -439,9 +447,12 @@ export default function WebSSHPanel({
 
   function closeSession(reason?: string, options?: { manual?: boolean; stopReconnect?: boolean }) {
     socketRef.current = null;
+    sentSizeRef.current = null;
     terminalOnline.current = false;
     pendingOutput.current = { frames: [], bytes: 0 };
     if (!mounted.current) return;
+    setRTTSupported(false);
+    setRTTMs(null);
     setState("idle");
     terminalPort.current?.postMessage({ type: "status", online: false });
     if (options?.manual || options?.stopReconnect) {
@@ -462,9 +473,16 @@ export default function WebSSHPanel({
   }
 
   function postResize() {
-    if (terminalOnline.current && socketRef.current?.readyState === WebSocket.OPEN && sizeRef.current) {
-      socketRef.current.send(JSON.stringify(sizeRef.current));
-    }
+    const socket = socketRef.current;
+    const size = sizeRef.current;
+    if (!terminalOnline.current || socket?.readyState !== WebSocket.OPEN || !size ||
+        !Number.isInteger(size.cols) || !Number.isInteger(size.rows) || size.cols < 1 || size.rows < 1) return;
+    const cols = Math.min(size.cols, 512);
+    const rows = Math.min(size.rows, 256);
+    const previous = sentSizeRef.current;
+    if (previous?.socket === socket && previous.cols === cols && previous.rows === rows) return;
+    socket.send(JSON.stringify({ rows, cols }));
+    sentSizeRef.current = { socket, cols, rows };
   }
 
   async function handleTerminalClipboard(port: MessagePort, selection?: string, copyId?: number) {
@@ -557,6 +575,12 @@ export default function WebSSHPanel({
       terminalPort.current.postMessage(hostStatePayload);
     }
   }, [hostStatePayload, pluginV2]);
+
+  useEffect(() => {
+    if (pluginV2 && rendererReady) {
+      terminalPort.current?.postMessage({ type: "rtt", ms: rttMs });
+    }
+  }, [pluginV2, rendererReady, rttMs]);
 
   useEffect(() => {
     if (pluginV2 && terminalPort.current) {
@@ -798,7 +822,7 @@ export default function WebSSHPanel({
       const session = await api.post<{ ticket: string }>(`${path}/sessions`, {}, { signal: sessionRequest.signal });
       if (!mounted.current || sessionRequest.signal.aborted) return;
       let openedReady = false;
-      const socket = new WebSocket(`wss://${location.host}/api/plugins/webssh/browser`);
+      const socket = new WebSocket(`wss://${location.host}/api/plugins/webssh/browser?rtt=1`);
       socket.binaryType = "arraybuffer";
       socketRef.current = socket;
       socket.onopen = () => {
@@ -821,6 +845,18 @@ export default function WebSSHPanel({
               renderer.current?.focus();
             }
             postResize();
+            return;
+          }
+          if (openedReady && event.data === "rtt:ready") {
+            setRTTSupported(true);
+            return;
+          }
+          if (openedReady && event.data.startsWith("rtt:")) {
+            const probe = rttProbe.current;
+            if (probe?.id === event.data) {
+              setRTTMs(Math.round(performance.now() - probe.startedAt));
+              rttProbe.current = null;
+            }
             return;
           }
           if (event.data) setMessage(event.data);
@@ -890,9 +926,31 @@ export default function WebSSHPanel({
   connectRef.current = connect;
 
   useEffect(() => {
-    if (status.ready && state === "idle" && !manualDisconnectRef.current && reconnectTimerRef.current === null && !disconnected) {
-      void connectRef.current();
-    }
+    if (!rttSupported || state !== "online") return;
+    const socket = socketRef.current;
+    let sequence = 0;
+    const probe = () => {
+      if (socket !== socketRef.current || socket?.readyState !== WebSocket.OPEN) return;
+      if (rttProbe.current) setRTTMs(null);
+      const id = `rtt:${++sequence}`;
+      rttProbe.current = { id, startedAt: performance.now() };
+      socket.send(id);
+    };
+    probe();
+    const timer = window.setInterval(probe, TERMINAL_RTT_INTERVAL_MS);
+    return () => {
+      window.clearInterval(timer);
+      rttProbe.current = null;
+    };
+  }, [rttSupported, state]);
+
+  useEffect(() => {
+    if (!status.ready || state !== "idle" || manualDisconnectRef.current || reconnectTimerRef.current !== null || disconnected) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void connectRef.current();
+    });
+    return () => { cancelled = true; };
   }, [disconnected, state, status.ready]);
 
   async function fullscreen() {
@@ -1388,7 +1446,7 @@ export default function WebSSHPanel({
               {clipboardMessage ||
                 (ctrlModifier || altModifier
                   ? `已锁定修饰键：${[ctrlModifier ? "Ctrl" : "", altModifier ? "Alt" : ""].filter(Boolean).join(" + ")}`
-                  : "WebSSH · TLS")}
+                  : rttMs === null ? "WebSSH · TLS" : `WebSSH · TLS · 终端延迟 ${rttMs} ms`)}
             </span>
             {!status.files_supported ? <span>升级 Agent 后可使用文件管理</span> : null}
           </div> : null}

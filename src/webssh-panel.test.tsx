@@ -79,13 +79,14 @@ it("sends a one-time credential only inside WSS and closes the socket on unmount
   renderer.port1.onmessage({ data: { type: "ready" } });
   await waitFor(() => expect(Socket.instances).toHaveLength(1));
   const [socket] = Socket.instances;
-  expect(socket.url).toBe("wss://relay.example.test/api/plugins/webssh/browser");
+  expect(socket.url).toBe("wss://relay.example.test/api/plugins/webssh/browser?rtt=1");
   expect(post).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/sessions", {}, expect.objectContaining({ signal: expect.any(AbortSignal) }));
   expect(socket.send).not.toHaveBeenCalled();
   socket.onopen?.();
   expect(socket.send).toHaveBeenCalledWith("synthetic-one-time-ticket");
   socket.onmessage?.({ data: "ready" });
   await screen.findByText("已连接");
+  expect(socket.send).not.toHaveBeenCalledWith("rtt:1");
   const output = new Uint8Array([65]).buffer;
   socket.onmessage?.({ data: output });
   expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "output", data: output }, [output]);
@@ -96,6 +97,34 @@ it("sends a one-time credential only inside WSS and closes the socket on unmount
   expect(renderer.port1.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ ticket: expect.anything() }));
   ui.unmount();
   expect(socket.close).toHaveBeenCalledOnce();
+});
+
+it("measures RTT after negotiation and sends each supported terminal size once", async () => {
+  post.mockResolvedValue({ ticket: "ticket" });
+  render(<WebSSHPanel serverId={7} serverName="OpenWrt" initialStatus={available} />);
+  fireEvent.load(screen.getByTitle("OpenWrt 终端"));
+  const [renderer] = RendererChannel.instances;
+  await act(async () => {
+    renderer.port1.onmessage({ data: { type: "ready", capability: "webssh.v2", rows: 24, cols: 80 } });
+  });
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  const [socket] = Socket.instances;
+  await act(async () => {
+    socket.onmessage?.({ data: "ready" });
+    socket.onmessage?.({ data: "rtt:ready" });
+  });
+  expect(socket.send).toHaveBeenCalledWith("rtt:1");
+  await act(async () => {
+    socket.onmessage?.({ data: "rtt:99" });
+    socket.onmessage?.({ data: "rtt:1" });
+    renderer.port1.onmessage({ data: { type: "size", rows: 24, cols: 80 } });
+    renderer.port1.onmessage({ data: { type: "size", rows: 420, cols: 800 } });
+    renderer.port1.onmessage({ data: { type: "size", rows: -3, cols: 9 } });
+  });
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "rtt", ms: expect.any(Number) });
+  expect(socket.send.mock.calls.map(([value]) => value)).toEqual([
+    '{"rows":24,"cols":80}', "rtt:1", '{"rows":256,"cols":512}',
+  ]);
 });
 
 it("provides no session request when the Agent is unavailable", () => {

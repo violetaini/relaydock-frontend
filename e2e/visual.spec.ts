@@ -1350,11 +1350,14 @@ test("WebSSH reconnects after idle timeout with the installed renderer", async (
     body: `<!doctype html><meta charset="utf-8"><style>${archive.style}</style><div id="terminal"></div><script>${archive.script}</script>`,
   }));
   const closeConnections: Array<(reason: string) => Promise<void>> = [];
-  await page.routeWebSocket("**/api/plugins/webssh/browser", (socket) => {
+  await page.routeWebSocket(/\/api\/plugins\/webssh\/browser(?:\?|$)/, (socket) => {
     socket.onMessage((message) => {
       if (typeof message === "string" && message.startsWith("test-session-")) {
         closeConnections.push((reason) => socket.close({ code: 1008, reason }));
         socket.send("ready");
+        socket.send("rtt:ready");
+      } else if (typeof message === "string" && /^rtt:\d+$/.test(message)) {
+        socket.send(message);
       }
     });
   });
@@ -1363,6 +1366,9 @@ test("WebSSH reconnects after idle timeout with the installed renderer", async (
   const terminal = page.frameLocator('iframe[title="Hong Kong Edge 终端"]');
   const disconnect = terminal.getByRole("button", { name: "断开连接" });
   await expect(disconnect).toBeVisible();
+  if (archive.script.includes('"rtt"')) {
+    await expect(terminal.getByText(/终端延迟 \d+ ms/)).toBeVisible();
+  }
   await expect.poll(() => closeConnections.length).toBe(1);
   await closeConnections[0]("terminal idle timeout");
   await expect(terminal.getByText(/终端连接闲置超时.*秒后自动重连/)).toBeVisible();
@@ -1414,7 +1420,7 @@ for (const viewport of [
       contentType: "text/html",
       body: '<body style="background:#111318;color:#dde2ed;font:14px monospace"><pre>root@edge-hk:~# </pre><script>addEventListener("message", e => e.ports[0]?.postMessage({type:"ready"}));</script></body>',
     }));
-    await page.routeWebSocket("**/api/plugins/webssh/browser", (socket) => {
+    await page.routeWebSocket(/\/api\/plugins\/webssh\/browser(?:\?|$)/, (socket) => {
       socket.onMessage((message) => {
         if (message === "visual-webssh-ticket") socket.send("ready");
       });

@@ -1225,6 +1225,23 @@ describe("service management workbench", () => {
     })));
   });
 
+  it("keeps an OpenWrt probe domain empty when saving other settings", async () => {
+    const router = { ...onlineServer, name: "OpenWrt Router", xray_mode: "probe", install_platform: "openwrt",
+      domain: undefined, pull_address: "192.0.2.10" } as const;
+    mockServerReads([router]);
+    const put = vi.spyOn(api, "put").mockResolvedValue({ success: true });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "编辑 OpenWrt Router" }));
+    const dialog = screen.getByRole("dialog", { name: "编辑 OpenWrt Router" });
+    expect(within(dialog).getByRole("textbox", { name: "服务器域名（可选）" })).toHaveValue("");
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存更改" }));
+
+    await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/remote-servers/update", expect.objectContaining({
+      id: router.id, domain: "", pull_address: "",
+    })));
+  });
+
   it("loads and saves the existing Nginx reuse mode when editing", async () => {
     const reuseServer = { ...onlineServer, nginx_mode: "reuse_existing" as const };
     mockServerReads([reuseServer]);

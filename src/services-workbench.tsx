@@ -3113,7 +3113,7 @@ function formFromServer(server: ManagedServer): CreateServerForm {
     pullPort: String(server.pull_port || 23889),
     connectionMode: server.connection_mode || "websocket",
     listenPort: String(server.listen_port || 23889),
-    domain: server.domain ?? (server.pull_address ?? ""),
+    domain: server.domain ?? (isPortableServer(server) ? "" : server.pull_address ?? ""),
     xrayMode: server.xray_mode === "probe" ? "probe" : "embedded",
     nginxMode: server.nginx_mode || "managed",
     trafficLimitGB: bytesToGB(server.traffic_limit),

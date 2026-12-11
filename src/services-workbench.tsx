@@ -218,6 +218,7 @@ interface DeleteImpact {
   };
   counts?: DeleteImpactCounts;
   blocker?: string | null;
+  can_force_delete?: boolean;
   deletion_task?: {
     status?: DeleteTaskStatus;
     last_error?: string;
@@ -1951,14 +1952,24 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     setDeleteRefreshVersion(0);
   };
 
-  const deleteServer = async (shared = Boolean(deleting?.is_federated)) => {
+  const deleteServer = async (shared = Boolean(deleting?.is_federated), force = false) => {
     if (!deleting) return;
     setDeleteWorking(true);
     setDeleteError("");
     try {
-      const payload = shared || deleting.xray_mode === "probe" ? { id: deleting.id } : { id: deleting.id, uninstall_agent: true };
+      const payload = force
+        ? { id: deleting.id, force: true }
+        : shared || deleting.xray_mode === "probe"
+          ? { id: deleting.id }
+          : { id: deleting.id, uninstall_agent: true };
       const response = assertSuccess(await api.post<ActionResponse>("/api/admin/remote-servers/delete", payload), "删除服务器失败");
-      notify(response.message || (deleting.xray_mode === "probe" ? "已删除面板探针记录" : shared ? `已解除 ${deleting.name} 的共享接入` : `已卸载 ${deleting.name} 的 Agent 并删除关联数据`));
+      notify(response.message || (force
+        ? `已强制删除 ${deleting.name} 的面板记录`
+        : deleting.xray_mode === "probe"
+          ? "已删除面板探针记录"
+          : shared
+            ? `已解除 ${deleting.name} 的共享接入`
+            : `已卸载 ${deleting.name} 的 Agent 并删除关联数据`));
       setDeleting(null);
       setDeleteError("");
       setDeleteRefreshVersion(0);
@@ -2142,7 +2153,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
       }} /> : null}
       {details && detailsServer ? <ServerOperationsDialog key={`${details.server.id}-${details.initialTab}`} server={detailsServer} initialTab={details.initialTab} notify={notify} onClose={() => setDetails(null)} onChanged={refreshDetails} onUpgrade={(version) => requestAgentUpgrade([detailsServer], version)} /> : null}
       {credentials ? <CredentialsDialog value={credentials} notify={notify} onClose={() => setCredentials(null)} /> : null}
-      {deleting ? <DeleteServerDialog server={deleting} working={deleteWorking} error={deleteError} refreshVersion={deleteRefreshVersion} onCancel={closeDeleteServer} onConfirm={(shared) => void deleteServer(shared)} /> : null}
+      {deleting ? <DeleteServerDialog server={deleting} working={deleteWorking} error={deleteError} refreshVersion={deleteRefreshVersion} onCancel={closeDeleteServer} onConfirm={(shared, force) => void deleteServer(shared, force)} /> : null}
       {upgradeConfirm ? <ConfirmDialog title="升级 Agent" description={upgradeConfirm.length === 1 ? `${upgradeConfirm[0].server.name} 将从 ${upgradeConfirm[0].current === "未知" ? "未知版本" : `v${upgradeConfirm[0].current}`} 升级到 v${upgradeConfirm[0].latest}。升级期间 Agent 会短暂重启。` : `将把 ${upgradeConfirm.length} 台 Agent 升级到 ${[...new Set(upgradeConfirm.map((candidate) => `v${candidate.latest}`))].join("、")}。升级期间 Agent 会依次短暂重启。`} confirmLabel="确认升级" tone="primary" onCancel={() => setUpgradeConfirm(null)} onConfirm={() => { const targets = upgradeConfirm.map((candidate) => candidate.server); setUpgradeConfirm(null); void runUpgrade(targets); }} /> : null}
       {upgrade ? <UpgradeDialog state={upgrade} servers={servers} onClose={() => !upgrade.running && setUpgrade(null)} /> : null}
       {quickConfirm?.action === "stop" ? <ConfirmDialog title="暂停 Xray" description={`暂停 ${quickConfirm.server.name} 上的 Xray 会立即中断由它承载的连接。`} confirmLabel="确认暂停" working={Boolean(quickWorking)} onCancel={() => !quickWorking && setQuickConfirm(null)} onConfirm={() => void executeXrayAction(quickConfirm.server, "stop")} /> : null}
@@ -2157,12 +2168,17 @@ function DeleteServerDialog({ server, working, error, refreshVersion, onCancel, 
   error: string;
   refreshVersion: number;
   onCancel: () => void;
-  onConfirm: (shared: boolean) => void;
+  onConfirm: (shared: boolean, force?: boolean) => void;
 }) {
   const [impact, setImpact] = useState<DeleteImpact | null>(null);
   const [impactLoading, setImpactLoading] = useState(true);
   const [impactError, setImpactError] = useState("");
   const [impactReload, setImpactReload] = useState(0);
+  const [confirmMode, setConfirmMode] = useState<"normal" | "force">("normal");
+
+  useEffect(() => {
+    if (!working) setConfirmMode("normal");
+  }, [working]);
 
   useEffect(() => {
     let current = true;
@@ -2203,6 +2219,13 @@ function DeleteServerDialog({ server, working, error, refreshVersion, onCancel, 
           : ""
       : "");
   const confirmDisabled = working || impactLoading || Boolean(impactError) || Boolean(capabilityBlocker);
+  const canForceDelete = !shared && !probe && !remoteAlreadyUninstalled && !impactLoading && !impactError
+    && (impact?.can_force_delete === true
+      || (!impact?.blocker && (!online || uninstallSupport === false || taskAlreadyRunning || Boolean(error))));
+  const triggerConfirm = (isShared: boolean, force = false) => {
+    setConfirmMode(force ? "force" : "normal");
+    onConfirm(isShared, force);
+  };
   const counts = impact?.counts;
   const trafficCount = typeof counts?.stat_records === "number" ? counts.stat_records : sumKnownCounts(counts, [
     "node_traffic", "user_traffic", "user_email_traffic", "traffic_snapshots", "node_traffic_snapshots",
@@ -2293,13 +2316,25 @@ function DeleteServerDialog({ server, working, error, refreshVersion, onCancel, 
         </span>
       </div> : null}
 
-      {capabilityBlocker ? <div className="service-delete-blocker" role="alert"><TriangleAlert size={17} /><span><strong>暂时无法删除</strong><small>{capabilityBlocker}</small></span></div> : uninstallSupport == null && !shared && !probe && !impactLoading && !impactError ? <div className="service-delete-capability-note"><RefreshCw size={15} /><span>删除时将再次检测 Agent 的安全卸载能力。</span></div> : null}
+      {capabilityBlocker ? <div className="service-delete-blocker" role="alert"><TriangleAlert size={17} /><span><strong>{canForceDelete ? "无法安全卸载远端 Agent" : "暂时无法删除"}</strong><small>{capabilityBlocker}</small></span></div> : uninstallSupport == null && !shared && !probe && !impactLoading && !impactError ? <div className="service-delete-capability-note"><RefreshCw size={15} /><span>删除时将再次检测 Agent 的安全卸载能力。</span></div> : null}
 
       {error ? <div className="service-delete-error" role="alert"><TriangleAlert size={16} /><span>{error}</span></div> : null}
+
+      {canForceDelete ? <section className="service-delete-force-box" aria-label="强制仅删除面板记录">
+        <TriangleAlert size={17} />
+        <div>
+          <strong>服务器已到期销毁或永久失联？</strong>
+          <small>强制删除仅会移除面板记录及上述关联数据，不会操作远端主机；若原机器日后恢复上线，需手动卸载旧 Agent。</small>
+        </div>
+        <Button type="button" variant="danger" onClick={() => triggerConfirm(false, true)} disabled={working}>
+          {working && confirmMode === "force" ? <Spinner label="正在强制删除面板记录" /> : <><Trash2 size={16} />强制仅删除面板记录</>}
+        </Button>
+      </section> : null}
+
       <div className="dialog-actions service-delete-actions">
-        <small>{shared ? "解除后可由拥有方重新分享接入" : "删除过程失败时，服务器记录会保留以便重试"}</small>
+        <small>{shared ? "解除后可由拥有方重新分享接入" : canForceDelete ? "若机器仍能恢复在线，建议先恢复 Agent 再完整卸载" : "删除过程失败时，服务器记录会保留以便重试"}</small>
         <Button type="button" variant="secondary" onClick={onCancel} disabled={working}>取消</Button>
-        <Button type="button" variant="danger" onClick={() => onConfirm(shared)} disabled={confirmDisabled}>{working ? <Spinner label={shared ? "正在解除共享接入" : remoteAlreadyUninstalled ? "正在清理面板数据" : "正在卸载并删除"} /> : <><Trash2 size={16} />{confirmLabel}</>}</Button>
+        <Button type="button" variant="danger" onClick={() => triggerConfirm(shared)} disabled={confirmDisabled}>{working && confirmMode === "normal" ? <Spinner label={shared ? "正在解除共享接入" : remoteAlreadyUninstalled ? "正在清理面板数据" : "正在卸载并删除"} /> : <><Trash2 size={16} />{confirmLabel}</>}</Button>
       </div>
     </Dialog>
   );

@@ -1118,6 +1118,22 @@
 .service-delete-blocker { margin-top: 11px; color: var(--red); background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 30%, var(--border)); }
 .service-delete-capability-note { margin-top: 11px; align-items: center; color: var(--text-soft); background: var(--surface-muted); }
 .service-delete-error { margin-top: 11px; color: var(--red); background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 34%, var(--border)); overflow-wrap: anywhere; }
+.service-delete-force-box {
+  margin-top: 11px;
+  padding: 11px 12px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border: 1px solid color-mix(in srgb, var(--amber) 36%, var(--border));
+  border-radius: 6px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--amber-soft) 72%, var(--surface-raised));
+}
+.service-delete-force-box > svg { flex: 0 0 auto; color: var(--amber); }
+.service-delete-force-box > div { min-width: 0; flex: 1; display: grid; gap: 3px; }
+.service-delete-force-box strong { font-size: 13.5px; color: var(--text); }
+.service-delete-force-box small { color: var(--text-soft); font-size: 12.5px; line-height: 1.5; }
+.service-delete-force-box .button { flex: 0 0 auto; }
 
 .service-delete-actions {
   position: sticky;
@@ -1595,6 +1611,8 @@
   .service-delete-scope,
   .service-delete-scope + .service-delete-scope { padding: 13px 2px; border-left: 0; }
   .service-delete-scope + .service-delete-scope { border-top: 1px solid var(--border); }
+  .service-delete-force-box { flex-wrap: wrap; align-items: flex-start; }
+  .service-delete-force-box .button { width: 100%; justify-content: center; }
   .service-delete-actions { align-items: stretch; flex-wrap: wrap; }
   .service-delete-actions > small { width: 100%; margin: 0 0 3px; }
   .service-delete-actions .button { flex: 1 1 0; justify-content: center; }

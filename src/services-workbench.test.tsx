@@ -1514,6 +1514,46 @@ describe("service management workbench", () => {
     expect(within(dialog).getByRole("button", { name: "完成删除" })).toBeDisabled();
   });
 
+  it("allows force-deleting an offline owned server record when the remote host is gone", async () => {
+    mockServerReads([offlineServer], { deleteImpact: {
+      success: true,
+      server: { id: 12, name: "Edge Tokyo", ownership: "owned", online: false, agent_uninstall_v2: null, xray_mode: "embedded" },
+      counts: { nodes: 2, total: 5 },
+      blocker: "Agent 当前不在线，无法确认并执行完整卸载",
+      can_force_delete: true,
+    } });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true, message: "已强制仅删除面板服务器记录（未卸载远端 Agent）" });
+    const notify = vi.fn();
+    render(<ServicesWorkbenchPage notify={notify} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "删除 Edge Tokyo" }));
+    const dialog = screen.getByRole("dialog", { name: "删除服务器" });
+    expect(await within(dialog).findByText("Agent 当前不在线，无法确认并执行完整卸载")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "卸载 Agent 并删除" })).toBeDisabled();
+    const forceButton = within(dialog).getByRole("button", { name: "强制仅删除面板记录" });
+    expect(forceButton).toBeEnabled();
+    fireEvent.click(forceButton);
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/delete", { id: 12, force: true }));
+    expect(notify).toHaveBeenCalledWith("已强制仅删除面板服务器记录（未卸载远端 Agent）");
+  });
+
+  it("does not allow force-delete when blocked by forwarding conflicts", async () => {
+    mockServerReads([offlineServer], { deleteImpact: {
+      success: true,
+      server: { id: 12, name: "Edge Tokyo", ownership: "owned", online: false, agent_uninstall_v2: null, xray_mode: "embedded" },
+      counts: { nodes: 2, total: 5 },
+      blocker: "服务器仍被转发模板、转发规则或端口分配使用，请先移除相关配置",
+      can_force_delete: false,
+    } });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "删除 Edge Tokyo" }));
+    const dialog = screen.getByRole("dialog", { name: "删除服务器" });
+    expect(await within(dialog).findByText("服务器仍被转发模板、转发规则或端口分配使用，请先移除相关配置")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "强制仅删除面板记录" })).not.toBeInTheDocument();
+  });
+
   it("treats SSE error events as failures", () => {
     expect(() => parseSSELog('data: {"type":"error","message":"Agent 不可达"}\n\n')).toThrow("Agent 不可达");
   });

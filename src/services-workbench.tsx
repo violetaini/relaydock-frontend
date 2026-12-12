@@ -218,7 +218,18 @@ interface DeleteImpact {
   };
   counts?: DeleteImpactCounts;
   blocker?: string | null;
+  conflicts?: {
+    tunnel_templates?: Array<{ id?: number; public_id?: string; name?: string }>;
+    forwards?: Array<{ id?: number; public_id?: string; username?: string; name?: string; desired_state?: string; observed_state?: string; last_error?: string }>;
+    port_allocations?: number;
+    packages?: string[];
+    tunnel_template_packages?: string[];
+    direct_node_grants?: number;
+    user_created_nodes?: number;
+    duplicate_server_names?: boolean;
+  };
   can_force_delete?: boolean;
+  can_cleanup_forwarding?: boolean;
   deletion_task?: {
     status?: DeleteTaskStatus;
     last_error?: string;
@@ -2153,7 +2164,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
       }} /> : null}
       {details && detailsServer ? <ServerOperationsDialog key={`${details.server.id}-${details.initialTab}`} server={detailsServer} initialTab={details.initialTab} notify={notify} onClose={() => setDetails(null)} onChanged={refreshDetails} onUpgrade={(version) => requestAgentUpgrade([detailsServer], version)} /> : null}
       {credentials ? <CredentialsDialog value={credentials} notify={notify} onClose={() => setCredentials(null)} /> : null}
-      {deleting ? <DeleteServerDialog server={deleting} working={deleteWorking} error={deleteError} refreshVersion={deleteRefreshVersion} onCancel={closeDeleteServer} onConfirm={(shared, force) => void deleteServer(shared, force)} /> : null}
+      {deleting ? <DeleteServerDialog server={deleting} working={deleteWorking} error={deleteError} refreshVersion={deleteRefreshVersion} notify={notify} onCancel={closeDeleteServer} onConfirm={(shared, force) => void deleteServer(shared, force)} /> : null}
       {upgradeConfirm ? <ConfirmDialog title="升级 Agent" description={upgradeConfirm.length === 1 ? `${upgradeConfirm[0].server.name} 将从 ${upgradeConfirm[0].current === "未知" ? "未知版本" : `v${upgradeConfirm[0].current}`} 升级到 v${upgradeConfirm[0].latest}。升级期间 Agent 会短暂重启。` : `将把 ${upgradeConfirm.length} 台 Agent 升级到 ${[...new Set(upgradeConfirm.map((candidate) => `v${candidate.latest}`))].join("、")}。升级期间 Agent 会依次短暂重启。`} confirmLabel="确认升级" tone="primary" onCancel={() => setUpgradeConfirm(null)} onConfirm={() => { const targets = upgradeConfirm.map((candidate) => candidate.server); setUpgradeConfirm(null); void runUpgrade(targets); }} /> : null}
       {upgrade ? <UpgradeDialog state={upgrade} servers={servers} onClose={() => !upgrade.running && setUpgrade(null)} /> : null}
       {quickConfirm?.action === "stop" ? <ConfirmDialog title="暂停 Xray" description={`暂停 ${quickConfirm.server.name} 上的 Xray 会立即中断由它承载的连接。`} confirmLabel="确认暂停" working={Boolean(quickWorking)} onCancel={() => !quickWorking && setQuickConfirm(null)} onConfirm={() => void executeXrayAction(quickConfirm.server, "stop")} /> : null}
@@ -2162,11 +2173,12 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
   );
 }
 
-function DeleteServerDialog({ server, working, error, refreshVersion, onCancel, onConfirm }: {
+function DeleteServerDialog({ server, working, error, refreshVersion, notify, onCancel, onConfirm }: {
   server: ManagedServer;
   working: boolean;
   error: string;
   refreshVersion: number;
+  notify: Notify;
   onCancel: () => void;
   onConfirm: (shared: boolean, force?: boolean) => void;
 }) {
@@ -2175,6 +2187,9 @@ function DeleteServerDialog({ server, working, error, refreshVersion, onCancel, 
   const [impactError, setImpactError] = useState("");
   const [impactReload, setImpactReload] = useState(0);
   const [confirmMode, setConfirmMode] = useState<"normal" | "force">("normal");
+  const [cleanupWorking, setCleanupWorking] = useState(false);
+  const [cleanupError, setCleanupError] = useState("");
+  const busy = working || cleanupWorking;
 
   useEffect(() => {
     if (!working) setConfirmMode("normal");
@@ -2218,13 +2233,33 @@ function DeleteServerDialog({ server, working, error, refreshVersion, onCancel, 
           ? "当前 Agent 版本或运行环境不支持安全卸载。请先升级 Agent 或修复运行环境后重试。"
           : ""
       : "");
-  const confirmDisabled = working || impactLoading || Boolean(impactError) || Boolean(capabilityBlocker);
+  const confirmDisabled = busy || impactLoading || Boolean(impactError) || Boolean(capabilityBlocker);
   const canForceDelete = !shared && !probe && !remoteAlreadyUninstalled && !impactLoading && !impactError
     && (impact?.can_force_delete === true
       || (!impact?.blocker && (!online || uninstallSupport === false || taskAlreadyRunning || Boolean(error))));
+  const canCleanupForwarding = !shared && !probe && !impactLoading && !impactError && impact?.can_cleanup_forwarding === true;
+  const conflicts = impact?.conflicts;
   const triggerConfirm = (isShared: boolean, force = false) => {
     setConfirmMode(force ? "force" : "normal");
     onConfirm(isShared, force);
+  };
+  const cleanupForwarding = async () => {
+    setCleanupWorking(true);
+    setCleanupError("");
+    try {
+      const response = assertSuccess(
+        await api.post<ActionResponse>("/api/admin/remote-servers/cleanup-forwarding", { id: server.id }),
+        "清理关联转发配置失败",
+      );
+      notify(response.message || "已清理关联转发配置");
+      setImpactReload((version) => version + 1);
+    } catch (reason) {
+      const message = messageFrom(reason, "清理关联转发配置失败");
+      setCleanupError(message);
+      notify(message, "error");
+    } finally {
+      setCleanupWorking(false);
+    }
   };
   const counts = impact?.counts;
   const trafficCount = typeof counts?.stat_records === "number" ? counts.stat_records : sumKnownCounts(counts, [
@@ -2265,7 +2300,7 @@ function DeleteServerDialog({ server, working, error, refreshVersion, onCancel, 
       title={shared ? "解除共享接入" : "删除服务器"}
       description={shared ? "仅解除当前控制端与共享服务器的关联。" : "将卸载远端 Agent，并永久删除控制端关联数据。"}
       onClose={onCancel}
-      dismissible={!working}
+      dismissible={!busy}
       wide
     >
       <div className={`service-delete-summary ${shared ? "is-shared" : ""}`}>
@@ -2316,7 +2351,20 @@ function DeleteServerDialog({ server, working, error, refreshVersion, onCancel, 
         </span>
       </div> : null}
 
-      {capabilityBlocker ? <div className="service-delete-blocker" role="alert"><TriangleAlert size={17} /><span><strong>{canForceDelete ? "无法安全卸载远端 Agent" : "暂时无法删除"}</strong><small>{capabilityBlocker}</small></span></div> : uninstallSupport == null && !shared && !probe && !impactLoading && !impactError ? <div className="service-delete-capability-note"><RefreshCw size={15} /><span>删除时将再次检测 Agent 的安全卸载能力。</span></div> : null}
+      {capabilityBlocker ? <div className="service-delete-blocker" role="alert"><TriangleAlert size={17} /><span><strong>{canForceDelete ? "无法安全卸载远端 Agent" : "暂时无法删除"}</strong><small>{capabilityBlocker}</small>{conflicts ? <ul className="service-delete-conflict-list">{conflicts.tunnel_templates?.length ? <li>转发模板：{conflicts.tunnel_templates.map((item) => item.name || item.public_id).join("、")}</li> : null}{conflicts.forwards?.length ? <li>用户转发：{conflicts.forwards.map((item) => `${item.username ? `${item.username}/` : ""}${item.name || item.public_id}${item.desired_state === "deleted" || item.observed_state === "cleanup_pending" ? "（等待清理）" : ""}`).join("、")}</li> : null}{conflicts.port_allocations ? <li>端口分配：{conflicts.port_allocations} 条</li> : null}{conflicts.tunnel_template_packages?.length ? <li>关联套餐（引用了上述转发模板）：{conflicts.tunnel_template_packages.join("、")}</li> : null}{conflicts.packages?.length ? <li>直接关联套餐：{conflicts.packages.join("、")}</li> : null}{conflicts.direct_node_grants ? <li>未撤回/未对齐节点直连授权：{conflicts.direct_node_grants} 条</li> : null}{conflicts.user_created_nodes ? <li>用户自建节点记录：{conflicts.user_created_nodes} 条</li> : null}</ul> : null}</span></div> : uninstallSupport == null && !shared && !probe && !impactLoading && !impactError ? <div className="service-delete-capability-note"><RefreshCw size={15} /><span>删除时将再次检测 Agent 的安全卸载能力。</span></div> : null}
+
+      {cleanupError ? <div className="service-delete-error" role="alert"><TriangleAlert size={16} /><span>{cleanupError}</span></div> : null}
+
+      {canCleanupForwarding ? <section className="service-delete-force-box" aria-label="清理关联转发配置">
+        <TriangleAlert size={17} />
+        <div>
+          <strong>服务器已离线且存在转发占用？</strong>
+          <small>可一键清理涉及此服务器的用户转发（仍在线的跳节点将安全移除规则）、孤立端口占用及未绑定套餐的转发模板，解除占用后再强制删除面板记录。</small>
+        </div>
+        <Button type="button" variant="danger" onClick={() => void cleanupForwarding()} disabled={busy}>
+          {cleanupWorking ? <Spinner label="正在清理转发占用" /> : <><Trash2 size={16} />一键清理关联转发占用</>}
+        </Button>
+      </section> : null}
 
       {error ? <div className="service-delete-error" role="alert"><TriangleAlert size={16} /><span>{error}</span></div> : null}
 
@@ -2326,14 +2374,14 @@ function DeleteServerDialog({ server, working, error, refreshVersion, onCancel, 
           <strong>服务器已到期销毁或永久失联？</strong>
           <small>强制删除仅会移除面板记录及上述关联数据，不会操作远端主机；若原机器日后恢复上线，需手动卸载旧 Agent。</small>
         </div>
-        <Button type="button" variant="danger" onClick={() => triggerConfirm(false, true)} disabled={working}>
+        <Button type="button" variant="danger" onClick={() => triggerConfirm(false, true)} disabled={busy}>
           {working && confirmMode === "force" ? <Spinner label="正在强制删除面板记录" /> : <><Trash2 size={16} />强制仅删除面板记录</>}
         </Button>
       </section> : null}
 
       <div className="dialog-actions service-delete-actions">
         <small>{shared ? "解除后可由拥有方重新分享接入" : canForceDelete ? "若机器仍能恢复在线，建议先恢复 Agent 再完整卸载" : "删除过程失败时，服务器记录会保留以便重试"}</small>
-        <Button type="button" variant="secondary" onClick={onCancel} disabled={working}>取消</Button>
+        <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>取消</Button>
         <Button type="button" variant="danger" onClick={() => triggerConfirm(shared)} disabled={confirmDisabled}>{working && confirmMode === "normal" ? <Spinner label={shared ? "正在解除共享接入" : remoteAlreadyUninstalled ? "正在清理面板数据" : "正在卸载并删除"} /> : <><Trash2 size={16} />{confirmLabel}</>}</Button>
       </div>
     </Dialog>

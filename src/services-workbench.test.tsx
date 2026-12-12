@@ -1554,6 +1554,59 @@ describe("service management workbench", () => {
     expect(within(dialog).queryByRole("button", { name: "强制仅删除面板记录" })).not.toBeInTheDocument();
   });
 
+  it("allows one-click cleanup of forwarding conflicts on an offline server before force deletion", async () => {
+    let impactCall = 0;
+    const baseGet = mockServerReads([offlineServer]);
+    baseGet.mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/remote-servers") return { success: true, servers: [offlineServer] } as T;
+      if (path.startsWith("/api/admin/remote-servers/delete-impact?server_id=")) {
+        impactCall += 1;
+        if (impactCall === 1) {
+          return {
+            success: true,
+            server: { id: 12, name: "Edge Tokyo", ownership: "owned", online: false, agent_uninstall_v2: null, xray_mode: "embedded" },
+            counts: { nodes: 2, total: 5 },
+            blocker: "服务器仍被以下转发配置占用：转发模板（日韩中转）、用户转发（alice/rule1（等待清理）），请先移除相关配置",
+            conflicts: {
+              tunnel_templates: [{ id: 3, public_id: "tpl_3", name: "日韩中转" }],
+              forwards: [{ id: 9, public_id: "fwd_9", username: "alice", name: "rule1", desired_state: "deleted", observed_state: "cleanup_pending" }],
+              port_allocations: 1,
+            },
+            can_cleanup_forwarding: true,
+          } as T;
+        }
+        return {
+          success: true,
+          server: { id: 12, name: "Edge Tokyo", ownership: "owned", online: false, agent_uninstall_v2: null, xray_mode: "embedded" },
+          counts: { nodes: 2, total: 5 },
+          blocker: "Agent 当前不在线，无法确认并执行完整卸载",
+          can_force_delete: true,
+        } as T;
+      }
+      if (path.startsWith("/api/admin/plugins")) return { plugins: [] } as T;
+      throw new Error(`unexpected GET ${path}`);
+    });
+    const post = vi.spyOn(api, "post").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/remote-servers/cleanup-forwarding") {
+        return { success: true, message: "已清理该服务器的关联转发配置，可继续强制删除面板记录" } as T;
+      }
+      return { success: true, message: "已强制仅删除面板服务器记录（未卸载远端 Agent）" } as T;
+    });
+    const notify = vi.fn();
+    render(<ServicesWorkbenchPage notify={notify} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "删除 Edge Tokyo" }));
+    const dialog = screen.getByRole("dialog", { name: "删除服务器" });
+    expect(await within(dialog).findByText(/转发模板：日韩中转/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/用户转发：alice\/rule1（等待清理）/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "一键清理关联转发占用" }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/cleanup-forwarding", { id: 12 }));
+    const forceButton = await within(dialog).findByRole("button", { name: "强制仅删除面板记录" });
+    fireEvent.click(forceButton);
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/delete", { id: 12, force: true }));
+  });
+
   it("treats SSE error events as failures", () => {
     expect(() => parseSSELog('data: {"type":"error","message":"Agent 不可达"}\n\n')).toThrow("Agent 不可达");
   });

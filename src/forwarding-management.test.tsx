@@ -1263,4 +1263,40 @@ describe("administrator tunnel composition", () => {
     expect(del).toHaveBeenNthCalledWith(1, "/api/admin/users/alice/tunnel-grants/grant_1", undefined, expect.objectContaining({ idempotencyKey: expect.any(String) }));
     expect(del).toHaveBeenNthCalledWith(2, "/api/admin/users/bob/tunnel-grants/grant_2", undefined, expect.objectContaining({ idempotencyKey: expect.any(String) }));
   });
+
+  it("displays cleanup_pending forwards in admin view and invokes force-cleanup", async () => {
+    const notify = vi.fn();
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/remote-servers") return { servers: [{ id: 2, name: "Dead VPS", status: "offline" }] } as T;
+      if (path === "/api/admin/tunnel-templates") return { templates: [] } as T;
+      if (path === "/api/admin/users") return { users: [{ username: "alice", role: "user" }] } as T;
+      if (path === "/api/admin/forwards") return { forwards: [{
+        id: "fwd_stuck",
+        name: "stuck-rule",
+        username: "alice",
+        desired_state: "deleted",
+        observed_state: "cleanup_pending",
+        hops: [{ id: 1, server_id: 2, server_name: "Dead VPS", position: 0 }],
+      }] } as T;
+      return {} as T;
+    });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
+
+    render(<ForwardingManagement isAdmin currentUsername="admin" notify={notify} />);
+
+    fireEvent.click(await screen.findByRole("tab", { name: /全部转发/ }));
+    expect(await screen.findByText("stuck-rule")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getByText("等待清理")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "删除 stuck-rule" }));
+    const dialog = await screen.findByRole("dialog", { name: "强制清理用户转发" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "强制清理并删除" }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith(
+      "/api/admin/forwards/fwd_stuck/force-cleanup",
+      {},
+      expect.objectContaining({ idempotencyKey: expect.any(String) }),
+    ));
+    expect(notify).toHaveBeenCalledWith("转发已强制清理");
+  });
 });

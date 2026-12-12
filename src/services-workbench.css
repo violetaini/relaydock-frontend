@@ -1116,6 +1116,7 @@
 .service-delete-task-status.is-agent_uninstalled { color: var(--green); background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 28%, var(--border)); }
 .service-delete-task-status.is-failed { color: var(--red); background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 30%, var(--border)); }
 .service-delete-blocker { margin-top: 11px; color: var(--red); background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 30%, var(--border)); }
+.service-delete-conflict-list { margin: 6px 0 0; padding-left: 16px; display: grid; gap: 2px; font-size: 12px; color: var(--text-soft); }
 .service-delete-capability-note { margin-top: 11px; align-items: center; color: var(--text-soft); background: var(--surface-muted); }
 .service-delete-error { margin-top: 11px; color: var(--red); background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 34%, var(--border)); overflow-wrap: anywhere; }
 .service-delete-force-box {

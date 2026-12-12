@@ -2312,6 +2312,33 @@ for (const viewport of [
     await expectViewportIntegrity(page, `${viewport.name} existing Nginx service lock`);
   });
 
+  test(`permanent deletion previews package removal on ${viewport.name}`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await mockAPI(page);
+    await page.route("**/api/admin/remote-servers/delete-impact?*", (route) => {
+      const permanent = new URL(route.request().url()).searchParams.get("permanent") === "true";
+      return route.fulfill({ json: {
+        success: true,
+        server: { id: 1, name: "Hong Kong Edge", ownership: "owned", online: true, agent_uninstall_v2: true },
+        counts: { nodes: 6, subaccounts: 0, inbound_configs: 0, outbounds: 0, xray_snapshots: 16, batch_inbounds: 0, batch_outbounds: 0, stat_records: 440, total: 15979 },
+        conflicts: { packages: ["全球优质加速套餐"] },
+        blocker: permanent ? null : "移入回收站前需先解除套餐关联。勾选「直接彻底删除」可在删除时自动解绑。",
+      } });
+    });
+    await page.goto("/#/servers");
+    await page.getByRole("button", { name: "删除 Hong Kong Edge" }).click();
+    const dialog = page.getByRole("dialog", { name: "删除服务器" });
+    const confirm = dialog.getByRole("button", { name: "卸载 Agent 并删除" });
+    await expect(dialog.getByText(/直接关联套餐/)).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole("checkbox", { name: /直接彻底删除/ }).check();
+    await expect(dialog.getByText("将自动解绑套餐：全球优质加速套餐")).toBeVisible();
+    await expect(confirm).toBeEnabled();
+    await confirm.scrollIntoViewIfNeeded();
+    await expectViewportIntegrity(page, "permanent deletion");
+    await dialog.screenshot({ path: testInfo.outputPath("detach-package.png") });
+  });
+
   test(`complete server deletion stays readable on ${viewport.name}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await mockAPI(page);

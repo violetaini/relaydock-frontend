@@ -2217,7 +2217,7 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
     let current = true;
     setImpactLoading(true);
     setImpactError("");
-    void api.get<DeleteImpactResponse>(`/api/admin/remote-servers/delete-impact?server_id=${server.id}`)
+    void api.get<DeleteImpactResponse>(`/api/admin/remote-servers/delete-impact?server_id=${server.id}${permanent ? "&permanent=true" : ""}`)
       .then((response) => {
         if (!current) return;
         const checked = assertSuccess(response, "读取删除影响失败");
@@ -2232,7 +2232,7 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
         if (current) setImpactLoading(false);
       });
     return () => { current = false; };
-  }, [impactReload, refreshVersion, server.id]);
+  }, [impactReload, refreshVersion, server.id, permanent]);
 
   const ownership = impact?.server?.ownership ?? (server.is_federated ? "shared" : "owned");
   const shared = ownership === "shared";
@@ -2257,6 +2257,8 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
       || (!impact?.blocker && (!online || uninstallSupport === false || taskAlreadyRunning || Boolean(error))));
   const canCleanupForwarding = !shared && !probe && !impactLoading && !impactError && impact?.can_cleanup_forwarding === true;
   const conflicts = impact?.conflicts;
+  const detachPackages = permanent && !impactLoading && !impactError && (!capabilityBlocker || canForceDelete)
+    ? conflicts?.packages : undefined;
   const triggerConfirm = (isShared: boolean, force = false) => {
     setConfirmMode(force ? "force" : "normal");
     onConfirm(isShared, force, permanent);
@@ -2316,7 +2318,7 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
   return (
     <Dialog
       title={shared ? "解除共享接入" : "删除服务器"}
-      description={shared ? "仅解除当前关联。" : "移除服务器并默认暂存至回收站。"}
+      description={shared ? "仅解除当前关联。" : permanent ? "永久删除服务器及关联数据，无法恢复。" : "移除服务器并默认暂存至回收站。"}
       onClose={onCancel}
       dismissible={!busy}
       wide
@@ -2325,7 +2327,7 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
         <span>{shared ? <Cloud size={22} /> : <TriangleAlert size={22} />}</span>
         <div>
           <strong>{shared ? `解除“${server.name}”的共享接入` : `删除“${server.name}”`}</strong>
-          <p>{shared ? "仅移除本地映射，不影响远端服务。" : probe ? "清除探针记录；请在服务器上执行下方命令卸载探针。" : "先卸载远端 Agent，控制端数据默认保留在回收站中。"}</p>
+          <p>{shared ? "仅移除本地映射，不影响远端服务。" : probe ? "清除探针记录；请在服务器上执行下方命令卸载探针。" : permanent ? "删除后无法从回收站恢复，请核对以下影响范围。" : "先卸载远端 Agent，控制端数据默认保留在回收站中。"}</p>
         </div>
       </div>
 
@@ -2369,7 +2371,12 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
         </span>
       </div> : null}
 
-      {capabilityBlocker ? <div className="service-delete-blocker" role="alert"><TriangleAlert size={17} /><span><strong>{canForceDelete ? "无法安全卸载远端 Agent" : "暂时无法删除"}</strong><small>{capabilityBlocker}</small>{conflicts ? <ul className="service-delete-conflict-list">{conflicts.tunnel_templates?.length ? <li>转发模板：{conflicts.tunnel_templates.map((item) => item.name || item.public_id).join("、")}</li> : null}{conflicts.forwards?.length ? <li>用户转发：{conflicts.forwards.map((item) => `${item.username ? `${item.username}/` : ""}${item.name || item.public_id}${item.desired_state === "deleted" || item.observed_state === "cleanup_pending" ? "（等待清理）" : ""}`).join("、")}</li> : null}{conflicts.port_allocations ? <li>端口分配：{conflicts.port_allocations} 条</li> : null}{conflicts.tunnel_template_packages?.length ? <li>关联套餐（引用了上述转发模板）：{conflicts.tunnel_template_packages.join("、")}</li> : null}{conflicts.packages?.length ? <li>直接关联套餐：{conflicts.packages.join("、")}</li> : null}{conflicts.direct_node_grants ? <li>未撤回/未对齐节点直连授权：{conflicts.direct_node_grants} 条</li> : null}{conflicts.user_created_nodes ? <li>用户自建节点记录：{conflicts.user_created_nodes} 条</li> : null}</ul> : null}</span></div> : uninstallSupport == null && !shared && !probe && !impactLoading && !impactError ? <div className="service-delete-capability-note"><RefreshCw size={15} /><span>删除时将再次检测 Agent 的安全卸载能力。</span></div> : null}
+      {detachPackages?.length ? <div className="service-delete-runtime-note" role="note">
+        <TriangleAlert size={16} />
+        <span><strong>将自动解绑套餐：{detachPackages.join("、")}</strong><br />仅移除本服务器的授权和节点。套餐及其他服务器配置保留，套餐用户将无法再使用这些节点。</span>
+      </div> : null}
+
+      {capabilityBlocker ? <div className="service-delete-blocker" role="alert"><TriangleAlert size={17} /><span><strong>{canForceDelete ? "无法安全卸载远端 Agent" : "暂时无法删除"}</strong><small>{capabilityBlocker}</small>{conflicts ? <ul className="service-delete-conflict-list">{conflicts.tunnel_templates?.length ? <li>转发模板：{conflicts.tunnel_templates.map((item) => item.name || item.public_id).join("、")}</li> : null}{conflicts.forwards?.length ? <li>用户转发：{conflicts.forwards.map((item) => `${item.username ? `${item.username}/` : ""}${item.name || item.public_id}${item.desired_state === "deleted" || item.observed_state === "cleanup_pending" ? "（等待清理）" : ""}`).join("、")}</li> : null}{conflicts.port_allocations ? <li>端口分配：{conflicts.port_allocations} 条</li> : null}{conflicts.tunnel_template_packages?.length ? <li>关联套餐（引用了上述转发模板）：{conflicts.tunnel_template_packages.join("、")}</li> : null}{!detachPackages?.length && conflicts.packages?.length ? <li>直接关联套餐：{conflicts.packages.join("、")}</li> : null}{conflicts.direct_node_grants ? <li>未撤回/未对齐节点直连授权：{conflicts.direct_node_grants} 条</li> : null}{conflicts.user_created_nodes ? <li>用户自建节点记录：{conflicts.user_created_nodes} 条</li> : null}</ul> : null}</span></div> : uninstallSupport == null && !shared && !probe && !impactLoading && !impactError ? <div className="service-delete-capability-note"><RefreshCw size={15} /><span>删除时将再次检测 Agent 的安全卸载能力。</span></div> : null}
 
       {cleanupError ? <div className="service-delete-error" role="alert"><TriangleAlert size={16} /><span>{cleanupError}</span></div> : null}
 
@@ -2400,7 +2407,7 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
       <div className="dialog-actions service-delete-actions">
         {!shared && !probe ? (
           <label className="service-delete-permanent-toggle">
-            <input type="checkbox" checked={permanent} onChange={(event) => setPermanent(event.target.checked)} disabled={busy} />
+            <input type="checkbox" checked={permanent} onChange={(event) => { setImpactLoading(true); setImpact(null); setPermanent(event.target.checked); }} disabled={busy} />
             <span>直接彻底删除（不进回收站）</span>
           </label>
         ) : (

@@ -1538,6 +1538,43 @@ describe("service management workbench", () => {
     expect(notify).toHaveBeenCalledWith("已强制仅删除面板服务器记录（未卸载远端 Agent）");
   });
 
+  it("rechecks the permanent delete impact and names the packages that will be detached", async () => {
+    const impact = {
+      success: true, server: { id: 11, ownership: "owned", online: true, agent_uninstall_v2: true },
+      conflicts: { packages: ["全球优质加速套餐"] }, counts: { nodes: 6, total: 15979 },
+    };
+    const get = mockServerReads([onlineServer]);
+    const normalGet = get.getMockImplementation()!;
+    get.mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path.startsWith("/api/admin/remote-servers/delete-impact?")) {
+        return { ...impact, blocker: path.endsWith("&permanent=true") ? null : "请先解除套餐关联" } as T;
+      }
+      return normalGet(path) as Promise<T>;
+    });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "删除 Edge Hong Kong" }));
+    const dialog = within(screen.getByRole("dialog", { name: "删除服务器" }));
+    const toggle = dialog.getByRole("checkbox", { name: /直接彻底删除/ });
+    const remove = dialog.getByRole("button", { name: "卸载 Agent 并删除" });
+    await dialog.findByText("请先解除套餐关联");
+    expect(remove).toBeDisabled();
+    fireEvent.click(toggle);
+    expect(remove).toBeDisabled();
+    await dialog.findByText("将自动解绑套餐：全球优质加速套餐");
+    expect(remove).toBeEnabled();
+    fireEvent.click(toggle);
+    await dialog.findByText("请先解除套餐关联");
+    expect(remove).toBeDisabled();
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    await dialog.findByText("将自动解绑套餐：全球优质加速套餐");
+    fireEvent.click(remove);
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/delete", {
+      id: 11, uninstall_agent: true, permanent: true,
+    }));
+  });
+
   it("does not allow force-delete when blocked by forwarding conflicts", async () => {
     mockServerReads([offlineServer], { deleteImpact: {
       success: true,
@@ -2505,6 +2542,7 @@ describe("service management workbench", () => {
     const deleteDialog = screen.getByRole("dialog", { name: "删除服务器" });
     const permanentBox = await within(deleteDialog).findByRole("checkbox", { name: /直接彻底删除/ });
     fireEvent.click(permanentBox);
+    await waitFor(() => expect(within(deleteDialog).getByRole("button", { name: "卸载 Agent 并删除" })).toBeEnabled());
     fireEvent.click(within(deleteDialog).getByRole("button", { name: "卸载 Agent 并删除" }));
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/delete", { id: 11, uninstall_agent: true, permanent: true }),

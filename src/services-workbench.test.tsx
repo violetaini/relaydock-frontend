@@ -2454,4 +2454,88 @@ describe("service management workbench", () => {
     await screen.findByText("Edge Hong Kong");
     expect(screen.queryByRole("button", { name: "进入 Edge Hong Kong SSH" })).not.toBeInTheDocument();
   });
+
+  it("supports permanent deletion toggle and managing recycle bin restore, adopt, and purge", async () => {
+    const get = vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/remote-servers") {
+        return { success: true, servers: [onlineServer], recycle_bin_count: 1 } as T;
+      }
+      if (path === "/api/admin/remote-servers/recycle-bin") {
+        return {
+          success: true,
+          retention_days: 7,
+          servers: [
+            {
+              ...offlineServer,
+              id: 99,
+              name: "Recycled Tokyo",
+              nodes_count: 3,
+              inbounds_count: 4,
+              traffic_used: 1024 * 1024 * 1024,
+              has_xray_snapshot: true,
+              deleted_at: "2026-12-10T10:00:00Z",
+              purge_after: "2026-12-17T10:00:00Z",
+              delete_reason: "强制仅删面板记录",
+            },
+          ],
+        } as T;
+      }
+      if (path.startsWith("/api/admin/remote-servers/delete-impact?server_id=")) {
+        return {
+          success: true,
+          server: { id: 11, name: "Edge Hong Kong", ownership: "owned", online: true, agent_uninstall_v2: true, xray_mode: "embedded" },
+          counts: { total: 1 },
+          blocker: null,
+        } as T;
+      }
+      if (path.startsWith("/api/admin/plugins")) return { plugins: [] } as T;
+      throw new Error(`unexpected GET ${path}`);
+    });
+    const post = vi.spyOn(api, "post").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/remote-servers/recycle-bin/restore") {
+        return { success: true, message: "ok", server: offlineServer, install_command: "" } as T;
+      }
+      return { success: true, message: "ok" } as T;
+    });
+    const notify = vi.fn();
+    render(<ServicesWorkbenchPage notify={notify} />);
+
+    // Open delete dialog and opt into permanent delete
+    fireEvent.click(await screen.findByRole("button", { name: "删除 Edge Hong Kong" }));
+    const deleteDialog = screen.getByRole("dialog", { name: "删除服务器" });
+    const permanentBox = await within(deleteDialog).findByRole("checkbox", { name: /直接彻底删除/ });
+    fireEvent.click(permanentBox);
+    fireEvent.click(within(deleteDialog).getByRole("button", { name: "卸载 Agent 并删除" }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/delete", { id: 11, uninstall_agent: true, permanent: true }),
+    );
+
+    // Open recycle bin and trigger adopt + restore + purge actions
+    const binButton = await screen.findByRole("button", { name: "回收站 (1)" });
+    fireEvent.click(binButton);
+    const binDialog = await screen.findByRole("dialog", { name: "服务器回收站" });
+    expect(await within(binDialog).findByText("Recycled Tokyo")).toBeInTheDocument();
+    expect(within(binDialog).getByText("3 节点")).toBeInTheDocument();
+    expect(within(binDialog).getByText("含 Xray 快照")).toBeInTheDocument();
+
+    fireEvent.click(within(binDialog).getByRole("button", { name: "绑定迁移到此服务器" }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/recycle-bin/adopt", {
+        archived_id: 99,
+        target_server_id: 11,
+      }),
+    );
+
+    fireEvent.click(await within(binDialog).findByRole("button", { name: "原位恢复" }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/recycle-bin/restore", { id: 99 }),
+    );
+
+    fireEvent.click(await within(binDialog).findByRole("button", { name: "彻底删除" }));
+    fireEvent.click(await within(binDialog).findByRole("button", { name: "确认彻底清除" }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/recycle-bin/purge", { id: 99 }),
+    );
+    expect(get).toHaveBeenCalledWith("/api/admin/remote-servers/recycle-bin");
+  });
 });

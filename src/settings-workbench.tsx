@@ -729,6 +729,7 @@ interface SettingsWorkbenchCache {
   userSubscription: UserSubscriptionConfig;
   oauthConfig: OAuthConfigState;
   panelAutoUpdate: boolean;
+  serverRecycleDays: number;
 }
 
 export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperChange, telegramGroup = false }: { notify: Notify; telegramGroup?: boolean; onBrandingChange?: (branding: Branding) => void; onWallpaperChange?: (wallpaper: string) => void }) {
@@ -783,6 +784,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
   const [confirmUpdate, setConfirmUpdate] = useState(false);
   const [panelAutoUpdate, setPanelAutoUpdate] = useState(() => initialCache?.panelAutoUpdate ?? true);
   const [panelAutoUpdateSaving, setPanelAutoUpdateSaving] = useState(false);
+  const [serverRecycleDays, setServerRecycleDays] = useState(() => initialCache?.serverRecycleDays ?? 7);
   const [mihomoStatus, setMihomoStatus] = useState<MihomoCoreStatus | null>(null);
   const [mihomoLoading, setMihomoLoading] = useState(true);
   const [mihomoWorking, setMihomoWorking] = useState(false);
@@ -862,6 +864,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
       const failures: string[] = [];
       let successes = 0;
       let panelAutoUpdateValue: boolean | undefined;
+      let serverRecycleDaysValue: number | undefined;
 
       const applyLoadedSettings = (
         master: { master_url: string },
@@ -924,6 +927,9 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         if (typeof panelAutoUpdateValue === "boolean") {
           setPanelAutoUpdate(panelAutoUpdateValue);
         }
+        if (typeof serverRecycleDaysValue === "number") {
+          setServerRecycleDays(serverRecycleDaysValue);
+        }
         setLoaded(successes > 0);
         setLoadFailures(failures);
         if (failures.length) {
@@ -960,6 +966,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
             userSubscription: userSubscriptionData,
             oauthConfig: oauthData,
             panelAutoUpdate: typeof panelAutoUpdateValue === "boolean" ? panelAutoUpdateValue : panelAutoUpdate,
+            serverRecycleDays: typeof serverRecycleDaysValue === "number" ? serverRecycleDaysValue : serverRecycleDays,
           });
         }
       };
@@ -987,6 +994,10 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         const autoUpdateBundle = bundleData.panel_auto_update as { auto_update_panel?: boolean } | undefined;
         if (typeof autoUpdateBundle?.auto_update_panel === "boolean") {
           panelAutoUpdateValue = autoUpdateBundle.auto_update_panel;
+        }
+        const recycleBundle = bundleData.server_recycle_bin as { server_recycle_retention_days?: number } | undefined;
+        if (typeof recycleBundle?.server_recycle_retention_days === "number") {
+          serverRecycleDaysValue = recycleBundle.server_recycle_retention_days;
         }
         applyLoadedSettings(
           fromBundle("master_url", "公开 URL", { master_url: location.origin }),
@@ -1068,6 +1079,15 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         })
         .catch(() => {
           // Keep default-enabled fallback when optional auto-update endpoint is absent.
+        });
+      void api.get<{ server_recycle_retention_days?: number }>("/api/admin/system-settings/server-recycle-bin")
+        .then((response) => {
+          if (typeof response?.server_recycle_retention_days === "number") {
+            setServerRecycleDays(response.server_recycle_retention_days);
+          }
+        })
+        .catch(() => {
+          // Keep 7-day default fallback when optional recycle-bin setting endpoint is absent.
         });
     } catch (reason) {
       setLoadFailures(["全部设置"]);
@@ -1196,6 +1216,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         { label: "采集间隔", run: () => api.put("/api/admin/system-settings/intervals", { ...intervals, report_interval: reportInterval }) },
         { label: "公开探针", run: () => api.put("/api/admin/system-settings/probe-disguise", probePayload) },
         { label: "看板刷新", run: () => api.put("/api/admin/system-settings/dashboard-refresh", { refetch_interval_ms: normalizedRefreshMs }) },
+        { label: "回收站保留时间", run: () => api.put("/api/admin/system-settings/server-recycle-bin", { server_recycle_retention_days: Math.max(0, Math.min(365, Math.round(Number.isFinite(serverRecycleDays) ? serverRecycleDays : 7))) }) },
       ]);
       document.documentElement.dataset.styleTheme = theme;
       setBranding(savedBranding);
@@ -1458,6 +1479,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         <SettingSection icon={<Network size={19} />} title="后端与采集" description="Agent 回连地址及运行间隔">
           <Field label="公开 URL"><input type="url" required value={masterURL} onChange={(e) => setMasterURL(e.target.value)} /></Field>
           <div className="settings-fields-grid"><Field label="速度采集（秒）"><input type="number" min="1" value={intervals.speed_collect_interval} onChange={(e) => setIntervals({ ...intervals, speed_collect_interval: Number(e.target.value) })} /></Field><Field label="流量采集（秒）"><input type="number" min="10" value={intervals.traffic_collect_interval} onChange={(e) => setIntervals({ ...intervals, traffic_collect_interval: Number(e.target.value) })} /></Field><Field label="流量检查（秒）"><input type="number" min="10" value={intervals.traffic_check_interval} onChange={(e) => setIntervals({ ...intervals, traffic_check_interval: Number(e.target.value) })} /></Field><Field label="心跳（秒）"><input type="number" min="5" value={intervals.heartbeat_interval} onChange={(e) => setIntervals({ ...intervals, heartbeat_interval: Number(e.target.value) })} /></Field><Field label="看板刷新 / Agent 上报（秒）"><input type="number" min="1" max="60" value={dashboardRefreshMs / 1000} onChange={(e) => setDashboardRefreshMs(Number(e.target.value) * 1000)} /></Field></div>
+          <Field label="服务器回收站保留（天）" hint="误删保护保留时长，默认 7 天；设为 0 则删除时不进回收站，直接彻底移除"><input type="number" min="0" max="365" value={serverRecycleDays} onChange={(e) => setServerRecycleDays(Number(e.target.value))} /></Field>
         </SettingSection>
         <SettingSection icon={<ImageUp size={19} />} title="项目品牌" description="名称、Logo 与浏览器图标；未设置时沿用 RelayDock 默认标识">
           <Field label="登录页面风格"><select value={branding.login_theme || "glass"} onChange={e=>setBranding({...branding,login_theme:e.target.value})}><option value="glass">玻璃卡片（默认）</option><option value="default">经典双栏</option></select></Field>

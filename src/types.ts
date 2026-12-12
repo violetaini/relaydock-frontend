@@ -224,6 +224,24 @@ export interface ServerListResponse {
   success: boolean;
   message?: string;
   servers?: RemoteServer[];
+  recycle_bin_count?: number;
+}
+
+export interface RecycledRemoteServer extends RemoteServer {
+  traffic_used: number;
+  nodes_count: number;
+  inbounds_count: number;
+  has_xray_snapshot: boolean;
+  deleted_at?: string;
+  purge_after?: string;
+  delete_reason?: string;
+}
+
+export interface RecycledServersResponse {
+  success: boolean;
+  message?: string;
+  servers?: RecycledRemoteServer[];
+  retention_days?: number;
 }
 
 export interface NodeListResponse {

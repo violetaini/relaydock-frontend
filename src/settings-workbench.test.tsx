@@ -62,6 +62,7 @@ function mockCompleteSettings(overrides: Record<string, unknown> = {}, failingPa
     },
     "/api/admin/system-settings/api-token": { token: "" },
     "/api/admin/system-settings/panel-auto-update": { auto_update_panel: true },
+    "/api/admin/system-settings/server-recycle-bin": { server_recycle_retention_days: 7 },
     "/api/admin/update/check": {
       current_version: "0.5.0", latest_version: "0.5.0", has_update: false,
       release_url: "https://github.com/violetaini/relaydock/releases/tag/v0.5.0",
@@ -956,6 +957,7 @@ describe("settings workbench", () => {
               auto_register: true, auto_link_email: true, callback_urls: { github: "", google: "", oidc: "" },
             },
             panel_auto_update: { auto_update_panel: true },
+            server_recycle_bin: { server_recycle_retention_days: 7 },
           },
         } as T;
       }
@@ -983,5 +985,22 @@ describe("settings workbench", () => {
     await openSettingsGroup("维护");
     await waitFor(() => expect(requestedPaths).toContain("/api/admin/update/check"));
     expect(requestedPaths).toContain("/api/admin/speedtest/mihomo-status");
+  });
+
+  it("loads and saves server recycle bin retention days with 7-day default", async () => {
+    mockCompleteSettings();
+    const put = vi.spyOn(api, "put").mockResolvedValue({ success: true });
+    render(<SettingsWorkbenchPage notify={vi.fn()} />);
+
+    const input = await screen.findByRole("spinbutton", { name: /服务器回收站保留（天）/ });
+    expect(input).toHaveValue(7);
+    fireEvent.change(input, { target: { value: "14" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存基础设置" }));
+
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("/api/admin/system-settings/server-recycle-bin", {
+        server_recycle_retention_days: 14,
+      }),
+    );
   });
 });

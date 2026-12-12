@@ -31,6 +31,7 @@ import {
   Plus,
   Radio,
   RefreshCw,
+  RotateCcw,
   RotateCw,
   Search,
   Server,
@@ -109,6 +110,7 @@ import {
 } from "./ui";
 import "./services-workbench.css";
 import type { WebSSHStatus } from "./webssh-panel";
+import { ServerRecycleBinDialog } from "./server-recycle-bin-dialog";
 
 let webSSHPanelPreload: Promise<typeof import("./webssh-panel")> | null = null;
 
@@ -1644,6 +1646,8 @@ function outboundTransportSummary(resource: XrayResource): { network: string; se
 export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: Notify; focusServer?: string }) {
   const initialCachedServers = useMemo(() => getViewCache<ManagedServer[]>("services:servers"), []);
   const [servers, setServers] = useState<ManagedServer[]>(() => initialCachedServers ?? []);
+  const [recycleBinCount, setRecycleBinCount] = useState(0);
+  const [recycleBinOpen, setRecycleBinOpen] = useState(false);
   const [webSSHPlugin, setWebSSHPlugin] = useState<{ installed: boolean; enabled: boolean } | null>(null);
   const [serviceStatuses, setServiceStatuses] = useState<Record<number, CachedServiceStatus>>({});
   const [agentVersions, setAgentVersions] = useState<Record<number, CachedAgentVersion>>({});
@@ -1719,6 +1723,9 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
         if (generation !== serverListGeneration.current) return;
         const nextServers = (response.servers ?? []) as ManagedServer[];
         setServers(nextServers);
+        if (typeof response.recycle_bin_count === "number") {
+          setRecycleBinCount(response.recycle_bin_count);
+        }
         setViewCache("services:servers", nextServers);
         setSelected((current) => current.filter((id) => nextServers.some((server) => server.id === id)));
       } catch (reason) {
@@ -1963,16 +1970,19 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     setDeleteRefreshVersion(0);
   };
 
-  const deleteServer = async (shared = Boolean(deleting?.is_federated), force = false) => {
+  const deleteServer = async (shared = Boolean(deleting?.is_federated), force = false, permanent = false) => {
     if (!deleting) return;
     setDeleteWorking(true);
     setDeleteError("");
     try {
-      const payload = force
+      const payload: Record<string, unknown> = force
         ? { id: deleting.id, force: true }
         : shared || deleting.xray_mode === "probe"
           ? { id: deleting.id }
           : { id: deleting.id, uninstall_agent: true };
+      if (permanent) {
+        payload.permanent = true;
+      }
       const response = assertSuccess(await api.post<ActionResponse>("/api/admin/remote-servers/delete", payload), "删除服务器失败");
       notify(response.message || (force
         ? `已强制删除 ${deleting.name} 的面板记录`
@@ -2094,6 +2104,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
         description={`${servers.length} 台服务器 · ${online.length} 台在线 · ${servers.length - online.length} 台离线`}
         actions={<>
           <IconButton label="刷新服务器" onClick={() => { void load(); void refreshWebSSHPlugin(); }} disabled={loading}><RefreshCw size={18} /></IconButton>
+          <Button variant="secondary" onClick={() => setRecycleBinOpen(true)}><RotateCcw size={17} />{recycleBinCount > 0 ? `回收站 (${recycleBinCount})` : "回收站"}</Button>
           <Button variant="secondary" title={upgradeTargets.length ? `检测到 ${upgradeTargets.length} 台 Agent 可升级` : allTargetVersionsCurrent ? "目标 Agent 均已是最新版" : "未检测到可用的新版本"} onClick={() => requestAgentUpgrade(upgradeTargets)} disabled={!upgradeTargets.length || Boolean(upgrade?.running)}><UploadCloud size={17} />{upgradeLabel}</Button>
           <Button variant="secondary" onClick={() => setSharedOpen(true)}><Cloud size={17} />添加共享服务器</Button>
           <Button onClick={() => setCreateOpen(true)}><Plus size={17} />添加服务器</Button>
@@ -2164,7 +2175,8 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
       }} /> : null}
       {details && detailsServer ? <ServerOperationsDialog key={`${details.server.id}-${details.initialTab}`} server={detailsServer} initialTab={details.initialTab} notify={notify} onClose={() => setDetails(null)} onChanged={refreshDetails} onUpgrade={(version) => requestAgentUpgrade([detailsServer], version)} /> : null}
       {credentials ? <CredentialsDialog value={credentials} notify={notify} onClose={() => setCredentials(null)} /> : null}
-      {deleting ? <DeleteServerDialog server={deleting} working={deleteWorking} error={deleteError} refreshVersion={deleteRefreshVersion} notify={notify} onCancel={closeDeleteServer} onConfirm={(shared, force) => void deleteServer(shared, force)} /> : null}
+      {deleting ? <DeleteServerDialog server={deleting} working={deleteWorking} error={deleteError} refreshVersion={deleteRefreshVersion} notify={notify} onCancel={closeDeleteServer} onConfirm={(shared, force, permanent) => void deleteServer(shared, force, permanent)} /> : null}
+      {recycleBinOpen ? <ServerRecycleBinDialog activeServers={servers} notify={notify} onClose={() => setRecycleBinOpen(false)} onChanged={() => void load(true)} onOpenCredentials={(restored) => { setRecycleBinOpen(false); setCredentials(restored); }} /> : null}
       {upgradeConfirm ? <ConfirmDialog title="升级 Agent" description={upgradeConfirm.length === 1 ? `${upgradeConfirm[0].server.name} 将从 ${upgradeConfirm[0].current === "未知" ? "未知版本" : `v${upgradeConfirm[0].current}`} 升级到 v${upgradeConfirm[0].latest}。升级期间 Agent 会短暂重启。` : `将把 ${upgradeConfirm.length} 台 Agent 升级到 ${[...new Set(upgradeConfirm.map((candidate) => `v${candidate.latest}`))].join("、")}。升级期间 Agent 会依次短暂重启。`} confirmLabel="确认升级" tone="primary" onCancel={() => setUpgradeConfirm(null)} onConfirm={() => { const targets = upgradeConfirm.map((candidate) => candidate.server); setUpgradeConfirm(null); void runUpgrade(targets); }} /> : null}
       {upgrade ? <UpgradeDialog state={upgrade} servers={servers} onClose={() => !upgrade.running && setUpgrade(null)} /> : null}
       {quickConfirm?.action === "stop" ? <ConfirmDialog title="暂停 Xray" description={`暂停 ${quickConfirm.server.name} 上的 Xray 会立即中断由它承载的连接。`} confirmLabel="确认暂停" working={Boolean(quickWorking)} onCancel={() => !quickWorking && setQuickConfirm(null)} onConfirm={() => void executeXrayAction(quickConfirm.server, "stop")} /> : null}
@@ -2180,16 +2192,22 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
   refreshVersion: number;
   notify: Notify;
   onCancel: () => void;
-  onConfirm: (shared: boolean, force?: boolean) => void;
+  onConfirm: (shared: boolean, force?: boolean, permanent?: boolean) => void;
 }) {
   const [impact, setImpact] = useState<DeleteImpact | null>(null);
   const [impactLoading, setImpactLoading] = useState(true);
   const [impactError, setImpactError] = useState("");
   const [impactReload, setImpactReload] = useState(0);
   const [confirmMode, setConfirmMode] = useState<"normal" | "force">("normal");
+  const [permanent, setPermanent] = useState(false);
   const [cleanupWorking, setCleanupWorking] = useState(false);
   const [cleanupError, setCleanupError] = useState("");
   const busy = working || cleanupWorking;
+
+  useEffect(() => {
+    setPermanent(false);
+    setCleanupError("");
+  }, [server.id]);
 
   useEffect(() => {
     if (!working) setConfirmMode("normal");
@@ -2241,7 +2259,7 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
   const conflicts = impact?.conflicts;
   const triggerConfirm = (isShared: boolean, force = false) => {
     setConfirmMode(force ? "force" : "normal");
-    onConfirm(isShared, force);
+    onConfirm(isShared, force, permanent);
   };
   const cleanupForwarding = async () => {
     setCleanupWorking(true);
@@ -2298,7 +2316,7 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
   return (
     <Dialog
       title={shared ? "解除共享接入" : "删除服务器"}
-      description={shared ? "仅解除当前控制端与共享服务器的关联。" : "将卸载远端 Agent，并永久删除控制端关联数据。"}
+      description={shared ? "仅解除当前关联。" : "移除服务器并默认暂存至回收站。"}
       onClose={onCancel}
       dismissible={!busy}
       wide
@@ -2306,14 +2324,14 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
       <div className={`service-delete-summary ${shared ? "is-shared" : ""}`}>
         <span>{shared ? <Cloud size={22} /> : <TriangleAlert size={22} />}</span>
         <div>
-          <strong>{shared ? `解除“${server.name}”的共享接入` : `永久删除“${server.name}”`}</strong>
-          <p>{shared ? "本地的共享映射与关联数据将被移除，服务器拥有方及远端服务不会受到影响。" : probe ? "面板会删除记录并撤销探针凭据。请在服务器上执行下方命令卸载探针。" : "此操作会先安全卸载 Arcway Agent；只有远端确认完成后，控制端才会删除关联记录。"}</p>
+          <strong>{shared ? `解除“${server.name}”的共享接入` : `删除“${server.name}”`}</strong>
+          <p>{shared ? "仅移除本地映射，不影响远端服务。" : probe ? "清除探针记录；请在服务器上执行下方命令卸载探针。" : "先卸载远端 Agent，控制端数据默认保留在回收站中。"}</p>
         </div>
       </div>
 
       <section className="service-delete-impact" aria-label="删除影响预览">
         <div className="service-delete-section-head">
-          <span><Trash2 size={16} /><strong>控制端将永久删除</strong></span>
+          <span><Trash2 size={16} /><strong>{shared ? "控制端将永久删除" : "影响数据"}</strong></span>
           {impactLoading ? <Spinner label="正在核对删除范围" /> : impactError ? <Button type="button" variant="ghost" onClick={() => setImpactReload((version) => version + 1)}><RefreshCw size={14} />重新核对</Button> : <small>{typeof counts?.total === "number" ? `共 ${counts.total} 条关联数据` : "影响范围已核对"}</small>}
         </div>
         {impactError ? <div className="service-delete-preview-error" role="alert"><TriangleAlert size={16} /><span><strong>无法读取删除影响</strong><small>{impactError}</small></span></div> : (
@@ -2339,9 +2357,9 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
 
         <div className="service-delete-runtime-note" role="note">
           <TriangleAlert size={16} />
-          <span>当前为全托管 Agent：卸载 Agent 后代理服务会停止，现有连接将中断，但 Xray 配置文件仍会保留。</span>
+          <span>卸载 Agent 后现有连接将中断，Xray 配置文件仍会保留。</span>
         </div>
-      </> : <div className="service-delete-shared-note"><Network size={17} /><span><strong>远端保持原状</strong><small>不会卸载服务器拥有方的 Agent，也不会修改其 Xray、Nginx、防火墙或证书。</small></span></div>}
+      </> : <div className="service-delete-shared-note"><Network size={17} /><span><strong>远端保持原状</strong><small>不会卸载服务器拥有方的 Agent，也不会修改其配置。</small></span></div>}
 
       {!shared && taskStatus ? <div className={`service-delete-task-status is-${taskStatus}`} role="status">
         {taskStatus === "agent_uninstalled" ? <Check size={17} /> : taskStatus === "failed" ? <TriangleAlert size={17} /> : <RefreshCw className="service-spin" size={17} />}
@@ -2358,8 +2376,8 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
       {canCleanupForwarding ? <section className="service-delete-force-box" aria-label="清理关联转发配置">
         <TriangleAlert size={17} />
         <div>
-          <strong>服务器已离线且存在转发占用？</strong>
-          <small>可一键清理涉及此服务器的用户转发（仍在线的跳节点将安全移除规则）、孤立端口占用及未绑定套餐的转发模板，解除占用后再强制删除面板记录。</small>
+          <strong>存在转发占用</strong>
+          <small>一键清理关联转发及端口占用后即可删除。</small>
         </div>
         <Button type="button" variant="danger" onClick={() => void cleanupForwarding()} disabled={busy}>
           {cleanupWorking ? <Spinner label="正在清理转发占用" /> : <><Trash2 size={16} />一键清理关联转发占用</>}
@@ -2371,8 +2389,8 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
       {canForceDelete ? <section className="service-delete-force-box" aria-label="强制仅删除面板记录">
         <TriangleAlert size={17} />
         <div>
-          <strong>服务器已到期销毁或永久失联？</strong>
-          <small>强制删除仅会移除面板记录及上述关联数据，不会操作远端主机；若原机器日后恢复上线，需手动卸载旧 Agent。</small>
+          <strong>强制删除</strong>
+          <small>不卸载 Agent，仅删除面板记录。</small>
         </div>
         <Button type="button" variant="danger" onClick={() => triggerConfirm(false, true)} disabled={busy}>
           {working && confirmMode === "force" ? <Spinner label="正在强制删除面板记录" /> : <><Trash2 size={16} />强制仅删除面板记录</>}
@@ -2380,7 +2398,14 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
       </section> : null}
 
       <div className="dialog-actions service-delete-actions">
-        <small>{shared ? "解除后可由拥有方重新分享接入" : canForceDelete ? "若机器仍能恢复在线，建议先恢复 Agent 再完整卸载" : "删除过程失败时，服务器记录会保留以便重试"}</small>
+        {!shared && !probe ? (
+          <label className="service-delete-permanent-toggle">
+            <input type="checkbox" checked={permanent} onChange={(event) => setPermanent(event.target.checked)} disabled={busy} />
+            <span>直接彻底删除（不进回收站）</span>
+          </label>
+        ) : (
+          <small>{shared ? "解除后可随时重新接入" : ""}</small>
+        )}
         <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>取消</Button>
         <Button type="button" variant="danger" onClick={() => triggerConfirm(shared)} disabled={confirmDisabled}>{working && confirmMode === "normal" ? <Spinner label={shared ? "正在解除共享接入" : remoteAlreadyUninstalled ? "正在清理面板数据" : "正在卸载并删除"} /> : <><Trash2 size={16} />{confirmLabel}</>}</Button>
       </div>

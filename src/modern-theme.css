@@ -1193,7 +1193,14 @@
     padding-inline-start: 0 !important;
   }
 
-  :root[data-style-theme="flat"] .nw-node-table .nw-node-primary > span:not(.badge) {
+  :root[data-style-theme="flat"] .nw-node-table .nw-forward-branch {
+    flex: 0 0 auto;
+    font-size: 13px;
+    line-height: 1;
+    color: var(--text-faint);
+  }
+
+  :root[data-style-theme="flat"] .nw-node-table .nw-node-primary > span:not(.badge):not(.nw-forward-branch) {
     flex: 1 1 0;
     min-width: 0;
     overflow: hidden;

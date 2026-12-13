@@ -28,6 +28,7 @@ import {
   Shield,
   SlidersHorizontal,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import { api, getToken } from "./api";
@@ -743,6 +744,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
   const [masterURL, setMasterURL] = useState(() => initialCache?.masterURL ?? "");
   const [theme, setTheme] = useState(() => initialCache?.theme ?? "flat");
   const [wallpaper, setWallpaper] = useState(() => initialCache?.wallpaper ?? "");
+  const [videoUploading, setVideoUploading] = useState(false);
   const [branding, setBranding] = useState<Branding>(() => initialCache?.branding ?? DEFAULT_BRANDING);
   const [intervals, setIntervals] = useState(() => initialCache?.intervals ?? { speed_collect_interval: 3, traffic_collect_interval: 60, traffic_check_interval: 120, heartbeat_interval: 30, report_interval: 1 });
   const [dashboardRefreshMs, setDashboardRefreshMs] = useState(() => initialCache?.dashboardRefreshMs ?? 1000);
@@ -1237,6 +1239,53 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
     }
   };
 
+  const uploadBackgroundVideo = async (file: File | undefined) => {
+    if (!file) return;
+    setVideoUploading(true);
+    setError("");
+    try {
+      const formData = new FormData();
+      formData.append("video", file);
+      const res = await api.post<{ success?: boolean; url?: string; message?: string }>("/api/admin/system-settings/background-video", formData, { timeoutMs: 120_000 });
+      const uploadedURL = res.url?.trim() || "";
+      if (!uploadedURL) throw new Error("服务端未返回视频地址");
+      const nextBranding = normalizeBranding({ ...branding, login_background_mode: "video" });
+      await runSettingBatch([
+        { label: "登录壁纸", run: () => api.put("/api/admin/system-settings/login-wallpaper", { login_wallpaper: uploadedURL }) },
+        { label: "项目品牌", run: () => api.put("/api/admin/system-settings/branding", nextBranding) },
+      ]);
+      setWallpaper(uploadedURL);
+      onWallpaperChange?.(uploadedURL);
+      setBranding(nextBranding);
+      onBrandingChange?.(nextBranding);
+      notify(res.message || "背景视频已上传并启用", "success");
+    } catch (reason) {
+      const message = messageOf(reason, "上传背景视频失败");
+      setError(message);
+      notify(message, "error");
+    } finally {
+      setVideoUploading(false);
+    }
+  };
+
+  const clearBackgroundVideo = async () => {
+    setVideoUploading(true);
+    setError("");
+    try {
+      await api.delete("/api/admin/system-settings/background-video");
+      await api.put("/api/admin/system-settings/login-wallpaper", { login_wallpaper: "" });
+      setWallpaper("");
+      onWallpaperChange?.("");
+      notify("本地背景视频已清除", "success");
+    } catch (reason) {
+      const message = messageOf(reason, "清除背景视频失败");
+      setError(message);
+      notify(message, "error");
+    } finally {
+      setVideoUploading(false);
+    }
+  };
+
   const saveSubscription = (event: FormEvent) => {
     event.preventDefault();
     void save("subscription", () => runSettingBatch([
@@ -1494,12 +1543,42 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         </SettingSection>
         <SettingSection icon={<Palette size={19} />} title="界面外观" description="新会话的默认主题；登录页与伪装探针共用背景配置">
           <Field label="默认主题"><select value={theme} onChange={(e) => setTheme(e.target.value)}><option value="flat">扁平</option><option value="pixel">像素</option><option value="anime">动漫</option></select></Field>
-          <Field label="页面背景模式"><select value={branding.login_background_mode || "fixed"} onChange={e=>setBranding({...branding,login_background_mode:e.target.value})}><option value="gradient">内置渐变</option><option value="fixed">固定壁纸</option><option value="random">随机背景</option></select></Field>
+          <Field label="页面背景模式"><select value={branding.login_background_mode || "fixed"} onChange={e=>setBranding({...branding,login_background_mode:e.target.value})}><option value="gradient">内置渐变</option><option value="fixed">固定壁纸</option><option value="random">随机背景</option><option value="video">视频背景</option></select></Field>
           {branding.login_background_mode === "random" ? (
             <Field label="随机背景图片地址" hint="登录页与伪装探针共用，每次打开随机选择。每行一个图片地址或随机图片接口，最多 30 个；未配置时默认使用必应接口，自定义地址优先。清空或加载失败时使用内置渐变。"><textarea rows={5} placeholder="https://api.timelessq.com/bing/random" value={(branding.login_background_urls || []).join("\n")} onChange={e=>setBranding({...branding,login_background_urls:e.target.value.split("\n")})} onBlur={()=>setBranding({...branding,login_background_urls:(branding.login_background_urls||[]).map(v=>v.trim()).filter(Boolean)})} /></Field>
           ) : null}
           {(branding.login_background_mode || "fixed") === "fixed" ? (
-            <Field label="固定背景图片地址" hint="始终使用这一张图片；留空或加载失败时使用内置渐变。"><input type="url" value={wallpaper} onChange={(e) => setWallpaper(e.target.value)} placeholder="https://..." /></Field>
+            <Field label="固定背景地址" hint="支持图片或视频链接（.mp4 / .webm / .mov）；留空或加载失败时使用内置渐变。"><input type="text" value={wallpaper} onChange={(e) => setWallpaper(e.target.value)} placeholder="https://..." /></Field>
+          ) : null}
+          {branding.login_background_mode === "video" ? (
+            <div className="field branding-asset-field">
+              <span className="field-label">背景视频</span>
+              <div className="branding-asset-control">
+                <input
+                  aria-label="背景视频"
+                  type="text"
+                  value={wallpaper}
+                  onChange={(e) => setWallpaper(e.target.value)}
+                  placeholder="https://... 或上传本地视频 (.mp4 / .webm / .mov)"
+                />
+                <label className="branding-asset-upload" title={videoUploading ? "正在上传视频..." : "上传本地视频"} aria-label="上传本地视频">
+                  <Video size={17} />
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+                    disabled={videoUploading}
+                    onChange={(event) => {
+                      void uploadBackgroundVideo(event.currentTarget.files?.[0]);
+                      event.currentTarget.value = "";
+                    }}
+                  />
+                </label>
+                <IconButton type="button" label="清除背景视频" onClick={() => void clearBackgroundVideo()} disabled={videoUploading || !wallpaper}>
+                  <RotateCcw size={16} />
+                </IconButton>
+              </div>
+              <small>{videoUploading ? "正在上传本地视频，请稍候..." : "支持外链视频 URL 或上传本地 MP4 / WebM / MOV（最大 50 MB）；留空或加载失败时使用内置渐变。"}</small>
+            </div>
           ) : null}
         </SettingSection>
         <SettingSection icon={<Eye size={19} />} title="伪装" description="公开状态页只暴露所选服务器的脱敏运行指标">

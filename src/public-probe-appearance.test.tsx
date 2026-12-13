@@ -48,6 +48,11 @@ it("shares fixed wallpaper verbatim, respects gradient and explicit empty lists"
   view.rerender(page({ ...DEFAULT_BRANDING, login_background_mode: "random", login_background_urls: [] }));
   expect(view.container.querySelector(".public-probe-bg")).toBeNull();
   expect(screen.queryByRole("button", { name: "随机换壁纸" })).toBeNull();
+  view.rerender(page({ ...DEFAULT_BRANDING, login_background_mode: "video" }, probe, "/api/public/background-video/bg_abc.mp4"));
+  const video = view.container.querySelector("video.public-probe-bg") as HTMLVideoElement | null;
+  expect(video).not.toBeNull();
+  expect(video?.getAttribute("src")).toBe("/api/public/background-video/bg_abc.mp4");
+  expect(video?.muted).toBe(true);
 });
 
 it.each(["grid", "list"])("shows traffic meters in %s mode including unlimited, empty and exceeded quotas", (layout) => {

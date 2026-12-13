@@ -2698,18 +2698,26 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
           <ServiceHostMetric icon={<MemoryStick size={13} />} label="内存" value={memoryUsage} detail={server.mem_used !== undefined && server.mem_total !== undefined ? `${formatBytes(server.mem_used)} / ${formatBytes(server.mem_total)}` : undefined} tone="green" />
           <ServiceHostMetric icon={<HardDrive size={13} />} label="磁盘" value={diskUsage} detail={server.disk_used !== undefined && server.disk_total !== undefined ? `${formatBytes(server.disk_used)} / ${formatBytes(server.disk_total)}` : undefined} tone="amber" />
         </div>
-        <div className="service-speed-row"><span><Activity size={14} />实时网速</span><strong><i className="is-up">↑ {formatBytes(server.current_upload_speed, true)}</i><i className="is-down">↓ {formatBytes(server.current_download_speed, true)}</i></strong></div>
-        <div className="service-traffic">
-          <div><small>流量统计</small><strong>{formatBytes(server.traffic_used)}{hasTrafficDisplayLimit ? ` / ${formatBytes(server.traffic_limit)}` : ""}</strong></div>
-          {hasTrafficDisplayLimit
-            ? <span role="meter" aria-label={`${server.name} 流量展示额度使用比例`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, usage)} aria-valuetext={`已使用展示额度的 ${usage.toFixed(1)}%`}><i style={{ width: `${Math.min(100, usage)}%` }} /></span>
-            : <span aria-hidden="true" />}
-          <div className="service-traffic-caption">
-            <small>{server.traffic_reset_day ? `每月 ${server.traffic_reset_day} 日重置` : "无需重置"}</small>
-            {!server.is_federated ? <button className="service-traffic-edit" type="button" aria-label={`设置 ${server.name} 流量展示额度`} onClick={onEditTrafficDisplay}><Pencil size={13} />展示额度</button> : null}
+        <div className="service-net-card">
+          <div className="service-speed-row">
+            <span className="service-net-label"><Network size={13} /><span>实时网速</span></span>
+            <strong><i className="is-up">↑ {formatBytes(server.current_upload_speed, true)}</i><i className="is-down">↓ {formatBytes(server.current_download_speed, true)}</i></strong>
+          </div>
+          <div className="service-traffic">
+            <div className="service-traffic-head">
+              <span className="service-net-label"><Gauge size={13} /><span>流量统计</span></span>
+              <strong>{formatBytes(server.traffic_used)}{hasTrafficDisplayLimit ? <em> / {formatBytes(server.traffic_limit)}</em> : null}</strong>
+            </div>
+            {hasTrafficDisplayLimit
+              ? <span className="service-traffic-meter" role="meter" aria-label={`${server.name} 流量展示额度使用比例`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, usage)} aria-valuetext={`已使用展示额度的 ${usage.toFixed(1)}%`}><i style={{ width: `${Math.min(100, usage)}%` }} /></span>
+              : null}
+            <div className="service-traffic-caption">
+              <small>{hasTrafficDisplayLimit ? `已用 ${usage.toFixed(0)}% · ` : ""}{server.traffic_reset_day ? `每月 ${server.traffic_reset_day} 日重置` : "无需重置"}</small>
+              {!server.is_federated ? <button className="service-traffic-edit" type="button" aria-label={`设置 ${server.name} 流量展示额度`} onClick={onEditTrafficDisplay}><Pencil size={12} />展示额度</button> : null}
+            </div>
           </div>
         </div>
-        <div className="service-heartbeat"><Activity size={13} /><span>最后心跳：{relativeTime(server.last_heartbeat)}</span></div>
+        <div className="service-heartbeat"><span className={`service-heartbeat-dot${connected ? " is-online" : ""}`} aria-hidden="true" /><span>最后心跳：{relativeTime(server.last_heartbeat)}</span></div>
       </div>
       <div className={`service-card-actions${showWebSSHQuick ? " has-ssh" : ""}`}>
         <div className="service-card-primary-actions">

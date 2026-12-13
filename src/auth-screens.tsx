@@ -408,7 +408,7 @@ export function PublicProbeScreen({
   const [query, setQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "online" | "offline">("all");
   const [sortBy, setSortBy] = useState<"default" | "speed" | "traffic" | "cpu">("default");
-  const { background, canRefresh, refresh, onError: onBackgroundError } = useAppearanceBackground(wallpaper);
+  const { background, isVideo: isVideoBackground, canRefresh, refresh, onError: onBackgroundError } = useAppearanceBackground(wallpaper);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     if (typeof document !== "undefined" && document.documentElement.dataset.theme === "light") {
       return "light";
@@ -503,15 +503,32 @@ export function PublicProbeScreen({
 
   return (
     <main className="public-probe">
-      {background ? <img
-        key={background}
-        className="public-probe-bg"
-        src={background}
-        alt=""
-        referrerPolicy="no-referrer"
-        onError={onBackgroundError}
-        aria-hidden="true"
-      /> : null}
+      {background ? (
+        isVideoBackground ? (
+          <video
+            key={background}
+            className="public-probe-bg"
+            src={background}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="auto"
+            onError={onBackgroundError}
+            aria-hidden="true"
+          />
+        ) : (
+          <img
+            key={background}
+            className="public-probe-bg"
+            src={background}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={onBackgroundError}
+            aria-hidden="true"
+          />
+        )
+      ) : null}
       <div className="public-probe-bg-overlay" aria-hidden="true" />
       <header className="public-probe-header">
         <div className="public-probe-header-inner">
@@ -987,7 +1004,7 @@ export function LoginPendingScreen() {
 export function LoginScreen({ onLogin, wallpaper = "", notice = "" }: { onLogin: (session: Session) => void; wallpaper?: string; notice?: string }) {
   const branding = useBranding();
   const projectName = branding.name?.trim() || BRAND_NAME;
-  const { background, onError: onBackgroundError } = useAppearanceBackground(wallpaper);
+  const { background, isVideo: isVideoBackground, onError: onBackgroundError } = useAppearanceBackground(wallpaper);
   const [form, setForm] = useState({ username: "", password: "", remember_me: true });
   const [pending2FA, setPending2FA] = useState("");
   const [code, setCode] = useState("");
@@ -1114,7 +1131,35 @@ export function LoginScreen({ onLogin, wallpaper = "", notice = "" }: { onLogin:
 
   return (
     <main className={`auth-layout ${branding.login_theme === "default" ? "" : "glass-login"} ${background ? "has-login-background" : ""}`}>
-      {background ? <><img key={background} className="login-background-image" src={background} alt="" referrerPolicy="no-referrer" onError={onBackgroundError} /><div className="login-background-shade" /></> : null}
+      {background ? (
+        <>
+          {isVideoBackground ? (
+            <video
+              key={background}
+              className="login-background-image"
+              src={background}
+              autoPlay
+              loop
+              muted
+              playsInline
+              preload="auto"
+              onError={onBackgroundError}
+              aria-hidden="true"
+            />
+          ) : (
+            <img
+              key={background}
+              className="login-background-image"
+              src={background}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={onBackgroundError}
+              aria-hidden="true"
+            />
+          )}
+          <div className="login-background-shade" />
+        </>
+      ) : null}
       {branding.login_theme === "default" ? <AuthVisual mode="login" /> : null}
       <section className="auth-panel">
         <div className="auth-form-wrap">

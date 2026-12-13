@@ -304,7 +304,12 @@ export default function WebSSHPanel({
   const rendererReadyRef = useRef(false);
   const terminalOnline = useRef(false);
   const [rttSupported, setRTTSupported] = useState(false);
-  const [rttMs, setRTTMs] = useState<number | null>(null);
+  const [rtt, setRTT] = useState<{ ms: number; agentMs: number | null } | null>(null);
+  const rttMs = rtt?.ms ?? null;
+  const agentMs = rtt?.agentMs ?? null;
+  const rttDetail = rttMs !== null && agentMs !== null
+    ? `浏览器 ↔ 主控 ≈ ${rttMs - agentMs} ms · 主控 ↔ Agent ${agentMs} ms`
+    : "";
   const rttProbe = useRef<{ id: string; startedAt: number } | null>(null);
   const pendingOutput = useRef<{ frames: ArrayBuffer[]; bytes: number }>({ frames: [], bytes: 0 });
   const socketRef = useRef<WebSocket | null>(null);
@@ -351,7 +356,7 @@ export default function WebSSHPanel({
     setDisconnected(false);
     setManualDisconnected(false);
     setRTTSupported(false);
-    setRTTMs(null);
+    setRTT(null);
     setFilesOpen(false);
     setFilesLoadedOnce(false);
     setEntries([]);
@@ -458,7 +463,7 @@ export default function WebSSHPanel({
     pendingOutput.current = { frames: [], bytes: 0 };
     if (!mounted.current) return;
     setRTTSupported(false);
-    setRTTMs(null);
+    setRTT(null);
     setState("idle");
     terminalPort.current?.postMessage({ type: "status", online: false });
     if (options?.manual || options?.stopReconnect) {
@@ -584,9 +589,9 @@ export default function WebSSHPanel({
 
   useEffect(() => {
     if (pluginV2 && rendererReady) {
-      terminalPort.current?.postMessage({ type: "rtt", ms: rttMs, supported: rttSupported });
+      terminalPort.current?.postMessage({ type: "rtt", ms: rttMs, agentMs, supported: rttSupported });
     }
-  }, [pluginV2, rendererReady, rttMs, rttSupported]);
+  }, [pluginV2, rendererReady, rttMs, agentMs, rttSupported]);
 
   useEffect(() => {
     if (pluginV2 && terminalPort.current) {
@@ -828,7 +833,7 @@ export default function WebSSHPanel({
       const session = await api.post<{ ticket: string }>(`${path}/sessions`, {}, { signal: sessionRequest.signal });
       if (!mounted.current || sessionRequest.signal.aborted) return;
       let openedReady = false;
-      const socket = new WebSocket(`wss://${location.host}/api/plugins/webssh/browser?rtt=1`);
+      const socket = new WebSocket(`wss://${location.host}/api/plugins/webssh/browser?rtt=1&segments=1`);
       socket.binaryType = "arraybuffer";
       socketRef.current = socket;
       socket.onopen = () => {
@@ -859,8 +864,12 @@ export default function WebSSHPanel({
           }
           if (openedReady && event.data.startsWith("rtt:")) {
             const probe = rttProbe.current;
-            if (probe?.id === event.data) {
-              setRTTMs(Math.round(performance.now() - probe.startedAt));
+            // Legacy controllers echo only the probe ID. New ones append Agent RTT in µs.
+            const reply = /^(rtt:\d+)(?::(\d+))?$/.exec(event.data);
+            if (probe && reply?.[1] === probe.id) {
+              const ms = Math.round(performance.now() - probe.startedAt);
+              const agent = Math.round(Number(reply[2]) / 1000);
+              setRTT({ ms, agentMs: agent <= ms ? agent : null });
               rttProbe.current = null;
             }
             return;
@@ -937,7 +946,7 @@ export default function WebSSHPanel({
     let sequence = 0;
     const probe = () => {
       if (socket !== socketRef.current || socket?.readyState !== WebSocket.OPEN) return;
-      if (rttProbe.current) setRTTMs(null);
+      if (rttProbe.current) setRTT(null);
       const id = `rtt:${++sequence}`;
       rttProbe.current = { id, startedAt: performance.now() };
       socket.send(id);
@@ -1156,7 +1165,7 @@ export default function WebSSHPanel({
                 <span
                   className="webssh-rtt"
                   data-tone={rttMs === null ? "pending" : rttMs < 100 ? "fast" : rttMs < 300 ? "medium" : "slow"}
-                  title="浏览器经主控到 Agent 的往返延迟"
+                  title={rttDetail || "浏览器经主控到 Agent 的往返延迟"}
                 >
                   {rttMs ?? "--"} ms
                 </span>
@@ -1463,6 +1472,7 @@ export default function WebSSHPanel({
                   ? `已锁定修饰键：${[ctrlModifier ? "Ctrl" : "", altModifier ? "Alt" : ""].filter(Boolean).join(" + ")}`
                   : "WebSSH · TLS")}
             </span>
+            {state === "online" && rttDetail && <span>{rttDetail}</span>}
             {!status.files_supported ? <span>升级 Agent 后可使用文件管理</span> : null}
           </div> : null}
         </div>

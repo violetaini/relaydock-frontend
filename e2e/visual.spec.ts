@@ -1332,7 +1332,44 @@ test("three-column service cards keep flags and complete IP addresses visible", 
   await page.screenshot({ path: testInfo.outputPath("service-three-column-addresses.png"), fullPage: true });
 });
 
-test("WebSSH reconnects after idle timeout with the installed renderer", async ({ page }) => {
+for (const viewport of [
+  { name: "large desktop", width: 2120, height: 1200 },
+  { name: "mobile", width: 390, height: 844 },
+]) {
+  test("WebSSH loading fills the dialog on " + viewport.name, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await page.addInitScript(() => localStorage.setItem("arcway-theme", "dark"));
+    await mockAPI(page, traffic, undefined, {
+      "/api/admin/plugins": { plugins: [{ id: "webssh", installed: true, enabled: true, can_manage: true }] },
+    });
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/admin/plugins/webssh/1", async (route) => {
+      await pending;
+      await route.fulfill({ json: { enabled: true, plugin_enabled: true, agent_state: "offline", ready: false } });
+    });
+    try {
+      await page.goto("/#/servers");
+      await page.getByRole("button", { name: "进入 Hong Kong Edge SSH" }).click();
+      const shell = page.locator(".service-webssh-shell");
+      await expect(shell).toBeVisible();
+      await expect(shell).toContainText("正在检查 WebSSH 状态");
+      await expect.poll(() => shell.evaluate((element) => {
+        const body = element.closest(".dialog-body")!;
+        const gap = body.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom;
+        return Math.abs(gap - parseFloat(getComputedStyle(body).paddingBottom));
+      })).toBeLessThan(3);
+      await expectViewportIntegrity(page, "WebSSH loading");
+      await page.getByRole("dialog", { name: "Hong Kong Edge" }).screenshot({
+        path: testInfo.outputPath("webssh-loading.png"), animations: "disabled",
+      });
+    } finally {
+      release();
+    }
+  });
+}
+
+test("WebSSH reconnects after idle timeout with the installed renderer", async ({ page }, testInfo) => {
   const archivePath = process.env.RELAYDOCK_PLUGIN_TEST_PACKAGE;
   test.skip(!archivePath, "Set RELAYDOCK_PLUGIN_TEST_PACKAGE to the WebSSH archive file.");
   const archive = JSON.parse(await readFile(archivePath!, "utf8"));
@@ -1357,7 +1394,11 @@ test("WebSSH reconnects after idle timeout with the installed renderer", async (
         socket.send("ready");
         socket.send("rtt:ready");
       } else if (typeof message === "string" && /^rtt:\d+$/.test(message)) {
-        socket.send(message);
+        if (archive.style.includes(".rd-rtt-detail")) {
+          setTimeout(() => socket.send(message + ":12000"), 180);
+        } else {
+          socket.send(message);
+        }
       }
     });
   });
@@ -1370,6 +1411,18 @@ test("WebSSH reconnects after idle timeout with the installed renderer", async (
     await expect(terminal.locator(".rd-identity .rd-rtt")).toHaveText(/^\d+ ms$/);
   } else if (archive.script.includes('"rtt"')) {
     await expect(terminal.getByText(/终端延迟 \d+ ms/)).toBeVisible();
+  }
+  if (archive.style.includes(".rd-rtt-detail")) {
+    const breakdown = terminal.locator(".rd-rtt-detail");
+    await expect(breakdown).toHaveText(/浏览器 ↔ 主控 ≈ \d+ ms · 主控 ↔ Agent 12 ms/);
+    await page.getByTitle("Hong Kong Edge 终端").screenshot({ path: testInfo.outputPath("webssh-segments.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(breakdown).toBeVisible();
+    await expect.poll(() => breakdown.evaluate((node) =>
+      node.getBoundingClientRect().right <= document.documentElement.clientWidth &&
+      node.getBoundingClientRect().bottom <= document.documentElement.clientHeight
+    )).toBe(true);
+    await page.getByTitle("Hong Kong Edge 终端").screenshot({ path: testInfo.outputPath("webssh-mobile.png") });
   }
   await expect.poll(() => closeConnections.length).toBe(1);
   await closeConnections[0]("terminal idle timeout");

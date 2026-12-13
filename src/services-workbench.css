@@ -779,11 +779,107 @@
 .service-operation-tabs button.is-active { color: var(--accent); border-bottom-color: var(--accent); }
 
 .xray-settings-shell { min-height: clamp(470px, 64vh, 690px); display: flex; flex-direction: column; gap: 14px; }
+/* Size the service dialog before the lazy terminal module has loaded. */
+@media (min-width: 781px) {
+  .dialog:has(.service-operation-tabs) {
+    height: calc(100vh - 48px);
+    height: calc(100dvh - 48px);
+  }
+
+  .dialog:has(.service-operation-tabs) > .dialog-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dialog:has(.service-operation-tabs) > .dialog-body > * {
+    flex-shrink: 0;
+  }
+
+  .dialog:has(.service-operation-tabs) #service-panel-webssh {
+    flex: 1;
+    flex-shrink: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #service-panel-webssh > :is(.webssh-panel, .service-webssh-shell) {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 780px) {
+  .dialog-backdrop:has(#service-panel-webssh) {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .dialog:has(#service-panel-webssh) {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0 !important;
+    border: 0 !important;
+  }
+
+  .dialog:has(#service-panel-webssh) > .dialog-header {
+    min-height: 46px;
+    padding: 8px 12px;
+  }
+
+  .dialog:has(#service-panel-webssh) > .dialog-header h2 {
+    font-size: 0.96rem;
+  }
+
+  .dialog:has(#service-panel-webssh) > .dialog-header p {
+    font-size: 0.74rem;
+    margin-top: 2px;
+  }
+
+  .dialog:has(#service-panel-webssh) > .dialog-body {
+    flex: 1;
+    min-height: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .dialog:has(#service-panel-webssh) .service-operation-tabs {
+    margin: 0;
+    padding: 0 8px;
+    flex-shrink: 0;
+  }
+
+  .dialog:has(#service-panel-webssh) .service-operation-tabs button {
+    min-height: 36px;
+    font-size: 0.78rem;
+  }
+
+  #service-panel-webssh {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #service-panel-webssh > :is(.webssh-panel, .service-webssh-shell) {
+    flex: 1;
+    min-height: 0;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+  }
+}
+
 .service-webssh-shell {
   display: flex;
   flex-direction: column;
-  height: min(68vh, 640px);
-  min-height: 460px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: #0b0d10;
@@ -1564,7 +1660,6 @@
   .service-ddns-panel dl { grid-template-columns: 1fr; }
   .service-operation-tabs { overflow-x: auto; }
   .service-operation-tabs button { flex: 0 0 auto; }
-  .service-webssh-shell { min-height: 360px; height: min(62vh, 520px); }
   .xray-settings-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .xray-settings-summary > div { border-top: 1px solid var(--border); border-right: 1px solid var(--border); }
   .xray-settings-summary > div:nth-child(-n + 2) { border-top: 0; }

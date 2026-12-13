@@ -79,7 +79,7 @@ it("sends a one-time credential only inside WSS and closes the socket on unmount
   renderer.port1.onmessage({ data: { type: "ready" } });
   await waitFor(() => expect(Socket.instances).toHaveLength(1));
   const [socket] = Socket.instances;
-  expect(socket.url).toBe("wss://relay.example.test/api/plugins/webssh/browser?rtt=1");
+  expect(socket.url).toBe("wss://relay.example.test/api/plugins/webssh/browser?rtt=1&segments=1");
   expect(post).toHaveBeenCalledWith("/api/admin/plugins/webssh/7/sessions", {}, expect.objectContaining({ signal: expect.any(AbortSignal) }));
   expect(socket.send).not.toHaveBeenCalled();
   socket.onopen?.();
@@ -121,7 +121,7 @@ it("measures RTT after negotiation and sends each supported terminal size once",
     renderer.port1.onmessage({ data: { type: "size", rows: 420, cols: 800 } });
     renderer.port1.onmessage({ data: { type: "size", rows: -3, cols: 9 } });
   });
-  expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "rtt", ms: expect.any(Number), supported: true });
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "rtt", ms: expect.any(Number), agentMs: null, supported: true });
   expect(socket.send.mock.calls.map(([value]) => value)).toEqual([
     '{"rows":24,"cols":80}', "rtt:1", '{"rows":256,"cols":512}',
   ]);
@@ -144,12 +144,14 @@ it("shows live Agent RTT in the legacy header and drops stale measurements", asy
     expect(badge).toHaveTextContent("-- ms");
     await act(async () => {
       vi.advanceTimersByTime(213);
-      socket.onmessage?.({ data: "rtt:1" });
+      socket.onmessage?.({ data: "rtt:1:12000" });
     });
     expect(badge).toHaveTextContent("213 ms");
     expect(badge).toHaveAttribute("data-tone", "medium");
+    expect(screen.getByText("浏览器 ↔ 主控 ≈ 201 ms · 主控 ↔ Agent 12 ms")).toBeVisible();
     await act(async () => vi.advanceTimersByTimeAsync(6000));
     expect(socket.send).toHaveBeenCalledWith("rtt:3");
+    expect(screen.queryByText(/主控 ↔ Agent/)).toBeNull();
     await act(async () => { socket.onmessage?.({ data: "rtt:2" }); });
     expect(badge).toHaveTextContent("-- ms");
     await act(async () => { socket.onmessage?.({ data: "rtt:3" }); });

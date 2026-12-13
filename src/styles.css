@@ -702,10 +702,12 @@ td > strong { font-size: 13.5px; }
   .control-state { display: none; }
   .topbar-leading > span { display: none; }
   .page-content { min-height: calc(100vh - 58px); padding: 20px 14px 36px; }
-  .page-header { min-height: auto; margin-bottom: 18px; align-items: flex-start; flex-direction: column; gap: 14px; }
-  .page-actions { width: 100%; justify-content: flex-start; flex-wrap: wrap; }
-  .page-actions .search-box { flex: 1; min-width: 160px; }
-  .page-actions .button { margin-left: auto; }
+  .page-header { min-height: auto; margin-bottom: 16px; align-items: stretch; flex-direction: column; gap: 11px; text-align: left; }
+  .page-header > div:first-child { width: 100%; text-align: left; }
+  .page-actions { width: 100%; justify-content: flex-start; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .page-actions .search-box { flex: 1 1 100%; min-width: 0; }
+  .page-actions .button { margin-left: 0; min-height: 36px; padding: 0 11px; font-size: 12.5px; flex: 1 1 auto; justify-content: center; }
+  .page-actions > .icon-button { width: 36px; height: 36px; flex: 0 0 36px; }
   .metric-grid, .traffic-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
   .metric { min-height: 116px; padding: 13px; }
   .metric > strong { font-size: 20px; }
@@ -742,7 +744,7 @@ td > strong { font-size: 13.5px; }
   .metric-grid, .traffic-metrics { grid-template-columns: 1fr 1fr; }
   .metric { min-width: 0; }
   .metric-top > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-  .page-actions .button { width: 100%; margin-left: 0; }
+  .page-actions .button { flex: 1 1 calc(50% - 4px); margin-left: 0; }
   .page-actions .search-box { width: 100%; flex-basis: 100%; }
   .quick-action { padding-inline: 12px; }
   .topbar-actions { gap: 2px; }
@@ -917,8 +919,8 @@ tbody tr:hover { background: var(--surface-hover); }
 @media (max-width: 760px) {
   h1 { font-size: 28px; }
   .page-content { padding: 26px 15px 44px; }
-  .page-header { min-height: auto; margin-bottom: 22px; align-items: flex-start; flex-direction: column; gap: 14px; }
-  .page-actions { width: 100%; justify-content: flex-start; flex-wrap: wrap; }
+  .page-header { min-height: auto; margin-bottom: 16px; align-items: stretch; flex-direction: column; gap: 11px; text-align: left; }
+  .page-actions { width: 100%; justify-content: flex-start; align-items: center; flex-wrap: wrap; gap: 8px; }
   .warp-layout { padding: 18px; grid-template-columns: 1fr; grid-template-rows: auto; }
   .warp-actions { grid-column: 1; flex-direction: column; }
   .warp-actions .button { width: 100%; }

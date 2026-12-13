@@ -1572,7 +1572,8 @@
 }
 
 @media (max-width: 560px) {
-  .services-filters { width: 100%; }
+  .services-filters { width: 100%; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; -ms-overflow-style: none; }
+  .services-filters::-webkit-scrollbar { display: none; }
   .routing-compact-row { grid-template-columns: 1fr; gap: 6px; }
   .routing-compact-label { justify-content: flex-start; text-align: left; }
   .routing-compact-attributes { margin-left: 0; }
@@ -1601,8 +1602,8 @@
   .xray-version-options { max-height: 44vh; }
   .xray-version-options > label { grid-template-columns: auto minmax(0, 1fr); }
   .xray-version-flags { grid-column: 2; justify-content: flex-start; }
-  .service-speed-row { align-items: flex-start; flex-direction: column; }
-  .service-speed-row > strong { width: 100%; justify-content: space-between; }
+  .service-speed-row { align-items: center; flex-direction: row; flex-wrap: wrap; gap: 6px 8px; }
+  .service-speed-row > strong { width: auto; margin-left: auto; justify-content: flex-end; gap: 5px; }
   .service-card-actions {
     margin: 0;
     padding-top: 12px;
@@ -1663,7 +1664,8 @@
   .service-toggle-grid,
   .service-address-panel dl,
   .service-ddns-panel dl { grid-template-columns: 1fr; }
-  .service-operation-tabs { overflow-x: auto; }
+  .service-operation-tabs { overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none; }
+  .service-operation-tabs::-webkit-scrollbar { display: none; }
   .service-operation-tabs button { flex: 0 0 auto; }
   .xray-settings-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .xray-settings-summary > div { border-top: 1px solid var(--border); border-right: 1px solid var(--border); }

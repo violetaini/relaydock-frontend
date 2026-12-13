@@ -229,7 +229,10 @@
 .probe-mgmt-page-jump input { width: 58px; }
 
 @media (max-width: 550px) {
+  .probe-mgmt-subbar { gap: 8px; }
   .probe-mgmt-subbar > .probe-mgmt-subbar-search { flex-basis: 100%; }
+  .probe-mgmt-table thead th,
+  .probe-mgmt-table tbody td { padding: 10px 11px; font-size: 12.5px; }
   .probe-mgmt-list-footer { padding: 12px; }
 
   .probe-mgmt-list-controls { width: 100%; }

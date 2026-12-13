@@ -1524,6 +1524,11 @@
 
 :root[data-style-theme="flat"] .button { box-shadow: 2px 2px 0 rgb(157 148 143 / 40%); }
 :root[data-style-theme="flat"] .button:hover:not(:disabled) { transform: none; box-shadow: 2px 2px 0 rgb(157 148 143 / 58%); }
+:root[data-style-theme="flat"] .nw-command-row .nw-tool-menu > .button,
+:root[data-style-theme="flat"] .nw-command-row .nw-tool-menu > .button:hover:not(:disabled) {
+  border-radius: 6px;
+  box-shadow: none;
+}
 :root[data-style-theme="flat"] .surface-heading { background: transparent; }
 
 @media (min-width: 1041px) {

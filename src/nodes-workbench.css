@@ -12,7 +12,7 @@
 .nw-command-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
@@ -21,12 +21,24 @@
   min-width: 200px;
 }
 
+.nw-command-row > .nw-search input {
+  height: 38px;
+  border-radius: 6px;
+}
+
 .nw-command-row > .nw-view-mode-switch {
   flex: 0 0 auto;
+  height: 38px;
+  padding: 3px;
+  border-radius: 6px;
+}
+
+.nw-command-row > .nw-view-mode-switch button {
+  height: 30px;
 }
 
 .nw-command-row > .field {
-  flex: 0 0 150px;
+  flex: 0 0 148px;
 }
 
 .nw-command-row > .nw-compact-check {
@@ -46,25 +58,69 @@
 }
 
 .nw-command-row > .field select {
-  height: 42px;
+  height: 38px;
+  min-height: 38px;
+  padding-block: 0;
+  border-radius: 6px;
+  font-size: 13px;
 }
 
 .nw-compact-check {
   display: inline-flex;
-  min-height: 42px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 11px;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
   color: var(--text-soft);
   white-space: nowrap;
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+
+.nw-compact-check:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.nw-compact-check:has(input:checked) {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-readable);
+}
+
+.nw-command-row .nw-tool-menu > .button {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.nw-command-row .nw-tool-menu > .button:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover, var(--surface));
+  transform: none;
+  box-shadow: none;
 }
 
 .nw-compact-check input,
 .nw-node-table input[type="checkbox"],
 .nw-dialog-table input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
+  margin: 0;
   accent-color: var(--accent);
 }
 
@@ -2059,9 +2115,38 @@
     gap: 7px;
   }
 
+  .nw-command-row > .nw-search input {
+    height: 36px;
+  }
+
+  .nw-command-row > .nw-view-mode-switch {
+    height: 36px;
+  }
+
+  .nw-command-row > .nw-view-mode-switch button {
+    height: 28px;
+  }
+
   .nw-command-row > .field {
     flex: 1 1 110px;
     min-width: 0;
+  }
+
+  .nw-command-row > .field select,
+  .nw-command-row > .nw-compact-check,
+  .nw-command-row .nw-tool-menu > .button {
+    height: 36px;
+    min-height: 36px;
+    font-size: 12.5px;
+  }
+
+  .nw-command-row > .nw-compact-check {
+    padding: 0 9px;
+    gap: 6px;
+  }
+
+  .nw-command-row .nw-tool-menu > .button {
+    padding: 0 10px;
   }
 
   .nw-batchbar {
@@ -2200,23 +2285,22 @@
   }
 
   .nw-command-row {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: center;
+    gap: 6px;
   }
 
   .nw-command-row > .nw-search {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
+    width: 100%;
   }
 
-  .nw-tool-menu {
-    grid-column: auto;
+  .nw-command-row > .field {
+    flex: 1 1 0;
+    min-width: 0;
   }
 
-  .nw-command-row .button,
-  .nw-tool-menu > .button {
+  .nw-command-row .nw-tool-menu > .button {
     width: auto;
-    min-height: 34px;
-    padding: 0 10px;
+    padding: 0 9px;
     font-size: 12px;
   }
 

@@ -143,8 +143,8 @@ interface ProbeDisguiseSettings {
 type BrandingAsset = "logo" | "favicon";
 
 // Base64 data URLs add roughly one third to the original file size. Keep the
-// client-side cap below the server's 128 KiB serialized-value limit.
-const BRAND_ASSET_MAX_BYTES = 95 * 1024;
+// client-side cap below the server's 1 MiB serialized-value limit.
+const BRAND_ASSET_MAX_BYTES = 750 * 1024;
 const BRAND_ASSET_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -161,7 +161,7 @@ function isBrandAssetFile(file: File): boolean {
 
 async function readBrandAsset(file: File): Promise<string> {
   if (!isBrandAssetFile(file)) throw new Error("请上传 PNG、JPG、WEBP、SVG 或 ICO 图片");
-  if (file.size > BRAND_ASSET_MAX_BYTES) throw new Error("品牌图片不能超过 95 KB");
+  if (file.size > BRAND_ASSET_MAX_BYTES) throw new Error("品牌图片不能超过 750 KB");
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("读取品牌图片失败"));
@@ -1960,7 +1960,7 @@ function BrandAssetField({ label, value, preview, onValueChange, onUpload, onRes
       </label>
       <IconButton type="button" label={`恢复默认${label}`} onClick={onReset}><RotateCcw size={16} /></IconButton>
     </div>
-    <small>支持站内路径、http(s) 地址或上传 PNG、JPG、WEBP、SVG、ICO（最大 95 KB）</small>
+    <small>支持站内路径、http(s) 地址或上传 PNG、JPG、WEBP、SVG、ICO（最大 750 KB）</small>
   </div>;
 }
 

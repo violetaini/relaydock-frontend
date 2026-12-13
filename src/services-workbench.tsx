@@ -1910,7 +1910,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
       const online = isConnected(server);
       if (filter === "online" && !online) return false;
       if (filter === "offline" && online) return false;
-      if (filter === "xray" && (!online || server.xray_running !== false)) return false;
+      if (filter === "xray" && (!online || server.xray_mode === "probe" || server.xray_running !== false)) return false;
       if (!keyword) return true;
       return [server.name, server.ip_address, server.ip_address_v6, server.domain, server.pull_address, server.xray_version]
         .some((value) => value?.toLowerCase().includes(keyword));
@@ -1918,7 +1918,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
   }, [filter, query, servers]);
 
   const online = servers.filter(isConnected);
-  const stoppedXray = online.filter((server) => server.xray_running === false).length;
+  const stoppedXray = online.filter((server) => server.xray_mode !== "probe" && server.xray_running === false).length;
   const onlineOwned = online.filter((server) => !server.is_federated);
   const selectedOnline = servers.filter((server) => selected.includes(server.id) && isConnected(server) && !server.is_federated);
   const hasSelection = selected.length > 0;

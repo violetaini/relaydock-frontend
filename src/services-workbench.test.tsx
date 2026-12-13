@@ -737,6 +737,16 @@ describe("service management workbench", () => {
     }));
   });
 
+  it("does not count probe-only servers in the stopped Xray filter", async () => {
+    mockServerReads([
+      { ...onlineServer, id: 91, name: "OpenWrt Probe", xray_mode: "probe", xray_running: false },
+    ]);
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    await screen.findByText("OpenWrt Probe");
+    expect(screen.queryByRole("button", { name: /^Xray 未运行/ })).not.toBeInTheDocument();
+  });
+
   it("offers start from a stopped Xray card menu", async () => {
     mockServerReads([{ ...onlineServer, xray_running: false }], {
       serviceStatus: {

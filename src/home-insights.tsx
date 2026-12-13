@@ -74,7 +74,7 @@ export function AdminAttention({ directory, servers, navigate }: { directory: Ad
   const dashboard = directory?.dashboard;
   const users = (key: AttentionKey) => (directory?.home?.attention[key] ?? []).map((item) => ({ key: item.username, name: item.name, detail: item.detail, open: () => navigate("users", { focus: item.username }) }));
   const offline = servers?.filter((server) => !serverConnected(server));
-  const xray = servers?.filter((server) => serverConnected(server) && server.xray_running === false);
+  const xray = servers?.filter((server) => serverConnected(server) && server.xray_mode !== "probe" && server.xray_running === false);
   const serverItems = (items: RemoteServer[] | undefined, tab?: "xray") => (items ?? []).slice(0, 3).map(({ id, name }) => ({ key: id, name, open: () => navigate("servers", { focus: tab ? `${id}:${tab}` : String(id) }) }));
 
   return <Surface className="home-card home-operations">

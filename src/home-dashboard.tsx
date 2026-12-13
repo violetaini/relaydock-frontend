@@ -27,10 +27,10 @@ export function filterTrafficHistory<T extends { date: string }>(items: T[], per
   });
 }
 
-function DashboardHeader({ title, detail, status, action, loading, refresh }: { title: string; detail: string; status?: ReactNode; action?: ReactNode; loading: boolean; refresh: () => void }) {
+function DashboardHeader({ title, detail, action, loading, refresh }: { title: string; detail: string; action?: ReactNode; loading: boolean; refresh: () => void }) {
   return <header className="home-header">
     <div><h1>{title}</h1><p>{detail}</p></div>
-    <div className="home-header-actions">{action}{status}<IconButton label="刷新流量概览" disabled={loading} onClick={refresh}><RefreshCw size={17} className={loading ? "is-spinning" : ""} /></IconButton></div>
+    <div className="home-header-actions">{action}<IconButton label="刷新流量概览" disabled={loading} onClick={refresh}><RefreshCw size={17} className={loading ? "is-spinning" : ""} /></IconButton></div>
   </header>;
 }
 
@@ -126,10 +126,8 @@ export function AdminHome({ navigate }: { navigate: Navigate }) {
   const [directory, setDirectory] = useState<AdminDirectory | null>(null);
   const [activity, setActivity] = useState<OnlineActivity | null>(null);
   const [traffic, setTraffic] = useState<TrafficSummary | null>(null);
-  const [realtime, setRealtime] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [partial, setPartial] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -144,7 +142,6 @@ export function AdminHome({ navigate }: { navigate: Navigate }) {
         setActivity(userResult.value.home ?? null);
       } else setActivity(null);
       if (trafficResult.status === "fulfilled") setTraffic(trafficResult.value);
-      setPartial(results.some((result) => result.status === "rejected"));
       setLoading(false);
     });
     return () => { active = false; };
@@ -167,21 +164,20 @@ export function AdminHome({ navigate }: { navigate: Navigate }) {
     if (message.type !== "realtime") return;
     if (message.servers) setServers(message.servers);
     if (message.trafficSummary) setTraffic(message.trafficSummary);
-  }, { onOpen: () => setRealtime(true), onClose: () => setRealtime(false) }), []);
+  }), []);
 
   const connected = servers?.filter(serverConnected);
   const offline = servers && connected ? servers.length - connected.length : null;
   const enabled = nodes?.filter((node) => node.enabled).length;
   const operations = directory?.dashboard;
   const accounts = directory?.counts;
-  const dataStatus = loading ? "同步中" : partial ? "部分数据未更新" : realtime ? "实时更新" : "最近同步";
   const bandwidth = (key: "current_upload_speed" | "current_download_speed") => connected ? formatBytes(connected.reduce((sum, server) => sum + (Number(server[key]) || 0), 0), true) : "—";
   const stat = (value: number | null | undefined, unit: string) => value == null ? (loading ? "正在同步" : "无法读取") : `${value} ${unit}`;
   const dailyTraffic = filterTrafficHistory(traffic?.history ?? [], "today");
   const todayValue = dailyTraffic.length ? formatTraffic(dailyTraffic.reduce((sum, item) => sum + item.used_gb, 0)) : "—";
 
   return <div className="home-dashboard home-admin">
-    <DashboardHeader title="运营总览" action={<Button variant="secondary" onClick={() => navigate("users", { usersScope: "announcements" })}><Megaphone size={16}/>公告管理</Button>} detail="流量、服务状态与用户续期" loading={loading} refresh={() => setRefresh((value) => value + 1)} status={<Badge tone={partial ? "warn" : realtime ? "good" : "neutral"}>{dataStatus}</Badge>} />
+    <DashboardHeader title="运营总览" action={<Button variant="secondary" onClick={() => navigate("users", { usersScope: "announcements" })}><Megaphone size={16}/>公告管理</Button>} detail="流量、服务状态与用户续期" loading={loading} refresh={() => setRefresh((value) => value + 1)} />
     <div className="home-metrics">
       <HomeMetric icon={<Activity size={19} />} label="今日流量" value={todayValue} detail={traffic?.metrics ? `本周期用量 · ${formatTraffic(traffic.metrics.total_used_gb)}` : "正在汇总"} onClick={() => navigate("traffic")} />
       <HomeMetric icon={<Server size={19} />} label="在线服务器" value={servers && connected ? `${connected.length} / ${servers.length}` : "—"} detail={offline == null ? stat(offline, "台离线") : !servers?.length ? "尚未接入服务器" : connected?.length === 0 ? "服务器全部离线" : stat(offline, "台离线")} tone={offline ? "warn" : "good"} onClick={() => navigate("servers")} />

@@ -1782,7 +1782,17 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
                 : [];
               return (
                 <Fragment key={node.id}>
-                  <tr key={node.id} data-forward-target={targetID} className={`${selected.has(node.id) ? "is-selected" : ""} ${depth ? "nw-forward-child" : ""}`}>
+                  <tr
+                    key={node.id}
+                    data-forward-target={targetID}
+                    className={`${selected.has(node.id) ? "is-selected" : ""} ${depth ? "nw-forward-child" : ""}`}
+                    onClick={(event) => {
+                      if (typeof window === "undefined" || !window.matchMedia?.("(max-width: 760px)")?.matches) return;
+                      if ((event.target as HTMLElement | null)?.closest("button, a, input, select, textarea, label, [role='button'], [role='menuitem']")) return;
+                      if (window.getSelection?.()?.toString()) return;
+                      toggleSelection(node.id);
+                    }}
+                  >
                     <td className="nw-cell-check">
                       <input
                         aria-label={`选择 ${node.node_name}`}

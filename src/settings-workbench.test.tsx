@@ -178,9 +178,11 @@ describe("settings workbench", () => {
 
     const url = await screen.findByRole("textbox", { name: "公开 URL" });
     fireEvent.change(url, { target: { value: "https://new.example.com/" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /^Agent 直连地址/ }), { target: { value: "https://agent.example.com/" } });
     fireEvent.click(screen.getByRole("button", { name: "保存基础设置" }));
 
     await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/system-settings/master-url", { master_url: "https://new.example.com" }));
+    expect(put).toHaveBeenCalledWith("/api/admin/system-settings/agent-master-url", { agent_master_url: "https://agent.example.com" });
     expect(put).toHaveBeenCalledWith("/api/admin/system-settings/intervals", expect.objectContaining({ report_interval: 5 }));
     expect(put).toHaveBeenCalledWith("/api/admin/system-settings/dashboard-refresh", { refetch_interval_ms: 5000 });
     expect(notify).toHaveBeenCalledWith("基础设置已保存");

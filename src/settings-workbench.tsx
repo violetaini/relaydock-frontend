@@ -703,6 +703,7 @@ interface SettingsBundleResponse {
 
 interface SettingsWorkbenchCache {
   masterURL: string;
+  agentMasterURL?: string;
   theme: string;
   wallpaper: string;
   branding: Branding;
@@ -742,6 +743,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
   const [error, setError] = useState("");
   const [loadFailures, setLoadFailures] = useState<string[]>([]);
   const [masterURL, setMasterURL] = useState(() => initialCache?.masterURL ?? "");
+  const [agentMasterURL, setAgentMasterURL] = useState(() => initialCache?.agentMasterURL ?? "");
   const [theme, setTheme] = useState(() => initialCache?.theme ?? "flat");
   const [wallpaper, setWallpaper] = useState(() => initialCache?.wallpaper ?? "");
   const [videoUploading, setVideoUploading] = useState(false);
@@ -865,6 +867,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
     try {
       const failures: string[] = [];
       let successes = 0;
+      let agentMasterURLValue: string | undefined;
       let panelAutoUpdateValue: boolean | undefined;
       let serverRecycleDaysValue: number | undefined;
 
@@ -926,6 +929,9 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         setSecurity(secData); setRequireEncryption(encryptData.require_encryption); setPermissions(nextPermissions); setNotifications(notifyData);
         setTGBot(nextTGBot); setTGBotAdminIDs(tgBotData.admin_tg_ids ?? []); setTGBotAdminIDDraft("");
         setApiToken(tokenData.token); setUserSubscription(userSubscriptionData); setOAuthConfig(oauthData);
+        if (typeof agentMasterURLValue === "string") {
+          setAgentMasterURL(agentMasterURLValue);
+        }
         if (typeof panelAutoUpdateValue === "boolean") {
           setPanelAutoUpdate(panelAutoUpdateValue);
         }
@@ -941,6 +947,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         } else {
           setViewCache<SettingsWorkbenchCache>("settings-workbench", {
             masterURL: nextMasterURL,
+            agentMasterURL: typeof agentMasterURLValue === "string" ? agentMasterURLValue : agentMasterURL,
             theme: themeData.default_theme,
             wallpaper: wall.login_wallpaper,
             branding: loadedBranding,
@@ -993,6 +1000,10 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
           failures.push(label);
           return fallback;
         };
+        const agentMasterBundle = bundleData.agent_master_url as { agent_master_url?: string } | undefined;
+        if (typeof agentMasterBundle?.agent_master_url === "string") {
+          agentMasterURLValue = agentMasterBundle.agent_master_url;
+        }
         const autoUpdateBundle = bundleData.panel_auto_update as { auto_update_panel?: boolean } | undefined;
         if (typeof autoUpdateBundle?.auto_update_panel === "boolean") {
           panelAutoUpdateValue = autoUpdateBundle.auto_update_panel;
@@ -1073,6 +1084,15 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         tolerant("快捷登录", api.get<OAuthConfigState>("/api/admin/oauth/config"), defaultOAuthConfig),
       ]);
       applyLoadedSettings(master, themeData, wall, brandingData, intervalData, refreshData, probeData, serverData, shortData, prefixData, overrideData, formatData, silentData, featureData, rootLinksData, logData, templateData, defaultTemplateData, redeemData, secData, encryptData, permissionData, notifyData, tgBotData, tokenData, userSubscriptionData, oauthData);
+      void api.get<{ agent_master_url?: string }>("/api/admin/system-settings/agent-master-url")
+        .then((response) => {
+          if (typeof response?.agent_master_url === "string") {
+            setAgentMasterURL(response.agent_master_url);
+          }
+        })
+        .catch(() => {
+          // Keep empty fallback (reuse master_url) when optional agent-master-url endpoint is absent.
+        });
       void api.get<{ auto_update_panel?: boolean }>("/api/admin/system-settings/panel-auto-update")
         .then((response) => {
           if (typeof response?.auto_update_panel === "boolean") {
@@ -1212,6 +1232,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
       const savedBranding = normalizeBranding(branding);
       await runSettingBatch([
         { label: "公开 URL", run: () => api.put("/api/admin/system-settings/master-url", { master_url: masterURL.trim().replace(/\/$/, "") }) },
+        { label: "Agent 接入地址", run: () => api.put("/api/admin/system-settings/agent-master-url", { agent_master_url: agentMasterURL.trim().replace(/\/$/, "") }) },
         { label: "默认主题", run: () => api.put("/api/admin/system-settings/default-theme", { default_theme: theme }) },
         { label: "登录壁纸", run: () => api.put("/api/admin/system-settings/login-wallpaper", { login_wallpaper: wallpaper.trim() }) },
         { label: "项目品牌", run: () => api.put("/api/admin/system-settings/branding", savedBranding) },
@@ -1527,6 +1548,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
       <form id="settings-general" className="settings-settings-group" role="tabpanel" aria-labelledby={settingsTabID("settings-general")} hidden={activeGroup !== "settings-general"} tabIndex={0} onSubmit={saveGeneral}>
         <SettingSection icon={<Network size={19} />} title="后端与采集" description="Agent 回连地址及运行间隔">
           <Field label="公开 URL"><input type="url" required value={masterURL} onChange={(e) => setMasterURL(e.target.value)} /></Field>
+          <Field label="Agent 直连地址" hint="留空则默认复用公开 URL。当面板域名启用 Cloudflare / CDN 代理时，可在此填写直连源站的 HTTPS 域名（如 https://agent.example.com）；保存后自动推送至所有已在线 Agent 并用于后续安装与 WebSSH 回连。"><input type="url" value={agentMasterURL} onChange={(e) => setAgentMasterURL(e.target.value)} placeholder="https://agent.example.com（留空复用公开 URL）" /></Field>
           <div className="settings-fields-grid"><Field label="速度采集（秒）"><input type="number" min="1" value={intervals.speed_collect_interval} onChange={(e) => setIntervals({ ...intervals, speed_collect_interval: Number(e.target.value) })} /></Field><Field label="流量采集（秒）"><input type="number" min="10" value={intervals.traffic_collect_interval} onChange={(e) => setIntervals({ ...intervals, traffic_collect_interval: Number(e.target.value) })} /></Field><Field label="流量检查（秒）"><input type="number" min="10" value={intervals.traffic_check_interval} onChange={(e) => setIntervals({ ...intervals, traffic_check_interval: Number(e.target.value) })} /></Field><Field label="心跳（秒）"><input type="number" min="5" value={intervals.heartbeat_interval} onChange={(e) => setIntervals({ ...intervals, heartbeat_interval: Number(e.target.value) })} /></Field><Field label="看板刷新 / Agent 上报（秒）"><input type="number" min="1" max="60" value={dashboardRefreshMs / 1000} onChange={(e) => setDashboardRefreshMs(Number(e.target.value) * 1000)} /></Field></div>
           <Field label="服务器回收站保留（天）" hint="误删保护保留时长，默认 7 天；设为 0 则删除时不进回收站，直接彻底移除"><input type="number" min="0" max="365" value={serverRecycleDays} onChange={(e) => setServerRecycleDays(Number(e.target.value))} /></Field>
         </SettingSection>

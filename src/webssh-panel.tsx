@@ -72,7 +72,7 @@ type TerminalState = "idle" | "connecting" | "online";
 
 const MAX_PENDING_OUTPUT_BYTES = 256 * 1024;
 const MAX_TERMINAL_FRAME_BYTES = 8 * 1024;
-const TERMINAL_RTT_INTERVAL_MS = 5000;
+const TERMINAL_RTT_INTERVAL_MS = 3000;
 
 const QUICK_COMMANDS: Array<{ label: string; command: string }> = [
   { label: "ls -la", command: "ls -la\n" },
@@ -158,9 +158,15 @@ const MOBILE_VIRTUAL_KEYS: ReadonlyArray<{ label: string; sequence: string; titl
   { label: "~", sequence: "~", title: "主目录 ~" },
 ];
 
+const terminalEncoder = new TextEncoder();
+
 function sendSocketText(socket: WebSocket | null, text: string) {
   if (!socket || socket.readyState !== WebSocket.OPEN || !text) return;
-  const bytes = new TextEncoder().encode(text);
+  const bytes = terminalEncoder.encode(text);
+  if (bytes.length <= MAX_TERMINAL_FRAME_BYTES) {
+    socket.send(bytes);
+    return;
+  }
   for (let offset = 0; offset < bytes.length; offset += MAX_TERMINAL_FRAME_BYTES) {
     socket.send(bytes.subarray(offset, offset + MAX_TERMINAL_FRAME_BYTES));
   }
@@ -578,9 +584,9 @@ export default function WebSSHPanel({
 
   useEffect(() => {
     if (pluginV2 && rendererReady) {
-      terminalPort.current?.postMessage({ type: "rtt", ms: rttMs });
+      terminalPort.current?.postMessage({ type: "rtt", ms: rttMs, supported: rttSupported });
     }
-  }, [pluginV2, rendererReady, rttMs]);
+  }, [pluginV2, rendererReady, rttMs, rttSupported]);
 
   useEffect(() => {
     if (pluginV2 && terminalPort.current) {
@@ -1146,6 +1152,15 @@ export default function WebSSHPanel({
               <span className={`webssh-status-badge ${statusTone}`} role="status">
                 {statusLabel}
               </span>
+              {state === "online" && rttSupported && (
+                <span
+                  className="webssh-rtt"
+                  data-tone={rttMs === null ? "pending" : rttMs < 100 ? "fast" : rttMs < 300 ? "medium" : "slow"}
+                  title="浏览器经主控到 Agent 的往返延迟"
+                >
+                  {rttMs ?? "--"} ms
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -1446,7 +1461,7 @@ export default function WebSSHPanel({
               {clipboardMessage ||
                 (ctrlModifier || altModifier
                   ? `已锁定修饰键：${[ctrlModifier ? "Ctrl" : "", altModifier ? "Alt" : ""].filter(Boolean).join(" + ")}`
-                  : rttMs === null ? "WebSSH · TLS" : `WebSSH · TLS · 终端延迟 ${rttMs} ms`)}
+                  : "WebSSH · TLS")}
             </span>
             {!status.files_supported ? <span>升级 Agent 后可使用文件管理</span> : null}
           </div> : null}

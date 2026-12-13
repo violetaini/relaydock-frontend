@@ -110,6 +110,18 @@
   letter-spacing: -0.01em;
 }
 
+.webssh-rtt {
+  flex: none;
+  font: 600 12px/1.5 ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #94a3b8;
+}
+
+.webssh-rtt[data-tone="fast"] { color: #6ee7b7; }
+.webssh-rtt[data-tone="medium"] { color: #fcd34d; }
+.webssh-rtt[data-tone="slow"] { color: #fca5a5; }
+
 .webssh-status-badge {
   display: inline-flex;
   align-items: center;

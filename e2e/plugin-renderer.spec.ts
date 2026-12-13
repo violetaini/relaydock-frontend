@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
-test("installed WebSSH renderer relays terminal I/O from its sandbox", async ({ page }) => {
+test("installed WebSSH renderer relays terminal I/O from its sandbox", async ({ page }, testInfo) => {
   const archivePath = process.env.RELAYDOCK_PLUGIN_TEST_PACKAGE;
   test.skip(!archivePath, "Set RELAYDOCK_PLUGIN_TEST_PACKAGE to the published package file.");
   const archive = JSON.parse(await readFile(archivePath!, "utf8"));
@@ -138,6 +138,64 @@ test("installed WebSSH renderer relays terminal I/O from its sandbox", async ({ 
   await expect.poll(() => page.evaluate(() => (window as unknown as ParentPage).messages
     .filter((message) => message.type === "connect" || message.type === "input")))
     .toEqual([{ type: "connect", via: "enter" }, { type: "connect" }]);
+
+  if (!archive.style.includes(".rd-input-preview")) return;
+  await page.evaluate(() => {
+    const { terminalPort, messages } = window as unknown as ParentPage;
+    messages.length = 0;
+    terminalPort.postMessage({ type: "host-state", terminalState: "online",
+      statusLabel: "已连接", statusTone: "is-online", serverName: "Home" });
+    terminalPort.postMessage({ type: "status", online: true });
+    terminalPort.postMessage({ type: "rtt", ms: 213 });
+  });
+  const badge = terminal.locator(".rd-identity .rd-rtt");
+  await expect(badge).toHaveText("213 ms");
+  await expect(badge).toHaveAttribute("data-tone", "medium");
+  // Flush the renderer before exercising keystrokes against the next prompt.
+  const output = async (data: string) => {
+    await page.evaluate((text) => {
+      const { terminalPort } = window as unknown as ParentPage;
+      const bytes = new TextEncoder().encode(text).buffer;
+      terminalPort.postMessage({ type: "output", data: bytes }, [bytes]);
+    }, data);
+    await frame.evaluate(() => new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+  };
+  const preview = terminal.locator(".rd-input-preview");
+  await output("~ # ");
+  const accelerated = await frame.evaluate(() =>
+    document.querySelector(".xterm-screen canvas") !== null);
+  testInfo.annotations.push({ type: "renderer", description: accelerated ? "WebGL" : "DOM" });
+  if (!accelerated) await expect(rows).toContainText("~ #");
+  await terminalInput.pressSequentially("ping");
+  await expect(preview).toBeHidden();
+  await output("p");
+  await expect(preview).toHaveText("ing");
+  await expect(preview).toBeVisible();
+  await terminalInput.pressSequentially(" 8.8.8.8");
+  await expect(preview).toHaveText("ing 8.8.8.8");
+  await page.locator("iframe").screenshot({ path: testInfo.outputPath("webssh-preview.png") });
+  await output("ing 8.8.8.8");
+  await expect(preview).toBeHidden();
+  await expect.poll(() => page.evaluate(() => (window as unknown as ParentPage).messages
+    .filter((message) => message.type === "input").map((message) => message.data).join("")))
+    .toBe("ping 8.8.8.8");
+  await page.locator("iframe").screenshot({ path: testInfo.outputPath("webssh-rtt.png") });
+  if (!accelerated) await expect(rows).toContainText("~ # ping 8.8.8.8");
+  await terminalInput.press("Enter");
+  await output("\r\nPassword: ");
+  await terminalInput.pressSequentially("ab");
+  await output("a");
+  await terminalInput.press("c");
+  await expect(preview).toBeHidden();
+  await output("\r\n~ # ");
+  await terminalInput.pressSequentially("ls");
+  await output("l");
+  await expect(preview).toBeVisible();
+  await output("\x1b[2K\r");
+  await expect(preview).toBeHidden();
+  await page.evaluate(() => (window as unknown as ParentPage).terminalPort.postMessage({ type: "status", online: false }));
+  await expect(badge).toBeHidden();
 });
 
 test("monitoring charts render the published archive and follow the public visibility flag", async ({ page }, testInfo) => {

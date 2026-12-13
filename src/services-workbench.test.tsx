@@ -1398,7 +1398,7 @@ describe("service management workbench", () => {
     expect(within(dialog).getByText("Arcway 创建的防火墙与端口规则")).toBeInTheDocument();
     expect(within(dialog).getByText("Xray 与 Nginx 程序")).toBeInTheDocument();
     expect(within(dialog).getByText("证书文件")).toBeInTheDocument();
-    expect(within(dialog).getByRole("note")).toHaveTextContent("现有连接将中断");
+    expect(within(dialog).getByRole("note")).toHaveTextContent("会中断现有连接");
     expect(within(dialog).getByRole("note")).toHaveTextContent("配置文件仍会保留");
     fireEvent.click(within(dialog).getByRole("button", { name: "卸载 Agent 并删除" }));
 
@@ -1413,7 +1413,7 @@ describe("service management workbench", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "删除 Edge Hong Kong" }));
     const dialog = screen.getByRole("dialog", { name: "删除服务器" });
-    expect(await within(dialog).findByText("删除时将再次检测 Agent 的安全卸载能力。")).toBeInTheDocument();
+    expect(await within(dialog).findByText("共 50 条关联数据")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "卸载 Agent 并删除" }));
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/delete", { id: 11, uninstall_agent: true }));
@@ -1430,20 +1430,21 @@ describe("service management workbench", () => {
 
     await waitFor(() => expect(within(dialog).getAllByRole("alert").some((item) => item.textContent?.includes("远端 Agent 卸载失败：权限不足"))).toBe(true));
     expect(screen.getByRole("dialog", { name: "删除服务器" })).toBeInTheDocument();
-    expect(screen.getByText("Edge Hong Kong")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "删除 Edge Hong Kong" })).toBeInTheDocument();
   });
 
   it.each([
-    [{ ...offlineServer, agent_uninstall_v2: true }, "Agent 当前离线，无法安全完成删除。请先恢复 Agent 在线后重试。"],
-    [{ ...onlineServer, id: 14, name: "Legacy Edge", agent_uninstall_v2: false }, "当前 Agent 版本或运行环境不支持安全卸载。请先升级 Agent 或修复运行环境后重试。"],
+    [{ ...offlineServer, agent_uninstall_v2: true }, "仅移除面板记录，远端 Agent 不会卸载。"],
+    [{ ...onlineServer, id: 14, name: "Legacy Edge", agent_uninstall_v2: false }, "仅删除面板记录，远端服务将继续运行。"],
   ] as Array<[RemoteServer, string]>)("blocks complete deletion when the owned server cannot be safely uninstalled", async (server, reason) => {
     mockServerReads([server]);
     render(<ServicesWorkbenchPage notify={vi.fn()} />);
 
     fireEvent.click(await screen.findByRole("button", { name: `删除 ${server.name}` }));
     const dialog = screen.getByRole("dialog", { name: "删除服务器" });
-    expect(await within(dialog).findByText(reason)).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "卸载 Agent 并删除" })).toBeDisabled();
+    expect(await within(dialog).findByRole("button", { name: "仅删除面板记录" })).toBeEnabled();
+    expect(within(dialog).getByRole("note")).toHaveTextContent(reason);
+    expect(within(dialog).queryByRole("button", { name: "卸载 Agent 并删除" })).not.toBeInTheDocument();
   });
 
   it("removes only the local relationship for a shared server", async () => {
@@ -1454,7 +1455,7 @@ describe("service management workbench", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "删除 Shared Edge" }));
     const dialog = await screen.findByRole("dialog", { name: "解除共享接入" });
-    expect(within(dialog).getByText("远端保持原状")).toBeInTheDocument();
+    expect(within(dialog).getByRole("note")).toHaveTextContent("远端保持原状");
     expect(within(dialog).queryByText("远端将清理")).not.toBeInTheDocument();
     fireEvent.click(await within(dialog).findByRole("button", { name: "解除共享接入" }));
 
@@ -1496,6 +1497,9 @@ describe("service management workbench", () => {
     const dialog = screen.getByRole("dialog", { name: "删除服务器" });
     expect(await within(dialog).findByText("已有卸载任务，继续操作不会重复下发")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "继续等待并删除" })).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole("switch", { name: "不再等待卸载结果" }));
+    expect(within(dialog).getByRole("note")).toHaveTextContent("已下发的卸载任务仍可能执行");
+    expect(within(dialog).getByRole("button", { name: /删除/ })).toHaveTextContent("仅删除面板记录");
   });
 
   it("respects a backend blocker after the remote Agent has been removed", async () => {
@@ -1528,14 +1532,39 @@ describe("service management workbench", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "删除 Edge Tokyo" }));
     const dialog = screen.getByRole("dialog", { name: "删除服务器" });
-    expect(await within(dialog).findByText("Agent 当前不在线，无法确认并执行完整卸载")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "卸载 Agent 并删除" })).toBeDisabled();
-    const forceButton = within(dialog).getByRole("button", { name: "强制仅删除面板记录" });
+    await within(dialog).findByText("共 5 条关联数据");
+    expect(within(dialog).getByRole("note")).toHaveTextContent("远端 Agent 不会卸载");
+    expect(within(dialog).queryByText("远端清理明细")).not.toBeInTheDocument();
+    const forceButton = within(dialog).getByRole("button", { name: /删除/ });
+    expect(forceButton).toHaveTextContent("仅删除面板记录");
     expect(forceButton).toBeEnabled();
     fireEvent.click(forceButton);
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/delete", { id: 12, force: true }));
     expect(notify).toHaveBeenCalledWith("已强制仅删除面板服务器记录（未卸载远端 Agent）");
+  });
+
+  it("uses the same offline action for permanent removal and skips the cached preview", async () => {
+    const get = mockServerReads([offlineServer], { deleteImpact: {
+      success: true, server: { ownership: "owned", online: false }, counts: { total: 5 },
+      blocker: "Agent 当前不在线，无法确认并执行完整卸载", can_force_delete: true,
+    } });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "删除 Edge Tokyo" }));
+    const dialog = within(screen.getByRole("dialog", { name: "删除服务器" }));
+    await dialog.findByText("共 5 条关联数据");
+    const toggle = dialog.getByRole("switch", { name: "跳过回收站" });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    await dialog.findByText("共 5 条关联数据");
+    expect(toggle).toBeChecked();
+    expect(get).toHaveBeenCalledWith("/api/admin/remote-servers/delete-impact?server_id=12&permanent=true", { skipCache: true });
+    expect(dialog.getByText("删除后无法恢复")).toBeVisible();
+    const remove = dialog.getByRole("button", { name: /删除/ });
+    expect(remove).toHaveTextContent("彻底删除记录");
+    fireEvent.click(remove);
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/delete", { id: 12, force: true, permanent: true }));
   });
 
   it("rechecks the permanent delete impact and names the packages that will be detached", async () => {
@@ -1555,7 +1584,7 @@ describe("service management workbench", () => {
     render(<ServicesWorkbenchPage notify={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "删除 Edge Hong Kong" }));
     const dialog = within(screen.getByRole("dialog", { name: "删除服务器" }));
-    const toggle = dialog.getByRole("checkbox", { name: /直接彻底删除/ });
+    const toggle = dialog.getByRole("switch", { name: "跳过回收站" });
     const remove = dialog.getByRole("button", { name: "卸载 Agent 并删除" });
     await dialog.findByText("请先解除套餐关联");
     expect(remove).toBeDisabled();
@@ -1588,7 +1617,7 @@ describe("service management workbench", () => {
     fireEvent.click(await screen.findByRole("button", { name: "删除 Edge Tokyo" }));
     const dialog = screen.getByRole("dialog", { name: "删除服务器" });
     expect(await within(dialog).findByText("服务器仍被转发模板、转发规则或端口分配使用，请先移除相关配置")).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "强制仅删除面板记录" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /删除/ })).toBeDisabled();
   });
 
   it("allows one-click cleanup of forwarding conflicts on an offline server before force deletion", async () => {
@@ -1639,7 +1668,8 @@ describe("service management workbench", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "一键清理关联转发占用" }));
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/cleanup-forwarding", { id: 12 }));
-    const forceButton = await within(dialog).findByRole("button", { name: "强制仅删除面板记录" });
+    const forceButton = await within(dialog).findByRole("button", { name: "仅删除面板记录" });
+    await waitFor(() => expect(forceButton).toBeEnabled());
     fireEvent.click(forceButton);
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/delete", { id: 12, force: true }));
   });
@@ -2540,7 +2570,7 @@ describe("service management workbench", () => {
     // Open delete dialog and opt into permanent delete
     fireEvent.click(await screen.findByRole("button", { name: "删除 Edge Hong Kong" }));
     const deleteDialog = screen.getByRole("dialog", { name: "删除服务器" });
-    const permanentBox = await within(deleteDialog).findByRole("checkbox", { name: /直接彻底删除/ });
+    const permanentBox = await within(deleteDialog).findByRole("switch", { name: "跳过回收站" });
     fireEvent.click(permanentBox);
     await waitFor(() => expect(within(deleteDialog).getByRole("button", { name: "卸载 Agent 并删除" })).toBeEnabled());
     fireEvent.click(within(deleteDialog).getByRole("button", { name: "卸载 Agent 并删除" }));

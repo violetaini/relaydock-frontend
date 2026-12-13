@@ -121,10 +121,44 @@ it("measures RTT after negotiation and sends each supported terminal size once",
     renderer.port1.onmessage({ data: { type: "size", rows: 420, cols: 800 } });
     renderer.port1.onmessage({ data: { type: "size", rows: -3, cols: 9 } });
   });
-  expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "rtt", ms: expect.any(Number) });
+  expect(renderer.port1.postMessage).toHaveBeenCalledWith({ type: "rtt", ms: expect.any(Number), supported: true });
   expect(socket.send.mock.calls.map(([value]) => value)).toEqual([
     '{"rows":24,"cols":80}', "rtt:1", '{"rows":256,"cols":512}',
   ]);
+});
+
+it("shows live Agent RTT in the legacy header and drops stale measurements", async () => {
+  post.mockResolvedValue({ ticket: "ticket" });
+  render(<WebSSHPanel serverId={7} serverName="Home" initialStatus={available} />);
+  fireEvent.load(screen.getByTitle("Home 终端"));
+  await act(async () => RendererChannel.instances[0].port1.onmessage({ data: { type: "ready" } }));
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  const [socket] = Socket.instances;
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      socket.onmessage?.({ data: "ready" });
+      socket.onmessage?.({ data: "rtt:ready" });
+    });
+    const badge = screen.getByTitle("浏览器经主控到 Agent 的往返延迟");
+    expect(badge).toHaveTextContent("-- ms");
+    await act(async () => {
+      vi.advanceTimersByTime(213);
+      socket.onmessage?.({ data: "rtt:1" });
+    });
+    expect(badge).toHaveTextContent("213 ms");
+    expect(badge).toHaveAttribute("data-tone", "medium");
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
+    expect(socket.send).toHaveBeenCalledWith("rtt:3");
+    await act(async () => { socket.onmessage?.({ data: "rtt:2" }); });
+    expect(badge).toHaveTextContent("-- ms");
+    await act(async () => { socket.onmessage?.({ data: "rtt:3" }); });
+    expect(badge).toHaveTextContent("213 ms");
+    fireEvent.click(screen.getByRole("button", { name: "断开连接" }));
+    expect(badge).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("provides no session request when the Agent is unavailable", () => {

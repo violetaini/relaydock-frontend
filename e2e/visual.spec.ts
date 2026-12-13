@@ -1366,7 +1366,9 @@ test("WebSSH reconnects after idle timeout with the installed renderer", async (
   const terminal = page.frameLocator('iframe[title="Hong Kong Edge 终端"]');
   const disconnect = terminal.getByRole("button", { name: "断开连接" });
   await expect(disconnect).toBeVisible();
-  if (archive.script.includes('"rtt"')) {
+  if (archive.style.includes(".rd-rtt")) {
+    await expect(terminal.locator(".rd-identity .rd-rtt")).toHaveText(/^\d+ ms$/);
+  } else if (archive.script.includes('"rtt"')) {
     await expect(terminal.getByText(/终端延迟 \d+ ms/)).toBeVisible();
   }
   await expect.poll(() => closeConnections.length).toBe(1);
@@ -2312,6 +2314,36 @@ for (const viewport of [
     await expectViewportIntegrity(page, `${viewport.name} existing Nginx service lock`);
   });
 
+  test(`offline deletion has one action on ${viewport.name}`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await page.addInitScript(() => localStorage.setItem("arcway-theme", "dark"));
+    const server = { ...servers[0], status: "offline", ws_connected: false };
+    await mockAPI(page, traffic, undefined, {
+      "/api/admin/remote-servers": { success: true, servers: [server] },
+      "/api/admin/remote-servers/delete-impact": {
+        success: true, server: { ...server, ownership: "owned", online: false },
+        counts: { nodes: 6, subaccounts: 0, inbound_configs: 0, outbounds: 0, xray_snapshots: 16, batch_inbounds: 0, batch_outbounds: 0, stat_records: 440, total: 15979 },
+        blocker: "Agent 当前不在线，无法确认并执行完整卸载", can_force_delete: true,
+      },
+    });
+    await page.goto("/#/servers");
+    await page.getByRole("button", { name: "删除 Hong Kong Edge" }).click();
+    const dialog = page.getByRole("dialog", { name: "删除服务器" });
+    const remove = dialog.getByRole("button", { name: /删除/ });
+    await expect(remove).toHaveCount(1);
+    await expect(remove).toBeEnabled();
+    await expect(remove).toHaveText("仅删除面板记录");
+    await expect(dialog.getByText("远端清理明细")).toHaveCount(0);
+    await expectViewportIntegrity(page, "offline deletion");
+    await dialog.screenshot({ path: testInfo.outputPath("offline.png"), animations: "disabled" });
+    await dialog.getByRole("switch", { name: "跳过回收站" }).click();
+    await expect(remove).toHaveText("彻底删除记录");
+    await expect(remove).toBeEnabled();
+    await expect(dialog.getByText("删除后无法恢复")).toBeVisible();
+    await expectViewportIntegrity(page, "offline permanent deletion");
+    await dialog.screenshot({ path: testInfo.outputPath("permanent.png"), animations: "disabled" });
+  });
+
   test(`permanent deletion previews package removal on ${viewport.name}`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     await mockAPI(page);
@@ -2331,7 +2363,7 @@ for (const viewport of [
     const confirm = dialog.getByRole("button", { name: "卸载 Agent 并删除" });
     await expect(dialog.getByText(/直接关联套餐/)).toBeVisible();
     await expect(confirm).toBeDisabled();
-    await dialog.getByRole("checkbox", { name: /直接彻底删除/ }).check();
+    await dialog.getByRole("switch", { name: "跳过回收站" }).click();
     await expect(dialog.getByText("将自动解绑套餐：全球优质加速套餐")).toBeVisible();
     await expect(confirm).toBeEnabled();
     await confirm.scrollIntoViewIfNeeded();
@@ -2348,6 +2380,8 @@ for (const viewport of [
     const dialog = page.getByRole("dialog", { name: "删除服务器" });
     await expect(dialog.getByText("共 168 条关联数据")).toBeVisible();
     await expect(dialog.getByText("其他关联").locator("xpath=preceding-sibling::*[1]")).toHaveText("17");
+    await expect(dialog.getByText("远端将清理", { exact: true })).toBeHidden();
+    await dialog.getByText("远端清理明细").click();
     await expect(dialog.getByText("远端将清理", { exact: true })).toBeVisible();
     await expect(dialog.getByText("远端将保留", { exact: true })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "取消" })).toBeVisible();

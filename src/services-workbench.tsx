@@ -2198,7 +2198,7 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
   const [impactLoading, setImpactLoading] = useState(true);
   const [impactError, setImpactError] = useState("");
   const [impactReload, setImpactReload] = useState(0);
-  const [confirmMode, setConfirmMode] = useState<"normal" | "force">("normal");
+  const [recordOnly, setRecordOnly] = useState(false);
   const [permanent, setPermanent] = useState(false);
   const [cleanupWorking, setCleanupWorking] = useState(false);
   const [cleanupError, setCleanupError] = useState("");
@@ -2206,18 +2206,15 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
 
   useEffect(() => {
     setPermanent(false);
+    setRecordOnly(false);
     setCleanupError("");
   }, [server.id]);
-
-  useEffect(() => {
-    if (!working) setConfirmMode("normal");
-  }, [working]);
 
   useEffect(() => {
     let current = true;
     setImpactLoading(true);
     setImpactError("");
-    void api.get<DeleteImpactResponse>(`/api/admin/remote-servers/delete-impact?server_id=${server.id}${permanent ? "&permanent=true" : ""}`)
+    void api.get<DeleteImpactResponse>(`/api/admin/remote-servers/delete-impact?server_id=${server.id}${permanent ? "&permanent=true" : ""}`, { skipCache: true })
       .then((response) => {
         if (!current) return;
         const checked = assertSuccess(response, "读取删除影响失败");
@@ -2243,26 +2240,22 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
   const taskStatus = impact?.deletion_task?.status;
   const remoteAlreadyUninstalled = taskStatus === "agent_uninstalled";
   const taskAlreadyRunning = taskStatus === "pending" || taskStatus === "dispatched";
-  const capabilityBlocker = impact?.blocker
-    || (!shared && !probe && !remoteAlreadyUninstalled && !taskAlreadyRunning
-      ? !online
-        ? "Agent 当前离线，无法安全完成删除。请先恢复 Agent 在线后重试。"
-        : uninstallSupport === false
-          ? "当前 Agent 版本或运行环境不支持安全卸载。请先升级 Agent 或修复运行环境后重试。"
-          : ""
-      : "");
-  const confirmDisabled = busy || impactLoading || Boolean(impactError) || Boolean(capabilityBlocker);
-  const canForceDelete = !shared && !probe && !remoteAlreadyUninstalled && !impactLoading && !impactError
-    && (impact?.can_force_delete === true
-      || (!impact?.blocker && (!online || uninstallSupport === false || taskAlreadyRunning || Boolean(error))));
-  const canCleanupForwarding = !shared && !probe && !impactLoading && !impactError && impact?.can_cleanup_forwarding === true;
+  const owned = !shared && !probe;
+  const ready = !impactLoading && !impactError && impact != null;
+  const cannotUninstall = owned && !remoteAlreadyUninstalled && !taskAlreadyRunning && (!online || uninstallSupport === false);
+  const canForceDelete = owned && !remoteAlreadyUninstalled && ready
+    && (impact.can_force_delete ?? (!impact.blocker && (cannotUninstall || taskAlreadyRunning || Boolean(error))));
+  // An existing uninstall can still complete. Never silently switch a retry to record-only deletion.
+  const canChooseRecordOnly = canForceDelete && !impact.blocker && !cannotUninstall;
+  const force = canForceDelete && (!canChooseRecordOnly || recordOnly);
+  const blocker = ready && !force
+    ? impact.blocker?.replace("勾选「直接彻底删除」", "开启「跳过回收站」")
+      || (cannotUninstall ? "当前无法卸载 Agent，请恢复连接或升级后重试。" : "")
+    : "";
+  const confirmDisabled = busy || !ready || Boolean(blocker);
+  const canCleanupForwarding = owned && ready && impact.can_cleanup_forwarding === true;
   const conflicts = impact?.conflicts;
-  const detachPackages = permanent && !impactLoading && !impactError && (!capabilityBlocker || canForceDelete)
-    ? conflicts?.packages : undefined;
-  const triggerConfirm = (isShared: boolean, force = false) => {
-    setConfirmMode(force ? "force" : "normal");
-    onConfirm(isShared, force, permanent);
-  };
+  const detachPackages = owned && permanent && ready && !blocker ? conflicts?.packages : undefined;
   const cleanupForwarding = async () => {
     setCleanupWorking(true);
     setCleanupError("");
@@ -2305,30 +2298,34 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
     ["其他关联", otherCount],
   ];
   const taskMessage = impact?.deletion_task?.retry_message || impact?.deletion_task?.message || impact?.deletion_task?.last_error;
-  const confirmLabel = probe ? "删除探针记录" : shared
-    ? "解除共享接入"
-    : taskStatus === "agent_uninstalled"
-      ? "完成删除"
-      : taskStatus === "failed"
-        ? "重新卸载并删除"
-        : taskStatus === "pending" || taskStatus === "dispatched"
-          ? "继续等待并删除"
-          : "卸载 Agent 并删除";
+  const confirmLabel = shared ? "解除共享接入"
+    : probe ? "删除探针记录"
+    : remoteAlreadyUninstalled ? "完成删除"
+    : force || cannotUninstall ? (permanent ? "彻底删除记录" : "仅删除面板记录")
+    : taskAlreadyRunning ? "继续等待并删除"
+    : taskStatus === "failed" ? "重新卸载并删除"
+    : "卸载 Agent 并删除";
+  const showUninstall = owned && !force && !cannotUninstall && !remoteAlreadyUninstalled && !taskAlreadyRunning;
+  const description = shared ? "仅解除本地接入，远端保持原状。"
+    : probe ? "仅删除探针记录，需手动卸载远端探针。"
+    : remoteAlreadyUninstalled ? "远端 Agent 已卸载，仅待清理面板数据"
+    : taskAlreadyRunning && force ? "仅删除面板记录，已下发的卸载任务仍可能执行。"
+    : force || cannotUninstall ? (!online ? "仅移除面板记录，远端 Agent 不会卸载。" : "仅删除面板记录，远端服务将继续运行。")
+    : taskAlreadyRunning ? "已有卸载任务，继续操作不会重复下发"
+    : "卸载 Agent 会中断现有连接，Xray 配置文件仍会保留。";
 
   return (
     <Dialog
       title={shared ? "解除共享接入" : "删除服务器"}
-      description={shared ? "仅解除当前关联。" : permanent ? "永久删除服务器及关联数据，无法恢复。" : "移除服务器并默认暂存至回收站。"}
+      headerMeta={<span className="service-delete-target">{server.name}</span>}
       onClose={onCancel}
       dismissible={!busy}
-      wide
     >
-      <div className={`service-delete-summary ${shared ? "is-shared" : ""}`}>
-        <span>{shared ? <Cloud size={22} /> : <TriangleAlert size={22} />}</span>
-        <div>
-          <strong>{shared ? `解除“${server.name}”的共享接入` : `删除“${server.name}”`}</strong>
-          <p>{shared ? "仅移除本地映射，不影响远端服务。" : probe ? "清除探针记录；请在服务器上执行下方命令卸载探针。" : permanent ? "删除后无法从回收站恢复，请核对以下影响范围。" : "先卸载远端 Agent，控制端数据默认保留在回收站中。"}</p>
-        </div>
+      <div className="service-delete-summary" role="note">
+        <span className={online ? "is-online" : "is-offline"}>
+          {online ? <Wifi size={14} /> : <WifiOff size={14} />}{online ? "在线" : "离线"}
+        </span>
+        {description}
       </div>
 
       <section className="service-delete-impact" aria-label="删除影响预览">
@@ -2343,9 +2340,11 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
         )}
       </section>
 
-      {probe ? <div className="service-delete-runtime-note">
-        <TerminalSquare size={16} /><code>sudo systemctl disable --now relaydock-probe.service &amp;&amp; sudo rm -f /etc/systemd/system/relaydock-probe.service /opt/relaydock-probe/&#123;agent,config.yaml,identity&#125; &amp;&amp; sudo rmdir /opt/relaydock-probe &amp;&amp; sudo systemctl daemon-reload</code>
-      </div> : !shared ? <>
+      {probe && !shared ? <details className="service-delete-details">
+        <summary><ChevronDown size={15} />查看探针卸载命令</summary>
+        <code>sudo systemctl disable --now relaydock-probe.service &amp;&amp; sudo rm -f /etc/systemd/system/relaydock-probe.service /opt/relaydock-probe/&#123;agent,config.yaml,identity&#125; &amp;&amp; sudo rmdir /opt/relaydock-probe &amp;&amp; sudo systemctl daemon-reload</code>
+      </details> : showUninstall ? <details className="service-delete-details">
+        <summary><ChevronDown size={15} />远端清理明细</summary>
         <div className="service-delete-scope-grid">
           <section className="service-delete-scope is-cleaned">
             <span><TerminalSquare size={18} /></span>
@@ -2356,65 +2355,55 @@ function DeleteServerDialog({ server, working, error, refreshVersion, notify, on
             <div><strong>远端将保留</strong><ul><li>Xray 与 Nginx 程序</li><li>证书文件</li><li>Xray/Nginx 配置与其他非 Arcway 数据</li></ul></div>
           </section>
         </div>
+      </details> : null}
 
-        <div className="service-delete-runtime-note" role="note">
-          <TriangleAlert size={16} />
-          <span>卸载 Agent 后现有连接将中断，Xray 配置文件仍会保留。</span>
-        </div>
-      </> : <div className="service-delete-shared-note"><Network size={17} /><span><strong>远端保持原状</strong><small>不会卸载服务器拥有方的 Agent，也不会修改其配置。</small></span></div>}
-
-      {!shared && taskStatus ? <div className={`service-delete-task-status is-${taskStatus}`} role="status">
-        {taskStatus === "agent_uninstalled" ? <Check size={17} /> : taskStatus === "failed" ? <TriangleAlert size={17} /> : <RefreshCw className="service-spin" size={17} />}
-        <span>
-          <strong>{taskStatus === "agent_uninstalled" ? "远端 Agent 已卸载，仅待清理面板数据" : taskStatus === "failed" ? "上次卸载未完成" : "已有卸载任务，继续操作不会重复下发"}</strong>
-          {taskMessage ? <small>{taskMessage}</small> : null}
-        </span>
+      {owned && taskStatus === "failed" && !error ? <div className="service-delete-error" role="alert">
+        <TriangleAlert size={16} /><span>{taskMessage || "上次卸载未完成"}</span>
       </div> : null}
 
       {detachPackages?.length ? <div className="service-delete-runtime-note" role="note">
         <TriangleAlert size={16} />
-        <span><strong>将自动解绑套餐：{detachPackages.join("、")}</strong><br />仅移除本服务器的授权和节点。套餐及其他服务器配置保留，套餐用户将无法再使用这些节点。</span>
+        <span><strong>将自动解绑套餐：{detachPackages.join("、")}</strong>。仅移除此服务器及其节点，保留套餐。</span>
       </div> : null}
 
-      {capabilityBlocker ? <div className="service-delete-blocker" role="alert"><TriangleAlert size={17} /><span><strong>{canForceDelete ? "无法安全卸载远端 Agent" : "暂时无法删除"}</strong><small>{capabilityBlocker}</small>{conflicts ? <ul className="service-delete-conflict-list">{conflicts.tunnel_templates?.length ? <li>转发模板：{conflicts.tunnel_templates.map((item) => item.name || item.public_id).join("、")}</li> : null}{conflicts.forwards?.length ? <li>用户转发：{conflicts.forwards.map((item) => `${item.username ? `${item.username}/` : ""}${item.name || item.public_id}${item.desired_state === "deleted" || item.observed_state === "cleanup_pending" ? "（等待清理）" : ""}`).join("、")}</li> : null}{conflicts.port_allocations ? <li>端口分配：{conflicts.port_allocations} 条</li> : null}{conflicts.tunnel_template_packages?.length ? <li>关联套餐（引用了上述转发模板）：{conflicts.tunnel_template_packages.join("、")}</li> : null}{!detachPackages?.length && conflicts.packages?.length ? <li>直接关联套餐：{conflicts.packages.join("、")}</li> : null}{conflicts.direct_node_grants ? <li>未撤回/未对齐节点直连授权：{conflicts.direct_node_grants} 条</li> : null}{conflicts.user_created_nodes ? <li>用户自建节点记录：{conflicts.user_created_nodes} 条</li> : null}</ul> : null}</span></div> : uninstallSupport == null && !shared && !probe && !impactLoading && !impactError ? <div className="service-delete-capability-note"><RefreshCw size={15} /><span>删除时将再次检测 Agent 的安全卸载能力。</span></div> : null}
+      {blocker ? <div className="service-delete-blocker" role="alert">
+        <TriangleAlert size={17} />
+        <span>
+          <span>{blocker}</span>
+          {conflicts ? <ul className="service-delete-conflict-list">
+            {conflicts.tunnel_templates?.length ? <li>转发模板：{conflicts.tunnel_templates.map((item) => item.name || item.public_id).join("、")}</li> : null}
+            {conflicts.forwards?.length ? <li>用户转发：{conflicts.forwards.map((item) => `${item.username ? `${item.username}/` : ""}${item.name || item.public_id}${item.desired_state === "deleted" || item.observed_state === "cleanup_pending" ? "（等待清理）" : ""}`).join("、")}</li> : null}
+            {conflicts.port_allocations ? <li>端口分配：{conflicts.port_allocations} 条</li> : null}
+            {conflicts.tunnel_template_packages?.length ? <li>关联套餐（引用了上述转发模板）：{conflicts.tunnel_template_packages.join("、")}</li> : null}
+            {conflicts.packages?.length ? <li>直接关联套餐：{conflicts.packages.join("、")}</li> : null}
+            {conflicts.direct_node_grants ? <li>未撤回/未对齐节点直连授权：{conflicts.direct_node_grants} 条</li> : null}
+            {conflicts.user_created_nodes ? <li>用户自建节点记录：{conflicts.user_created_nodes} 条</li> : null}
+          </ul> : null}
+          {canCleanupForwarding ? <Button type="button" variant="secondary" onClick={() => void cleanupForwarding()} disabled={busy}>
+            {cleanupWorking ? <Spinner label="正在清理转发占用" /> : "一键清理关联转发占用"}
+          </Button> : null}
+        </span>
+      </div> : null}
 
       {cleanupError ? <div className="service-delete-error" role="alert"><TriangleAlert size={16} /><span>{cleanupError}</span></div> : null}
 
-      {canCleanupForwarding ? <section className="service-delete-force-box" aria-label="清理关联转发配置">
-        <TriangleAlert size={17} />
-        <div>
-          <strong>存在转发占用</strong>
-          <small>一键清理关联转发及端口占用后即可删除。</small>
-        </div>
-        <Button type="button" variant="danger" onClick={() => void cleanupForwarding()} disabled={busy}>
-          {cleanupWorking ? <Spinner label="正在清理转发占用" /> : <><Trash2 size={16} />一键清理关联转发占用</>}
-        </Button>
-      </section> : null}
-
       {error ? <div className="service-delete-error" role="alert"><TriangleAlert size={16} /><span>{error}</span></div> : null}
-
-      {canForceDelete ? <section className="service-delete-force-box" aria-label="强制仅删除面板记录">
-        <TriangleAlert size={17} />
-        <div>
-          <strong>强制删除</strong>
-          <small>不卸载 Agent，仅删除面板记录。</small>
-        </div>
-        <Button type="button" variant="danger" onClick={() => triggerConfirm(false, true)} disabled={busy}>
-          {working && confirmMode === "force" ? <Spinner label="正在强制删除面板记录" /> : <><Trash2 size={16} />强制仅删除面板记录</>}
-        </Button>
-      </section> : null}
+      {canChooseRecordOnly ? <div className="service-delete-fallback">
+        <Toggle label={taskAlreadyRunning ? "不再等待卸载结果" : "仅删除面板记录，跳过卸载"} checked={recordOnly} onChange={setRecordOnly} disabled={busy} />
+      </div> : null}
 
       <div className="dialog-actions service-delete-actions">
-        {!shared && !probe ? (
-          <label className="service-delete-permanent-toggle">
-            <input type="checkbox" checked={permanent} onChange={(event) => { setImpactLoading(true); setImpact(null); setPermanent(event.target.checked); }} disabled={busy} />
-            <span>直接彻底删除（不进回收站）</span>
-          </label>
-        ) : (
-          <small>{shared ? "解除后可随时重新接入" : ""}</small>
-        )}
+        {owned ? <div className="service-delete-option">
+          <Toggle label="跳过回收站" checked={permanent} disabled={busy} onChange={(checked) => {
+            setImpactLoading(true);
+            setPermanent(checked);
+          }} />
+          {permanent ? <small>删除后无法恢复</small> : null}
+        </div> : null}
         <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>取消</Button>
-        <Button type="button" variant="danger" onClick={() => triggerConfirm(shared)} disabled={confirmDisabled}>{working && confirmMode === "normal" ? <Spinner label={shared ? "正在解除共享接入" : remoteAlreadyUninstalled ? "正在清理面板数据" : "正在卸载并删除"} /> : <><Trash2 size={16} />{confirmLabel}</>}</Button>
+        <Button type="button" variant="danger" onClick={() => onConfirm(shared, force, permanent)} disabled={confirmDisabled}>
+          {working ? <Spinner label={shared ? "正在解除共享接入" : "正在删除"} /> : <><Trash2 size={16} />{confirmLabel}</>}
+        </Button>
       </div>
     </Dialog>
   );

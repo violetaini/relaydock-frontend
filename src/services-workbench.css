@@ -620,7 +620,221 @@
 }
 .service-platform-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
 .service-platform-options input:disabled { cursor: default; }
-.service-platform-hint { margin: 9px 0; font-size: 13px; }
+.service-credentials-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.service-credentials-stack > .dialog-actions {
+  margin-top: 0;
+}
+
+@media (min-width: 781px) {
+  .dialog:has(.service-credentials-stack) {
+    max-width: 780px !important;
+  }
+}
+
+.service-platform-hint { margin: 0; font-size: 13px; }
+.service-install-expiry-note { display: block; margin-top: -4px; font-size: 12px; line-height: 1.45; }
+
+.service-install-options {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.service-install-options-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.service-install-options-head strong {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+.service-install-options-head span {
+  font-size: 12px;
+}
+.service-install-options-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.service-install-option-card {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color .15s ease, background .15s ease;
+}
+.service-install-option-card.is-checked {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+.service-install-option-card.is-disabled {
+  opacity: 0.72;
+}
+.service-install-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.service-install-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+  width: fit-content;
+}
+.service-install-checkbox input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex: none;
+}
+.service-install-option-card.is-disabled .service-install-checkbox,
+.service-install-checkbox input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+}
+.service-install-option-note {
+  font-size: 12px;
+  line-height: 1.45;
+}
+.service-install-option-error {
+  font-size: 12px;
+  color: var(--red, #f87171);
+}
+.service-install-proxy-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.service-install-proxy-controls input[type="url"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+}
+.service-install-proxy-controls input[type="url"]:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.service-install-proxy-presets {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.service-install-proxy-presets button {
+  min-height: 26px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+.service-install-proxy-presets button:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.service-install-proxy-presets button.is-active {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  .dialog:has(.service-credentials-stack) > .dialog-header {
+    padding: 13px 14px;
+  }
+  .dialog:has(.service-credentials-stack) > .dialog-body {
+    padding: 14px;
+  }
+  .service-credentials-stack {
+    gap: 11px;
+  }
+  .service-live-radar {
+    padding: 11px 12px;
+    gap: 10px;
+  }
+  .radar-icon-wrap {
+    width: 36px;
+    height: 36px;
+  }
+  .radar-title {
+    font-size: 13.5px;
+  }
+  .service-install-options {
+    padding: 10px 11px;
+    gap: 8px;
+  }
+  .service-install-option-card {
+    padding: 9px 10px;
+  }
+  .service-install-proxy-controls input[type="url"] {
+    font-size: 14px;
+  }
+  .service-install-proxy-presets button {
+    min-height: 28px;
+    padding: 4px 10px;
+  }
+  .service-install-header {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .service-install-dots {
+    display: none;
+  }
+  .service-install-title {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .service-install-copy-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 5px 10px;
+  }
+  .service-install-code-wrap {
+    padding: 12px;
+    max-height: 190px;
+  }
+  .service-install-code-wrap code {
+    font-size: 11.5px;
+  }
+}
 
 .service-install-box {
   border: 1px solid var(--border-strong);

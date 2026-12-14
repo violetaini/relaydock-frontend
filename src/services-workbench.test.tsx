@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
+import { applyInstallCommandOptions, normalizeGitHubProxyInput } from "./install-command-options";
 import { requestNavigation } from "./navigation-guard";
 import { consumeRemoteServiceStream, parseSSELog, ServicesWorkbenchPage } from "./services-workbench";
 import type { RemoteServer } from "./types";
@@ -515,6 +516,79 @@ describe("service management workbench", () => {
     fireEvent.click(platform.getByRole("radio", { name: "OpenWrt" }));
     expect(within(credentials).getByText("install-probe-procd")).toBeInTheDocument();
     expect(within(credentials).getByText(/路由器的 root SSH/)).toBeInTheDocument();
+  });
+
+  it("supports toggling auto-update and adding a GitHub proxy in install credentials", async () => {
+    window.localStorage.clear();
+    const managedServer = { ...onlineServer, id: 19, name: "Tencent BJ", xray_mode: "embedded", auto_update_agent: true };
+    mockServerReads([managedServer]);
+    const getSpy = vi.spyOn(api, "get");
+    getSpy.mockImplementation((path: string) => {
+      if (path.startsWith("/api/admin/remote-servers/reveal-token")) {
+        return Promise.resolve({
+          success: true,
+          token: "srv-tok",
+          agent_token: "agt-tok",
+          install_command: "(set -eu; curl -fsSL -o \"$installer\" 'https://panel.example/api/remote/install.sh'; env ARCWAY_PANEL_IPS='1.2.3.4' bash \"$installer\")",
+        });
+      }
+      if (path === "/api/admin/remote-servers") {
+        return Promise.resolve({ success: true, servers: [managedServer] });
+      }
+      if (path === "/api/admin/plugins") {
+        return Promise.resolve({ success: true, plugins: [] });
+      }
+      if (path === "/api/admin/dns-providers") {
+        return Promise.resolve({ success: true, providers: [] });
+      }
+      if (path === "/api/admin/certificates") {
+        return Promise.resolve({ success: true, certificates: [] });
+      }
+      return Promise.resolve({ success: true });
+    });
+    const postSpy = vi.spyOn(api, "post").mockResolvedValue({ success: true, auto_update_agent: false });
+
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "查看 Tencent BJ 安装凭据" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Tencent BJ 接入凭据" });
+    const disableAutoUpdate = within(dialog).getByRole("checkbox", { name: "禁用自动更新" });
+    expect(disableAutoUpdate).not.toBeChecked();
+    fireEvent.click(disableAutoUpdate);
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalledWith("/api/admin/remote-servers/auto-update", {
+      server_id: 19,
+      auto_update_agent: false,
+    }));
+    const codeEl = () => dialog.querySelector(".service-install-code-wrap code")?.textContent ?? "";
+    expect(codeEl()).toContain("RELAYDOCK_AUTO_UPDATE='0'");
+
+    const githubProxyToggle = within(dialog).getByRole("checkbox", { name: "GitHub 代理" });
+    fireEvent.click(githubProxyToggle);
+    const proxyInput = within(dialog).getByRole("textbox", { name: "GitHub 代理地址" });
+    expect(proxyInput).toHaveValue("https://ghfast.top/");
+    expect(codeEl()).toContain("RELAYDOCK_GITHUB_PROXY='https://ghfast.top/'");
+
+    fireEvent.change(proxyInput, { target: { value: "http://insecure.example" } });
+    expect(within(dialog).getByText("GitHub 代理必须使用 HTTPS 地址")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /一键复制命令/ })).toBeDisabled();
+
+    fireEvent.change(proxyInput, { target: { value: "gh-proxy.org" } });
+    expect(codeEl()).toContain("RELAYDOCK_GITHUB_PROXY='https://gh-proxy.org/'");
+    expect(within(dialog).getByRole("button", { name: /一键复制命令/ })).toBeEnabled();
+    window.localStorage.clear();
+  });
+
+  it("applies GitHub proxy cleanly to Windows and OpenWrt install commands", () => {
+    expect(normalizeGitHubProxyInput("ghfast.top")).toEqual({ valid: true, normalized: "https://ghfast.top/", error: "" });
+    const winCmd = `& { $ErrorActionPreference = 'Stop'; $oldTLS = [Net.ServicePointManager]::SecurityProtocol; try { [Net.ServicePointManager]::SecurityProtocol = $oldTLS; & ([scriptblock]::Create($script)) } finally { [Net.ServicePointManager]::SecurityProtocol = $oldTLS } }`;
+    const updatedWin = applyInstallCommandOptions(winCmd, "windows", { githubProxy: "https://ghfast.top/" });
+    expect(updatedWin).toContain("$env:RELAYDOCK_GITHUB_PROXY = 'https://ghfast.top/'");
+    expect(updatedWin).toContain("$env:RELAYDOCK_GITHUB_PROXY = $oldGitHubProxy");
+
+    const owrtCmd = `(set -eu; curl -qfsS -o "$installer" 'https://panel/install.sh?platform=openwrt'; sh "$installer")`;
+    const updatedOwrt = applyInstallCommandOptions(owrtCmd, "openwrt", { githubProxy: "https://ghfast.top/" });
+    expect(updatedOwrt).toContain("env RELAYDOCK_GITHUB_PROXY='https://ghfast.top/' sh \"$installer\")");
   });
 
   it.each([

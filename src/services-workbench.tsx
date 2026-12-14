@@ -56,6 +56,12 @@ import {
   useDebouncedPortCheck,
 } from "./port-check";
 import { CountryFlag, GLOBAL_COUNTRY_REGIONS, getCountryRegionLabel } from "./country-flag";
+import {
+  DEFAULT_GITHUB_PROXY,
+  GITHUB_PROXY_PRESETS,
+  applyInstallCommandOptions,
+  normalizeGitHubProxyInput,
+} from "./install-command-options";
 import { NAVIGATION_REQUEST_EVENT, type NavigationRequestDetail } from "./navigation-guard";
 import type { NginxMode, RealtimeMessage, RemoteServer, ServerListResponse, SharedServerToken } from "./types";
 import { isPortableServer } from "./types";
@@ -2174,7 +2180,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
         notify("流量展示额度已保存");
       }} /> : null}
       {details && detailsServer ? <ServerOperationsDialog key={`${details.server.id}-${details.initialTab}`} server={detailsServer} initialTab={details.initialTab} notify={notify} onClose={() => setDetails(null)} onChanged={refreshDetails} onUpgrade={(version) => requestAgentUpgrade([detailsServer], version)} /> : null}
-      {credentials ? <CredentialsDialog value={credentials} notify={notify} onClose={() => setCredentials(null)} /> : null}
+      {credentials ? <CredentialsDialog value={credentials} notify={notify} onClose={() => setCredentials(null)} onServerChanged={() => void load(true)} /> : null}
       {deleting ? <DeleteServerDialog server={deleting} working={deleteWorking} error={deleteError} refreshVersion={deleteRefreshVersion} notify={notify} onCancel={closeDeleteServer} onConfirm={(shared, force, permanent) => void deleteServer(shared, force, permanent)} /> : null}
       {recycleBinOpen ? <ServerRecycleBinDialog activeServers={servers} notify={notify} onClose={() => setRecycleBinOpen(false)} onChanged={() => void load(true)} onOpenCredentials={(restored) => { setRecycleBinOpen(false); setCredentials(restored); }} /> : null}
       {upgradeConfirm ? <ConfirmDialog title="升级 Agent" description={upgradeConfirm.length === 1 ? `${upgradeConfirm[0].server.name} 将从 ${upgradeConfirm[0].current === "未知" ? "未知版本" : `v${upgradeConfirm[0].current}`} 升级到 v${upgradeConfirm[0].latest}。升级期间 Agent 会短暂重启。` : `将把 ${upgradeConfirm.length} 台 Agent 升级到 ${[...new Set(upgradeConfirm.map((candidate) => `v${candidate.latest}`))].join("、")}。升级期间 Agent 会依次短暂重启。`} confirmLabel="确认升级" tone="primary" onCancel={() => setUpgradeConfirm(null)} onConfirm={() => { const targets = upgradeConfirm.map((candidate) => candidate.server); setUpgradeConfirm(null); void runUpgrade(targets); }} /> : null}
@@ -3362,9 +3368,44 @@ function AddSharedServerDialog({ onClose, onCreated }: { onClose: () => void; on
   return <Dialog title="添加共享服务器" description="使用另一套控制端签发的一次性分享令牌接入服务器" onClose={() => !working && onClose()}><form className="form-stack" onSubmit={submit}>{error ? <ErrorState message={error} /> : null}<Field label="拥有方控制端地址"><input required autoFocus value={form.ownerURL} onChange={(event) => setForm({ ...form, ownerURL: event.target.value })} placeholder="https://panel.example.com" /></Field><Field label="分享令牌"><input required value={form.shareToken} onChange={(event) => setForm({ ...form, shareToken: event.target.value })} autoComplete="off" /></Field><div className="form-grid"><Field label="显示名称（可选）"><input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field><Field label="节点名称前缀（可选）"><input value={form.prefix} onChange={(event) => setForm({ ...form, prefix: event.target.value })} placeholder="共享-" /></Field></div><div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在验证令牌" /> : <><Cloud size={16} />验证并接入</>}</Button></div></form></Dialog>;
 }
 
-function CredentialsDialog({ value, notify, onClose }: { value: Credentials; notify: Notify; onClose: () => void }) {
+const INSTALL_PROXY_ENABLED_KEY = "relaydock_install_github_proxy_enabled";
+const INSTALL_PROXY_URL_KEY = "relaydock_install_github_proxy_url";
+
+function readInstallProxyPreference(): { enabled: boolean; url: string } {
+  try {
+    const enabled = window.localStorage.getItem(INSTALL_PROXY_ENABLED_KEY) === "1";
+    const url = window.localStorage.getItem(INSTALL_PROXY_URL_KEY) || DEFAULT_GITHUB_PROXY;
+    return { enabled, url };
+  } catch {
+    return { enabled: false, url: DEFAULT_GITHUB_PROXY };
+  }
+}
+
+function writeInstallProxyPreference(enabled: boolean, url: string) {
+  try {
+    window.localStorage.setItem(INSTALL_PROXY_ENABLED_KEY, enabled ? "1" : "0");
+    if (url.trim()) {
+      window.localStorage.setItem(INSTALL_PROXY_URL_KEY, url.trim());
+    }
+  } catch {
+    // ignore storage errors in private mode or constrained test environments
+  }
+}
+
+function CredentialsDialog({ value, notify, onClose, onServerChanged }: {
+  value: Credentials;
+  notify: Notify;
+  onClose: () => void;
+  onServerChanged?: () => void;
+}) {
   const [onlineServer, setOnlineServer] = useState<ManagedServer>(value.server);
   const [copied, setCopied] = useState(false);
+  const initialProxy = useMemo(() => readInstallProxyPreference(), []);
+  const [proxyEnabled, setProxyEnabled] = useState(initialProxy.enabled);
+  const [proxyURL, setProxyURL] = useState(initialProxy.url);
+  const [autoUpdateSaving, setAutoUpdateSaving] = useState(false);
+  const autoUpdateSavingRef = useRef(false);
+  autoUpdateSavingRef.current = autoUpdateSaving;
   const commands = { linux: value.command, ...value.portableCommands };
   const platforms = installPlatforms.filter((option) => commands[option]);
   const preferredPlatform = value.initialPlatform ?? value.server.install_platform;
@@ -3378,7 +3419,9 @@ function CredentialsDialog({ value, notify, onClose }: { value: Credentials; not
         if (!active || !response) return;
         const found = (response.servers ?? []).find((s) => s.id === value.server.id);
         if (found) {
-          setOnlineServer(found);
+          setOnlineServer((current) => (autoUpdateSavingRef.current
+            ? { ...found, auto_update_agent: current.auto_update_agent }
+            : found));
         }
       } catch {
         // quiet poll
@@ -3404,11 +3447,66 @@ function CredentialsDialog({ value, notify, onClose }: { value: Credentials; not
 
   const connected = isConnected(onlineServer);
   const isProbe = value.server.xray_mode === "probe";
-  const command = commands[platform] ?? "";
+  const canConfigureAutoUpdate = !isProbe && !isPortableServer(onlineServer) && !onlineServer.is_federated && platform === "linux";
+  const autoUpdateDisabled = canConfigureAutoUpdate ? onlineServer.auto_update_agent === false : true;
+  const proxyValidation = useMemo(
+    () => (proxyEnabled ? normalizeGitHubProxyInput(proxyURL) : { valid: true, normalized: "", error: "" }),
+    [proxyEnabled, proxyURL],
+  );
+  const rawCommand = commands[platform] ?? "";
+  const command = useMemo(
+    () =>
+      applyInstallCommandOptions(rawCommand, platform, {
+        githubProxy: proxyEnabled && proxyValidation.valid ? proxyValidation.normalized : "",
+        disableAutoUpdate: canConfigureAutoUpdate && autoUpdateDisabled,
+      }),
+    [rawCommand, platform, proxyEnabled, proxyValidation.valid, proxyValidation.normalized, canConfigureAutoUpdate, autoUpdateDisabled],
+  );
   const platformHints = {
     linux: "在目标设备的 root 终端执行。",
     windows: "在目标设备以管理员身份打开 Windows PowerShell 后执行。支持 x64 和 ARM64。",
     openwrt: `在路由器的 root SSH 终端执行。支持 x86_64、ARM64、ARMv7、MIPS 和 MIPSel，需至少 ${isProbe ? 40 : 96} MiB 可写空间。`,
+  };
+
+  const handleProxyToggle = (checked: boolean) => {
+    const nextURL = checked && !proxyURL.trim() ? DEFAULT_GITHUB_PROXY : proxyURL;
+    setProxyEnabled(checked);
+    setProxyURL(nextURL);
+    setCopied(false);
+    writeInstallProxyPreference(checked, nextURL);
+  };
+
+  const handleProxyURLChange = (nextURL: string) => {
+    setProxyURL(nextURL);
+    setCopied(false);
+    writeInstallProxyPreference(proxyEnabled, nextURL);
+  };
+
+  const toggleDisableAutoUpdate = async (disable: boolean) => {
+    if (!canConfigureAutoUpdate || autoUpdateSaving) return;
+    const nextEnabled = !disable;
+    const prevEnabled = onlineServer.auto_update_agent !== false;
+    setAutoUpdateSaving(true);
+    setCopied(false);
+    setOnlineServer((current) => ({ ...current, auto_update_agent: nextEnabled }));
+    try {
+      const response = assertSuccess(
+        await api.post<ActionResponse & { auto_update_agent?: boolean }>(
+          "/api/admin/remote-servers/auto-update",
+          { server_id: onlineServer.id, auto_update_agent: nextEnabled },
+        ),
+        "更新自动更新设置失败",
+      );
+      const saved = typeof response.auto_update_agent === "boolean" ? response.auto_update_agent : nextEnabled;
+      setOnlineServer((current) => ({ ...current, auto_update_agent: saved }));
+      notify(saved ? "已开启 Agent 自动更新" : "已禁用 Agent 自动更新");
+      onServerChanged?.();
+    } catch (reason) {
+      setOnlineServer((current) => ({ ...current, auto_update_agent: prevEnabled }));
+      notify(messageFrom(reason, "更新自动更新设置失败"), "error");
+    } finally {
+      setAutoUpdateSaving(false);
+    }
   };
 
   return (
@@ -3418,99 +3516,171 @@ function CredentialsDialog({ value, notify, onClose }: { value: Credentials; not
       onClose={onClose}
       wide
     >
-      <div className={`service-live-radar ${connected ? "is-online" : ""}`} role="status">
-        <div className={`radar-icon-wrap ${connected ? "is-success" : ""}`}>
-          {connected ? (
-            <CheckCircle2 size={24} />
-          ) : (
-            <span className="radar-beacon">
-              <span className="radar-ping" />
-              <Radio size={20} className="radar-center-icon" />
-            </span>
-          )}
-        </div>
-        <div className="radar-info">
-          <div className="radar-title">
-            {connected ? "🎉 Agent 已成功连接上线！" : "📡 等待 Agent 首次回连上线..."}
-          </div>
-          <div className="radar-sub">
+      <div className="service-credentials-stack">
+        <div className={`service-live-radar ${connected ? "is-online" : ""}`} role="status">
+          <div className={`radar-icon-wrap ${connected ? "is-success" : ""}`}>
             {connected ? (
-              <span className="radar-online-specs">
-                <span>公网 IP: <strong>{onlineServer.ip_address || "已上报"}</strong></span>
-                {onlineServer.country_code ? (
-                  <span>
-                    <CountryFlag countryCode={onlineServer.country_code} fallbackSize={13} />
-                    <strong>{onlineServer.country_code}</strong>
-                  </span>
-                ) : null}
-                <span>模式: <strong>{onlineServer.connection_mode || "websocket"}</strong></span>
-                <Badge tone="good">在线运行中</Badge>
-              </span>
+              <CheckCircle2 size={24} />
             ) : (
-              "在目标设备执行安装命令。Agent 连接后，这里会显示在线状态。"
+              <span className="radar-beacon">
+                <span className="radar-ping" />
+                <Radio size={20} className="radar-center-icon" />
+              </span>
             )}
           </div>
-        </div>
-      </div>
-
-      {platforms.length > 1 ? <InstallPlatformSelector platform={platform} platforms={platforms} onChange={(option) => {
-        setPlatform(option);
-        setCopied(false);
-      }} /> : null}
-      <p className="service-platform-hint muted">{platformHints[platform]}</p>
-      <div className="service-install-box">
-        <div className="service-install-header">
-          <div className="service-install-dots">
-            <span className="dot red" />
-            <span className="dot yellow" />
-            <span className="dot green" />
+          <div className="radar-info">
+            <div className="radar-title">
+              {connected ? "🎉 Agent 已成功连接上线！" : "📡 等待 Agent 首次回连上线..."}
+            </div>
+            <div className="radar-sub">
+              {connected ? (
+                <span className="radar-online-specs">
+                  <span>公网 IP: <strong>{onlineServer.ip_address || "已上报"}</strong></span>
+                  {onlineServer.country_code ? (
+                    <span>
+                      <CountryFlag countryCode={onlineServer.country_code} fallbackSize={13} />
+                      <strong>{onlineServer.country_code}</strong>
+                    </span>
+                  ) : null}
+                  <span>模式: <strong>{onlineServer.connection_mode || "websocket"}</strong></span>
+                  <Badge tone="good">在线运行中</Badge>
+                </span>
+              ) : (
+                "在目标设备执行安装命令。Agent 连接后，这里会显示在线状态。"
+              )}
+            </div>
           </div>
-          <span className="service-install-title">{`${isProbe ? "纯探针" : "Xray"}安装命令 · ${installPlatformLabels[platform]}`}</span>
-          <button
-            type="button"
-            className={`service-install-copy-btn ${copied ? "is-copied" : ""}`}
-            onClick={() => void copy(command, "安装命令")}
-            disabled={!command}
-          >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            <span>{copied ? "已复制命令！" : "一键复制命令"}</span>
-          </button>
         </div>
-        <div className="service-install-code-wrap">
-          <code>{command}</code>
-        </div>
-      </div>
-      {isProbe || value.portableCommands ? <small className="muted">安装命令 5 分钟内有效，每条仅可使用一次。过期后重新打开接入凭据可获取新命令。</small> : null}
 
-      <details className="service-tokens-accordion">
-        <summary>
-          <span>查看原始密钥凭据（服务器 Token & Agent Token）</span>
-          <ChevronDown size={14} />
-        </summary>
-        <div className="service-tokens-body">
-          <div className="credential-warning">
-            <ShieldCheck size={18} />
-            <span><strong>敏感凭据说明</strong><small>Token 具有控制端通信与节点管理权限，只保存在目标服务器配置文件中。</small></span>
+        {platforms.length > 1 ? <InstallPlatformSelector platform={platform} platforms={platforms} onChange={(option) => {
+          setPlatform(option);
+          setCopied(false);
+        }} /> : null}
+        <p className="service-platform-hint muted">{platformHints[platform]}</p>
+
+        <div className="service-install-options">
+          <div className="service-install-options-head">
+            <strong>安装选项</strong>
+            <span className="muted">选项变更会实时更新下方命令</span>
           </div>
-          <div className="form-grid">
-            <Field label="服务器 Token">
-              <div className="service-command compact">
-                <code>{value.token || "仅创建时可见"}</code>
-                {value.token ? <IconButton label="复制服务器 Token" onClick={() => void copy(value.token, "服务器 Token")}><Copy size={16} /></IconButton> : null}
+          <div className="service-install-options-list">
+            <div className={`service-install-option-card ${autoUpdateDisabled ? "is-checked" : ""} ${!canConfigureAutoUpdate ? "is-disabled" : ""}`}>
+              <label className="service-install-checkbox">
+                <input
+                  type="checkbox"
+                  checked={autoUpdateDisabled}
+                  disabled={!canConfigureAutoUpdate || autoUpdateSaving}
+                  onChange={(event) => void toggleDisableAutoUpdate(event.target.checked)}
+                />
+                <span>禁用自动更新</span>
+              </label>
+              <small className="service-install-option-note muted">
+                {canConfigureAutoUpdate
+                  ? (autoUpdateSaving ? "正在保存设置…" : autoUpdateDisabled ? "已关闭后台自动升级，安装命令附加 RELAYDOCK_AUTO_UPDATE='0'" : "默认开启：检测到新版 Agent 时由主控后台平滑升级")
+                  : "纯探针与 Windows / OpenWrt 便携版默认不启用后台自动更新"}
+              </small>
+            </div>
+            <div className={`service-install-option-card ${proxyEnabled ? "is-checked" : ""}`}>
+              <div className="service-install-option-top">
+                <label className="service-install-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={proxyEnabled}
+                    onChange={(event) => handleProxyToggle(event.target.checked)}
+                  />
+                  <span>GitHub 代理</span>
+                </label>
+                {proxyEnabled ? (
+                  <div className="service-install-proxy-presets" aria-label="常用 GitHub 代理">
+                    {GITHUB_PROXY_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={proxyValidation.normalized === preset ? "is-active" : ""}
+                        onClick={() => handleProxyURLChange(preset)}
+                      >
+                        {preset.replace(/^https:\/\/|\/$/g, "")}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
               </div>
-            </Field>
-            <Field label="Agent Token">
-              <div className="service-command compact">
-                <code>{value.agentToken || value.pullToken || "未设置"}</code>
-                {value.agentToken || value.pullToken ? <IconButton label="复制 Agent Token" onClick={() => void copy(value.agentToken || value.pullToken, "Agent Token")}><Copy size={16} /></IconButton> : null}
-              </div>
-            </Field>
+              {proxyEnabled ? (
+                <div className="service-install-proxy-controls">
+                  <input
+                    type="url"
+                    aria-label="GitHub 代理地址"
+                    value={proxyURL}
+                    onChange={(event) => handleProxyURLChange(event.target.value)}
+                    placeholder={DEFAULT_GITHUB_PROXY}
+                  />
+                  {!proxyValidation.valid ? (
+                    <small className="service-install-option-error">{proxyValidation.error}</small>
+                  ) : (
+                    <small className="service-install-option-note muted">优先通过反代下载 GitHub 发布文件，失败自动回退直连（仍校验 SHA-256）。</small>
+                  )}
+                </div>
+              ) : (
+                <small className="service-install-option-note muted">直连 GitHub 超时或被限速时，可勾选此项在命令中加入加速反代地址。</small>
+              )}
+            </div>
           </div>
         </div>
-      </details>
 
-      <div className="dialog-actions">
-        <Button onClick={onClose}><Check size={16} />{connected ? "已就绪，完成" : "完成"}</Button>
+        <div className="service-install-box">
+          <div className="service-install-header">
+            <div className="service-install-dots" aria-hidden="true">
+              <span className="dot red" />
+              <span className="dot yellow" />
+              <span className="dot green" />
+            </div>
+            <span className="service-install-title">{`${isProbe ? "纯探针" : "Xray"}安装命令 · ${installPlatformLabels[platform]}`}</span>
+            <button
+              type="button"
+              className={`service-install-copy-btn ${copied ? "is-copied" : ""}`}
+              onClick={() => void copy(command, "安装命令")}
+              disabled={!command || (proxyEnabled && !proxyValidation.valid)}
+            >
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+              <span>{copied ? "已复制命令！" : "一键复制命令"}</span>
+            </button>
+          </div>
+          <div className="service-install-code-wrap">
+            <code>{command}</code>
+          </div>
+        </div>
+        {isProbe || value.portableCommands ? <small className="service-install-expiry-note muted">安装命令 5 分钟内有效，每条仅可使用一次。过期后重新打开接入凭据可获取新命令。</small> : null}
+
+        <details className="service-tokens-accordion">
+          <summary>
+            <span>查看原始密钥凭据（服务器 Token & Agent Token）</span>
+            <ChevronDown size={14} />
+          </summary>
+          <div className="service-tokens-body">
+            <div className="credential-warning">
+              <ShieldCheck size={18} />
+              <span><strong>敏感凭据说明</strong><small>Token 具有控制端通信与节点管理权限，只保存在目标服务器配置文件中。</small></span>
+            </div>
+            <div className="form-grid">
+              <Field label="服务器 Token">
+                <div className="service-command compact">
+                  <code>{value.token || "仅创建时可见"}</code>
+                  {value.token ? <IconButton label="复制服务器 Token" onClick={() => void copy(value.token, "服务器 Token")}><Copy size={16} /></IconButton> : null}
+                </div>
+              </Field>
+              <Field label="Agent Token">
+                <div className="service-command compact">
+                  <code>{value.agentToken || value.pullToken || "未设置"}</code>
+                  {value.agentToken || value.pullToken ? <IconButton label="复制 Agent Token" onClick={() => void copy(value.agentToken || value.pullToken, "Agent Token")}><Copy size={16} /></IconButton> : null}
+                </div>
+              </Field>
+            </div>
+          </div>
+        </details>
+
+        <div className="dialog-actions">
+          <Button onClick={onClose}><Check size={16} />{connected ? "已就绪，完成" : "完成"}</Button>
+        </div>
       </div>
     </Dialog>
   );

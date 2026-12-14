@@ -1,8 +1,9 @@
-import { memo, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { Activity, ArrowLeft, ArrowRight, CalendarDays, Clock3, Cpu, Gauge, HardDrive, MemoryStick, Network, RefreshCw, Server } from "lucide-react";
+import { memo, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { Activity, ArrowLeft, ArrowRight, CalendarDays, Clock3, Cpu, Gauge, HardDrive, MemoryStick, Monitor, Network, RefreshCw, Server } from "lucide-react";
 import { ApiError, api } from "./api";
 import { CountryFlag } from "./country-flag";
 import { MonitoringChartLoading } from "./monitoring-detail-entry";
+import { OSIcon } from "./os-icon";
 import { formatBytes } from "./ui";
 
 type Node = { key: string; name: string };
@@ -22,6 +23,12 @@ export type MonitoringNodeDetail = {
   download_speed?: number;
   traffic_used?: number;
   traffic_limit?: number;
+  os_name?: string;
+  os_version?: string;
+  host_arch?: string;
+  cpu_model?: string;
+  cpu_cores?: number;
+  uptime_sec?: number;
   last_report?: string;
   agent_started?: string;
 };
@@ -100,11 +107,29 @@ function localDateInput(date: Date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-function durationSince(start: string) {
-  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(start)) / 60_000));
-  const hours = Math.floor(minutes / 60);
+function formatMinutesDuration(minutes: number) {
+  const mins = Math.max(0, Math.floor(minutes));
+  const hours = Math.floor(mins / 60);
   if (hours >= 24) return Math.floor(hours / 24) + " 天 " + hours % 24 + " 小时";
-  return hours ? hours + " 小时 " + minutes % 60 + " 分钟" : minutes + " 分钟";
+  return hours ? hours + " 小时 " + mins % 60 + " 分钟" : mins + " 分钟";
+}
+
+function durationSince(start: string) {
+  return formatMinutesDuration(Math.floor((Date.now() - Date.parse(start)) / 60_000));
+}
+
+function formatUptime(node: MonitoringNodeDetail) {
+  if (!node.online) return "";
+  if (node.uptime_sec !== undefined && node.uptime_sec > 0) {
+    return formatMinutesDuration(Math.floor(node.uptime_sec / 60));
+  }
+  return node.agent_started ? durationSince(node.agent_started) : "";
+}
+
+function formatCPUHardware(model?: string, cores?: number) {
+  const m = (model || "").trim();
+  if (!m) return cores && cores > 0 ? `${cores} Cores` : "";
+  return cores && cores > 0 && !/\(\s*x?\d+/i.test(m) ? `${m} (x${cores})` : m;
 }
 
 function parseLoadSummary(raw?: string): { load: string; processes: string } {
@@ -124,23 +149,38 @@ function formatUsage(used?: number, total?: number, percentage?: number) {
 
 const MonitorOverview = memo(function MonitorOverview({ node }: { node: MonitoringNodeDetail }) {
   const parsedLoad = parseLoadSummary(node.loadavg);
-  const facts = [
-    { label: "CPU", icon: Cpu, value: node.cpu_pct === undefined ? "" : node.cpu_pct.toFixed(2) + "%" },
-    { label: "系统负载", icon: Gauge, value: parsedLoad.load },
-    { label: "进程数", icon: Activity, value: parsedLoad.processes },
-    { label: "内存", icon: MemoryStick, value: formatUsage(node.mem_used, node.mem_total, node.mem_pct) },
-    { label: "磁盘", icon: HardDrive, value: formatUsage(node.disk_used, node.disk_total, node.disk_pct) },
-    { label: node.online ? "实时网络" : "上次网络速率", icon: Network, value: node.upload_speed === undefined ? "" : "↑ " + formatBytes(node.upload_speed, true) + " | ↓ " + formatBytes(node.download_speed, true) },
+  const osText = (node.os_version || node.os_name || "").trim();
+  const facts: Array<{ label: string; icon: typeof Cpu; value: ReactNode; present: boolean }> = [
+    { label: "CPU", icon: Cpu, value: node.cpu_pct === undefined ? "" : node.cpu_pct.toFixed(2) + "%", present: node.cpu_pct !== undefined },
+    { label: "处理器", icon: Cpu, value: formatCPUHardware(node.cpu_model, node.cpu_cores), present: Boolean(node.cpu_model || node.cpu_cores) },
+    {
+      label: "操作系统",
+      icon: Monitor,
+      value: osText ? (
+        <span className="monitoring-overview-os-value">
+          <OSIcon osName={node.os_name} osVersion={node.os_version} size={15} />
+          <span>{osText}</span>
+        </span>
+      ) : "",
+      present: Boolean(osText),
+    },
+    { label: "架构", icon: Server, value: node.host_arch || "", present: Boolean(node.host_arch) },
+    { label: "系统负载", icon: Gauge, value: parsedLoad.load, present: Boolean(parsedLoad.load) },
+    { label: "进程数", icon: Activity, value: parsedLoad.processes, present: Boolean(parsedLoad.processes) },
+    { label: "内存", icon: MemoryStick, value: formatUsage(node.mem_used, node.mem_total, node.mem_pct), present: Boolean(formatUsage(node.mem_used, node.mem_total, node.mem_pct)) },
+    { label: "磁盘", icon: HardDrive, value: formatUsage(node.disk_used, node.disk_total, node.disk_pct), present: Boolean(formatUsage(node.disk_used, node.disk_total, node.disk_pct)) },
+    { label: node.online ? "实时网络" : "上次网络速率", icon: Network, value: node.upload_speed === undefined ? "" : "↑ " + formatBytes(node.upload_speed, true) + " | ↓ " + formatBytes(node.download_speed, true), present: node.upload_speed !== undefined },
     {
       label: "总流量",
       icon: Gauge,
       value: node.traffic_used === undefined
         ? ""
         : formatBytes(node.traffic_used) + (node.traffic_limit ? " / " + formatBytes(node.traffic_limit) : " (不限额)"),
+      present: node.traffic_used !== undefined,
     },
-    { label: "运行时间", icon: Clock3, value: node.agent_started && node.online ? durationSince(node.agent_started) : "" },
-    { label: "最近上报", icon: Clock3, value: node.last_report ? new Date(node.last_report).toLocaleString("zh-CN") : "" },
-  ].filter(({ value }) => value);
+    { label: "运行时间", icon: Clock3, value: formatUptime(node), present: Boolean(formatUptime(node)) },
+    { label: "最近上报", icon: Clock3, value: node.last_report ? new Date(node.last_report).toLocaleString("zh-CN") : "", present: Boolean(node.last_report) },
+  ].filter(({ present }) => present);
 
   if (!facts.length) return null;
   return <section className="monitoring-surface monitoring-overview" aria-labelledby="monitoring-overview-title">
@@ -358,6 +398,7 @@ export function MonitoringDetailPage({
       </a>
       <div className="monitoring-node-title">
         {node?.country_code ? <CountryFlag countryCode={node.country_code} fallbackSize={20} /> : <Server size={19} aria-hidden="true" />}
+        {node ? <OSIcon osName={node.os_name} osVersion={node.os_version} size={18} className="monitoring-header-os-icon" /> : null}
         <h1 title={node?.name}>{node?.name || "节点监控"}</h1>
         {node ? <span className={"monitoring-status " + (node.online ? "is-online" : "is-offline")}>
           <i />{node.online ? "在线" : "离线"}

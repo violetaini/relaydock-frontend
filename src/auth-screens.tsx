@@ -40,6 +40,7 @@ import { useAppearanceBackground } from "./appearance-background";
 import { CountryFlag, normalizeCountryCode } from "./country-flag";
 import { MonitoringChartLoading, MonitoringDetailPage, preloadMonitoringDetail } from "./monitoring-detail-entry";
 import { GitHubIcon, GoogleIcon, OIDCIcon } from "./oauth-icons";
+import { OSIcon } from "./os-icon";
 import type { Session } from "./types";
 import { Button, ErrorState, Field, Spinner, formatBytes } from "./ui";
 
@@ -164,6 +165,12 @@ export interface PublicProbeServer {
   disk_used?: number;
   disk_total?: number;
   disk_pct?: number;
+  os_name?: string;
+  os_version?: string;
+  host_arch?: string;
+  cpu_model?: string;
+  cpu_cores?: number;
+  uptime_sec?: number;
   online?: boolean;
 }
 
@@ -381,6 +388,12 @@ export function PublicProbeScreen({
       download_speed: s.download_speed,
       traffic_used: s.traffic_used,
       traffic_limit: s.traffic_limit,
+      os_name: s.os_name,
+      os_version: s.os_version,
+      host_arch: s.host_arch,
+      cpu_model: s.cpu_model,
+      cpu_cores: s.cpu_cores,
+      uptime_sec: s.uptime_sec,
     };
   }, [detailNode, probe.show_name, servers]);
 
@@ -808,6 +821,7 @@ export function PublicProbeScreen({
                         <CountryFlag countryCode={server.country_code} fallbackSize={16} />
                       </span>
                       {countryTag ? <span className="public-probe-country-tag">{countryTag}</span> : null}
+                      <OSIcon osName={server.os_name} osVersion={server.os_version} size={16} className="public-probe-os-icon" />
                       <div className="public-probe-title-group">
                         <strong className="public-probe-node-name" title={displayName}>{displayName}</strong>
                         {!server.online && hasPreviousSample ? <span className="public-probe-last-sample">最后一次采样</span> : null}

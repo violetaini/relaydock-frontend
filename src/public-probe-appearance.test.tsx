@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, expect, it } from "vitest";
 import { PublicProbeScreen, type PublicProbeState } from "./auth-screens";
 import { BrandingProvider, DEFAULT_BRANDING, type Branding } from "./brand";
+import { MonitoringDetailPage } from "./monitoring-panel";
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 
@@ -100,4 +101,54 @@ it.each(["网格视图", "列表视图"])("puts disconnected nodes last and reta
   expect(screen.getAllByRole("article").map((card) => card.querySelector(".public-probe-node-name")?.textContent))
     .toEqual(["Offline Edge", "Online Edge"]);
   expect(screen.queryByText("最后一次采样")).toBeNull();
+});
+
+it("renders OS icons on probe cards and displays OS, architecture, CPU model and real uptime in monitoring overview", () => {
+  const servers = [
+    {
+      name: "Tencent BJ",
+      monitoring_key: "a".repeat(32),
+      online: true,
+      country_code: "CN",
+      os_name: "windows",
+      os_version: "Windows 10 IoT Enterprise LTSC 2021",
+      host_arch: "amd64",
+      cpu_model: "Intel(R) Xeon(R) Platinum 8255C CPU @ 2.50GHz",
+      cpu_cores: 4,
+      uptime_sec: 33 * 86400 + 8 * 3600,
+      cpu_pct: 5.5,
+      loadavg: "0.12 0.07 0.06 1/104",
+    },
+    {
+      name: "DMIT HK",
+      online: true,
+      country_code: "HK",
+      os_name: "debian",
+      os_version: "Debian GNU/Linux 12 (bookworm)",
+    },
+  ];
+  render(page(DEFAULT_BRANDING, { ...probe, show_cpu: true, show_monitoring: true, servers }));
+  const winCard = screen.getByText("Tencent BJ").closest("article")!;
+  const winIcon = winCard.querySelector(".public-probe-os-icon");
+  expect(winIcon).not.toBeNull();
+  expect(winIcon).toHaveAttribute("data-os", "windows");
+  expect(winIcon).toHaveAttribute("title", "Windows 10 IoT Enterprise LTSC 2021");
+
+  const debCard = screen.getByText("DMIT HK").closest("article")!;
+  expect(debCard.querySelector(".public-probe-os-icon")).toHaveAttribute("data-os", "debian");
+
+  render(
+    <MonitoringDetailPage
+      nodeKey={"a".repeat(32)}
+      backHref="/"
+      isPublic
+      initialNode={servers[0]}
+    />,
+  );
+  expect(screen.getByText("Windows 10 IoT Enterprise LTSC 2021")).toBeInTheDocument();
+  expect(screen.getByText("amd64")).toBeInTheDocument();
+  expect(screen.getByText("Intel(R) Xeon(R) Platinum 8255C CPU @ 2.50GHz (x4)")).toBeInTheDocument();
+  expect(screen.getByText("33 天 8 小时")).toBeInTheDocument();
+  expect(screen.getByText("0.12 | 0.07 | 0.06")).toBeInTheDocument();
+  expect(screen.getByText("104")).toBeInTheDocument();
 });

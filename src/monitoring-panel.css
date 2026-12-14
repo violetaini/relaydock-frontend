@@ -101,6 +101,28 @@
   font-variant-numeric: tabular-nums;
 }
 
+.monitoring-overview-os-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.monitoring-header-os-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="light"] .monitoring-header-os-icon {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
 .monitoring-toolbar-bar {
   display: flex;
   flex-wrap: wrap;

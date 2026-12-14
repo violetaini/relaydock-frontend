@@ -1948,6 +1948,22 @@ td { min-height: 62px; }
   letter-spacing: 0.03em;
 }
 
+.os-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.public-probe-os-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--probe-border);
+}
+
 .public-probe-title-group {
   min-width: 0;
 }

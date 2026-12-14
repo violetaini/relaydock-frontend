@@ -2724,7 +2724,7 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
         </div>
         <div className="service-heartbeat"><span className={`service-heartbeat-dot${connected ? " is-online" : ""}`} aria-hidden="true" /><span>最后心跳：{relativeTime(server.last_heartbeat)}</span></div>
       </div>
-      <div className={`service-card-actions${showWebSSHQuick ? " has-ssh" : ""}`}>
+      <div className={`service-card-actions${probe ? " is-probe" : ""}${showWebSSHQuick ? " has-ssh" : ""}`}>
         <div className="service-card-primary-actions">
           {!probe && <Button variant="secondary" onClick={() => onOpen("xray")} disabled={!connected}><Settings2 size={16} />Xray 设置</Button>}
           <Button variant="secondary" aria-label={probe ? "探针概览" : "管理"} onClick={() => onOpen("overview")}><Settings2 size={16} />{probe ? "探针概览" : "Agent 管理"}</Button>

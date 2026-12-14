@@ -617,3 +617,35 @@ it("forwards classic-serif fontPreset in host-state for webssh.v2 plugins", asyn
     delete document.documentElement.dataset.fontPreset;
   }
 });
+
+it("chunks long terminal pastes cleanly to prevent BusyBox ash PTY buffer drops", async () => {
+  post.mockResolvedValue({ ticket: "paste-ticket" });
+  render(<WebSSHPanel serverId={7} serverName="OpenWrt Node" initialStatus={available} />);
+  const frame = screen.getByTitle("OpenWrt Node 终端") as HTMLIFrameElement;
+  vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  const [renderer] = RendererChannel.instances;
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  const [socket] = Socket.instances;
+  socket.onopen?.();
+  socket.onmessage?.({ data: "ready" });
+  await screen.findByText("已连接");
+  socket.send.mockClear();
+
+  const longCommand = "(set -eu; curl -qfsS --proto =https --proto-redir =https -H 'Authorization: Bearer arcway-install-test' -o /tmp/rd https://agent.chitanda.net/api/remote/install.sh?platform=openwrt; sh /tmp/rd)";
+  vi.useFakeTimers();
+  try {
+    renderer.port1.onmessage({ data: { type: "input", data: longCommand } });
+    await vi.runAllTimersAsync();
+  } finally {
+    vi.useRealTimers();
+  }
+
+  const reassembled = socket.send.mock.calls
+    .map((args) => args[0])
+    .filter((arg): arg is Uint8Array => arg instanceof Uint8Array)
+    .map((bytes) => new TextDecoder().decode(bytes))
+    .join("");
+  expect(reassembled).toBe(longCommand);
+  expect(socket.send.mock.calls.length).toBeGreaterThan(1);
+});

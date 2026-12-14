@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import { PublicProbeScreen, type PublicProbeState } from "./auth-screens";
+import { PublicProbeScreen, normalizePublicProbeState, type PublicProbeState } from "./auth-screens";
 import { BrandingProvider, DEFAULT_BRANDING, type Branding } from "./brand";
 import { MonitoringDetailPage } from "./monitoring-panel";
 
@@ -127,7 +127,9 @@ it("renders OS icons on probe cards and displays OS, architecture, CPU model and
       os_version: "Debian GNU/Linux 12 (bookworm)",
     },
   ];
-  render(page(DEFAULT_BRANDING, { ...probe, show_cpu: true, show_monitoring: true, servers }));
+  const normalized = normalizePublicProbeState({ ...probe, show_cpu: true, show_monitoring: true, servers });
+  expect(normalized).not.toBeNull();
+  render(page(DEFAULT_BRANDING, normalized!));
   const winCard = screen.getByText("Tencent BJ").closest("article")!;
   const winIcon = winCard.querySelector(".public-probe-os-icon");
   expect(winIcon).not.toBeNull();

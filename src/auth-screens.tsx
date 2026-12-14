@@ -237,6 +237,12 @@ function publicProbeServer(value: unknown): PublicProbeServer | null {
     disk_used: finiteNumber(source.disk_used),
     disk_total: finiteNumber(source.disk_total),
     disk_pct: finiteNumber(source.disk_pct),
+    os_name: boundedText(source.os_name, 32),
+    os_version: boundedText(source.os_version, 96),
+    host_arch: boundedText(source.host_arch, 24),
+    cpu_model: boundedText(source.cpu_model, 96),
+    cpu_cores: finiteNumber(source.cpu_cores),
+    uptime_sec: finiteNumber(source.uptime_sec),
   };
 }
 

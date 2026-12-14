@@ -159,16 +159,54 @@ const MOBILE_VIRTUAL_KEYS: ReadonlyArray<{ label: string; sequence: string; titl
 ];
 
 const terminalEncoder = new TextEncoder();
+const PASTE_PACE_THRESHOLD_BYTES = 64;
+const PASTE_PACE_MAX_BYTES = 2048;
+const PASTE_CHUNK_BYTES = 32;
+const PASTE_CHUNK_DELAY_MS = 12;
+const socketSendQueues = new WeakMap<WebSocket, { queue: Uint8Array<ArrayBuffer>[]; timer: number | null }>();
+
+function flushSocketQueue(socket: WebSocket) {
+  const entry = socketSendQueues.get(socket);
+  if (!entry) return;
+  entry.timer = null;
+  if (socket.readyState !== WebSocket.OPEN || entry.queue.length === 0) {
+    entry.queue.length = 0;
+    return;
+  }
+  const next = entry.queue.shift()!;
+  socket.send(next);
+  if (entry.queue.length > 0) {
+    entry.timer = window.setTimeout(() => flushSocketQueue(socket), PASTE_CHUNK_DELAY_MS);
+  }
+}
 
 function sendSocketText(socket: WebSocket | null, text: string) {
   if (!socket || socket.readyState !== WebSocket.OPEN || !text) return;
   const bytes = terminalEncoder.encode(text);
-  if (bytes.length <= MAX_TERMINAL_FRAME_BYTES) {
-    socket.send(bytes);
+  const existing = socketSendQueues.get(socket);
+  const hasPending = Boolean(existing && (existing.queue.length > 0 || existing.timer !== null));
+  if ((bytes.length <= PASTE_PACE_THRESHOLD_BYTES || bytes.length > PASTE_PACE_MAX_BYTES) && !hasPending) {
+    if (bytes.length <= MAX_TERMINAL_FRAME_BYTES) {
+      socket.send(bytes);
+      return;
+    }
+    for (let offset = 0; offset < bytes.length; offset += MAX_TERMINAL_FRAME_BYTES) {
+      socket.send(bytes.subarray(offset, offset + MAX_TERMINAL_FRAME_BYTES));
+    }
     return;
   }
-  for (let offset = 0; offset < bytes.length; offset += MAX_TERMINAL_FRAME_BYTES) {
-    socket.send(bytes.subarray(offset, offset + MAX_TERMINAL_FRAME_BYTES));
+  const state = existing ?? { queue: [], timer: null };
+  if (!existing) socketSendQueues.set(socket, state);
+  const step = bytes.length > PASTE_PACE_MAX_BYTES ? MAX_TERMINAL_FRAME_BYTES : PASTE_CHUNK_BYTES;
+  for (let offset = 0; offset < bytes.length; offset += step) {
+    state.queue.push(bytes.subarray(offset, offset + step));
+  }
+  if (state.timer === null && state.queue.length > 0) {
+    const first = state.queue.shift()!;
+    socket.send(first);
+    if (state.queue.length > 0) {
+      state.timer = window.setTimeout(() => flushSocketQueue(socket), PASTE_CHUNK_DELAY_MS);
+    }
   }
 }
 

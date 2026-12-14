@@ -3,7 +3,6 @@ import { Activity, ArrowLeft, ArrowRight, CalendarDays, Clock3, Cpu, Gauge, Hard
 import { ApiError, api } from "./api";
 import { CountryFlag } from "./country-flag";
 import { MonitoringChartLoading } from "./monitoring-detail-entry";
-import { OSIcon } from "./os-icon";
 import { formatBytes } from "./ui";
 
 type Node = { key: string; name: string };
@@ -153,17 +152,7 @@ const MonitorOverview = memo(function MonitorOverview({ node }: { node: Monitori
   const facts: Array<{ label: string; icon: typeof Cpu; value: ReactNode; present: boolean }> = [
     { label: "CPU", icon: Cpu, value: node.cpu_pct === undefined ? "" : node.cpu_pct.toFixed(2) + "%", present: node.cpu_pct !== undefined },
     { label: "处理器", icon: Cpu, value: formatCPUHardware(node.cpu_model, node.cpu_cores), present: Boolean(node.cpu_model || node.cpu_cores) },
-    {
-      label: "操作系统",
-      icon: Monitor,
-      value: osText ? (
-        <span className="monitoring-overview-os-value">
-          <OSIcon osName={node.os_name} osVersion={node.os_version} size={15} />
-          <span>{osText}</span>
-        </span>
-      ) : "",
-      present: Boolean(osText),
-    },
+    { label: "操作系统", icon: Monitor, value: osText, present: Boolean(osText) },
     { label: "架构", icon: Server, value: node.host_arch || "", present: Boolean(node.host_arch) },
     { label: "系统负载", icon: Gauge, value: parsedLoad.load, present: Boolean(parsedLoad.load) },
     { label: "进程数", icon: Activity, value: parsedLoad.processes, present: Boolean(parsedLoad.processes) },
@@ -398,7 +387,6 @@ export function MonitoringDetailPage({
       </a>
       <div className="monitoring-node-title">
         {node?.country_code ? <CountryFlag countryCode={node.country_code} fallbackSize={20} /> : <Server size={19} aria-hidden="true" />}
-        {node ? <OSIcon osName={node.os_name} osVersion={node.os_version} size={18} className="monitoring-header-os-icon" /> : null}
         <h1 title={node?.name}>{node?.name || "节点监控"}</h1>
         {node ? <span className={"monitoring-status " + (node.online ? "is-online" : "is-offline")}>
           <i />{node.online ? "在线" : "离线"}

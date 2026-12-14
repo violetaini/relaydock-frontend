@@ -2698,4 +2698,17 @@ describe("service management workbench", () => {
     );
     expect(get).toHaveBeenCalledWith("/api/admin/remote-servers/recycle-bin");
   });
+
+  it("shows Agent upgrade button on OpenWrt and Windows probe servers and supports toggling auto-update", async () => {
+    const winProbe: RemoteServer = { ...onlineServer, id: 21, name: "Tencent BJ", xray_mode: "probe", install_platform: "windows", auto_update_agent: false };
+    const openwrtProbe: RemoteServer = { ...onlineServer, id: 22, name: "OpenWrt 路由器", xray_mode: "probe", install_platform: "openwrt", auto_update_agent: false };
+    mockServerReads([winProbe, openwrtProbe], {
+      agentVersion: { server_id: 21, current: "0.4.34", latest: "0.4.35", upgrade_available: true },
+    });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    const upgradeWin = await screen.findByRole("button", { name: "升级 Tencent BJ Agent" });
+    expect(upgradeWin).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "升级 OpenWrt 路由器 Agent" })).toBeEnabled();
+  });
 });

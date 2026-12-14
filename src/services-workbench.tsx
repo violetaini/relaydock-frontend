@@ -1868,7 +1868,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     .sort((a, b) => a - b)
     .join(",");
   const versionTargetKey = servers
-    .filter((server) => isConnected(server) && !server.is_federated && server.xray_mode !== "probe")
+    .filter((server) => isConnected(server) && !server.is_federated)
     .map((server) => server.id)
     .sort((a, b) => a - b)
     .join(",");
@@ -1929,7 +1929,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
   const selectedOnline = servers.filter((server) => selected.includes(server.id) && isConnected(server) && !server.is_federated);
   const hasSelection = selected.length > 0;
   const upgradePool = hasSelection ? selectedOnline : onlineOwned;
-  const upgradeTargets = upgradePool.filter((server) => !isPortableServer(server) && canUpgradeAgent(agentVersions[server.id]));
+  const upgradeTargets = upgradePool.filter((server) => canUpgradeAgent(agentVersions[server.id]));
   const allTargetVersionsCurrent = upgradePool.length > 0 && upgradePool.every((server) => agentVersionIsCurrent(agentVersions[server.id]));
   const upgradeLabel = hasSelection
     ? `升级选中 Agent (${upgradeTargets.length}/${selected.length})`
@@ -2467,15 +2467,14 @@ function AgentVersionButton({ server, version, working, compact = false, onUpgra
   compact?: boolean;
   onUpgrade: () => void;
 }) {
-  if (server.is_federated || server.xray_mode === "probe") return null;
+  if (server.is_federated) return null;
   const current = cleanVersion(version?.current);
   const latest = cleanVersion(version?.latest);
   const checking = Boolean(version?.loading);
-  const portable = isPortableServer(server);
-  const upgradeAvailable = !portable && canUpgradeAgent(version);
+  const upgradeAvailable = canUpgradeAgent(version);
   const currentVersion = agentVersionIsCurrent(version);
   const label = current ? `Agent v${current}` : compact ? "Agent --" : "Agent 未知";
-  const title = portable ? "通过接入凭据执行最新安装命令来更新" : upgradeAvailable
+  const title = upgradeAvailable
     ? `Agent 当前 v${current || "未知"}，上游最新 v${latest}；点击后确认升级`
     : currentVersion
       ? `Agent 当前已是上游最新版 v${latest}`
@@ -3448,7 +3447,7 @@ function CredentialsDialog({ value, notify, onClose, onServerChanged }: {
 
   const connected = isConnected(onlineServer);
   const isProbe = value.server.xray_mode === "probe";
-  const canConfigureAutoUpdate = !isProbe && !isPortableServer(onlineServer) && !onlineServer.is_federated && platform === "linux";
+  const canConfigureAutoUpdate = !onlineServer.is_federated;
   const autoUpdateDisabled = canConfigureAutoUpdate ? onlineServer.auto_update_agent === false : true;
   const proxyValidation = useMemo(
     () => (proxyEnabled ? normalizeGitHubProxyInput(proxyURL) : { valid: true, normalized: "", error: "" }),
@@ -3578,8 +3577,8 @@ function CredentialsDialog({ value, notify, onClose, onServerChanged }: {
               </label>
               <small className="service-install-option-note muted">
                 {canConfigureAutoUpdate
-                  ? (autoUpdateSaving ? "正在保存设置…" : autoUpdateDisabled ? "已关闭后台自动升级，安装命令附加 RELAYDOCK_AUTO_UPDATE='0'" : "默认开启：检测到新版 Agent 时由主控后台平滑升级")
-                  : "纯探针与 Windows / OpenWrt 便携版默认不启用后台自动更新"}
+                  ? (autoUpdateSaving ? "正在保存设置…" : autoUpdateDisabled ? (platform === "linux" ? "已关闭后台自动升级，安装命令附加 RELAYDOCK_AUTO_UPDATE='0'" : "已关闭后台自动升级") : "默认开启：检测到新版 Agent 时由主控后台平滑升级")
+                  : "共享服务器不支持修改自动更新设置"}
               </small>
             </div>
             <div className={`service-install-option-card ${disableWebSSH ? "is-checked" : ""}`}>
@@ -3940,11 +3939,14 @@ function ProbeSwitchControl({ server, notify, onChanged }: {
   </>;
 }
 
-function ProbeOverview({ server, notify, onRefresh }: { server: ManagedServer; notify: Notify; onRefresh: () => Promise<void> }) {
+function ProbeOverview({ server, version, notify, onRefresh, onUpgrade }: { server: ManagedServer; version?: AgentVersionResponse | null; notify: Notify; onRefresh: () => Promise<void>; onUpgrade?: (version: AgentVersionResponse) => void }) {
   const connected = isConnected(server);
+  const agentUpgradeAvailable = Boolean(version?.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
+  const agentVersionCurrent = Boolean(version && !version.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
   return <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview">
     <div className="service-overview-grid">
       <InfoTile label="连接状态" value={connected ? "在线" : "离线"} detail={relativeTime(server.last_heartbeat)} icon={<Wifi size={18} />} />
+      {version ? <InfoTile label="Agent 版本" value={version.current || "未知"} detail={version.latest ? `最新 ${version.latest}` : version.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /> : null}
       <InfoTile label="CPU" value={usageLabel(boundedUsage(server.cpu_pct))} detail={server.loadavg ? "负载 " + server.loadavg : ""} icon={<Cpu size={18} />} />
       <InfoTile label="内存" value={usageLabel(boundedUsage(server.mem_used, server.mem_total))} detail={server.mem_used != null && server.mem_total != null ? formatBytes(server.mem_used) + " / " + formatBytes(server.mem_total) : ""} icon={<MemoryStick size={18} />} />
       <InfoTile label="磁盘" value={usageLabel(boundedUsage(server.disk_used, server.disk_total))} detail={server.disk_used != null && server.disk_total != null ? formatBytes(server.disk_used) + " / " + formatBytes(server.disk_total) : ""} icon={<HardDrive size={18} />} />
@@ -3955,7 +3957,7 @@ function ProbeOverview({ server, notify, onRefresh }: { server: ManagedServer; n
       <div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}</dd></div>
     </dl></Surface>
     {!server.is_federated ? <ProbeSwitchControl server={server} notify={notify} onChanged={onRefresh} /> : null}
-    <div className="dialog-actions"><Button variant="secondary" onClick={() => void onRefresh()}><RefreshCw size={16} />刷新状态</Button></div>
+    <div className="dialog-actions"><Button variant="secondary" onClick={() => void onRefresh()}><RefreshCw size={16} />刷新状态</Button>{!server.is_federated && version && onUpgrade ? <Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version.latest)}` : agentVersionCurrent ? "当前已是最新版" : version.latest_error || "未读取到可用的新版本"} onClick={() => onUpgrade(version)} disabled={!connected || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button> : null}</div>
   </div>;
 }
 
@@ -4025,6 +4027,13 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
   const loadStatus = useCallback(async () => {
     if (probe) {
       setLoading(false);
+      if (!server.is_federated && isConnected(server)) {
+        try {
+          setVersion(await api.get<AgentVersionResponse>(`/api/admin/remote/agent/version-info?server_id=${server.id}`));
+        } catch {
+          // Ignore version probe errors on probe overview so status panel stays usable
+        }
+      }
       return;
     }
     setLoading(true);
@@ -4441,11 +4450,11 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
     ? `将从 ${server.name} 卸载 ${confirmServiceLabel}，现有配置和节点可能立即不可用。`
     : `停止 ${confirmServiceLabel} 会中断由该服务承载的连接。`;
   const needsExtraWideDialog = tab === "xray" || tab === "webssh";
-  const agentUpgradeAvailable = !portable && Boolean(version?.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
+  const agentUpgradeAvailable = Boolean(version?.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
   const agentVersionCurrent = Boolean(version && !version.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
 
   return <Dialog title={server.name} description={`${probe ? "纯探针 · " : ""}${server.domain || server.ip_address || server.ip_address_v6 || "地址待上报"} · ${isConnected(server) ? "Agent 在线" : "Agent 离线"}`} onClose={() => requestDiscardIntent({ kind: "close" })} wide extraWide={needsExtraWideDialog}><div className="service-operation-tabs" role="tablist" aria-label="服务器管理分类">{tabs.map((item) => <button type="button" id={`service-operation-${item.key}`} data-tab-key={item.key} key={item.key} role="tab" tabIndex={tab === item.key ? 0 : -1} aria-selected={tab === item.key} aria-controls={`service-panel-${item.key}`} className={tab === item.key ? "is-active" : ""} disabled={hotMutationWorking && tab !== item.key} onKeyDown={(event) => handleTabKey(event, tabs.map((entry) => entry.key), tab, selectOperationTab)} onClick={() => selectOperationTab(item.key)}>{item.icon}{item.label}</button>)}</div>{error && tab !== "webssh" ? <ErrorState message={error} onRetry={() => tab === "xray" ? requestDiscardIntent({ kind: "reload" }) : void loadStatus()} /> : null}{loading && tab !== "webssh" ? <div className="center-state"><Spinner label="正在读取 Agent 状态" /></div> : null}
-    {!loading && tab === "overview" ? probe ? <ProbeOverview server={server} notify={notify} onRefresh={onChanged} /> : <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview"><div className="service-overview-grid"><InfoTile label="连接状态" value={isConnected(server) ? "在线" : "离线"} detail={server.encrypted ? "加密 WebSocket" : server.connection_mode} icon={<Wifi size={18} />} /><InfoTile label="Agent 版本" value={version?.current || system?.agent_version || "未知"} detail={version?.latest ? `最新 ${version.latest}` : version?.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /><InfoTile label="主机名" value={system?.hostname || server.name} detail={system?.uptime ? `运行 ${Math.floor(Number(system.uptime) / 3600)} 小时` : relativeTime(server.last_heartbeat)} icon={<Server size={18} />} /><InfoTile label="系统负载" value={system?.loadavg?.split(" ").slice(0, 3).join(" / ") || "暂无"} detail={system?.memory?.MemAvailable ? `可用内存 ${system.memory.MemAvailable}` : "Agent 未上报内存"} icon={<Gauge size={18} />} /></div><Surface className="service-address-panel"><h3>连接与流量</h3><dl><div><dt>IPv4</dt><dd>{server.ip_address || "未上报"}</dd></div><div><dt>IPv6</dt><dd>{server.ipv6_enabled ? server.ip_address_v6 || "未上报" : "已关闭"}</dd></div><div><dt>节点域名</dt><dd>{server.domain || "未设置"}</dd></div><div><dt>{portable ? "管理通道" : "Agent 端口"}</dt><dd>{portable ? "加密 WebSocket" : server.listen_port || 23889}</dd></div><div><dt>统计口径</dt><dd>{server.traffic_source === "system" ? "系统网卡" : "Xray 聚合"} / {server.traffic_stats_mode || "both"}</dd></div><div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}{server.traffic_limit > 0 ? ` / ${formatBytes(server.traffic_limit)} 展示额度` : ""}</dd></div></dl></Surface><DDNSOverviewPanel status={ddnsStatus} working={working === "ddns-test"} onRetry={() => void triggerDDNS()} />{!server.is_federated && !portable && server.xray_mode === "embedded" ? <ProbeSwitchControl server={server} notify={notify} onChanged={onChanged} /> : null}<div className="dialog-actions"><Button variant="secondary" onClick={() => void loadStatus()}><RefreshCw size={16} />刷新状态</Button>{portable ? <small className="muted">在接入凭据获取安装命令来更新 Agent 和内嵌 Xray。</small> : <Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version?.latest)}` : agentVersionCurrent ? "当前已是最新版" : version?.latest_error || "未读取到可用的新版本"} onClick={() => version && onUpgrade(version)} disabled={!isConnected(server) || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button>}</div></div> : null}
+    {!loading && tab === "overview" ? probe ? <ProbeOverview server={server} version={version} notify={notify} onRefresh={onChanged} onUpgrade={onUpgrade} /> : <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview"><div className="service-overview-grid"><InfoTile label="连接状态" value={isConnected(server) ? "在线" : "离线"} detail={server.encrypted ? "加密 WebSocket" : server.connection_mode} icon={<Wifi size={18} />} /><InfoTile label="Agent 版本" value={version?.current || system?.agent_version || "未知"} detail={version?.latest ? `最新 ${version.latest}` : version?.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /><InfoTile label="主机名" value={system?.hostname || server.name} detail={system?.uptime ? `运行 ${Math.floor(Number(system.uptime) / 3600)} 小时` : relativeTime(server.last_heartbeat)} icon={<Server size={18} />} /><InfoTile label="系统负载" value={system?.loadavg?.split(" ").slice(0, 3).join(" / ") || "暂无"} detail={system?.memory?.MemAvailable ? `可用内存 ${system.memory.MemAvailable}` : "Agent 未上报内存"} icon={<Gauge size={18} />} /></div><Surface className="service-address-panel"><h3>连接与流量</h3><dl><div><dt>IPv4</dt><dd>{server.ip_address || "未上报"}</dd></div><div><dt>IPv6</dt><dd>{server.ipv6_enabled ? server.ip_address_v6 || "未上报" : "已关闭"}</dd></div><div><dt>节点域名</dt><dd>{server.domain || "未设置"}</dd></div><div><dt>{portable ? "管理通道" : "Agent 端口"}</dt><dd>{portable ? "加密 WebSocket" : server.listen_port || 23889}</dd></div><div><dt>统计口径</dt><dd>{server.traffic_source === "system" ? "系统网卡" : "Xray 聚合"} / {server.traffic_stats_mode || "both"}</dd></div><div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}{server.traffic_limit > 0 ? ` / ${formatBytes(server.traffic_limit)} 展示额度` : ""}</dd></div></dl></Surface><DDNSOverviewPanel status={ddnsStatus} working={working === "ddns-test"} onRetry={() => void triggerDDNS()} />{!server.is_federated && !portable && server.xray_mode === "embedded" ? <ProbeSwitchControl server={server} notify={notify} onChanged={onChanged} /> : null}<div className="dialog-actions"><Button variant="secondary" onClick={() => void loadStatus()}><RefreshCw size={16} />刷新状态</Button>{!server.is_federated ? <Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version?.latest)}` : agentVersionCurrent ? "当前已是最新版" : version?.latest_error || "未读取到可用的新版本"} onClick={() => version && onUpgrade(version)} disabled={!isConnected(server) || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button> : null}</div></div> : null}
     {!loading && tab === "services" ? <div id="service-panel-services" role="tabpanel" aria-labelledby="service-operation-services" className="service-control-stack">{reusesExistingNginx ? <div className="service-nginx-reuse-notice" role="note"><ShieldCheck size={18} /><span><strong>正在复用系统已有 Nginx</strong><small>Arcway 仅下发独立站点配置并执行预检与安全重载，不安装、不卸载、不覆盖主配置，也不接管服务启停。</small></span></div> : null}<ServiceControlCard name="Xray" state={status?.xray} fallbackVersion={server.xray_version} working={working} embeddedCore allowCoreMaintenance={!server.is_federated} onAction={(action) => action === "stop" ? setConfirm({ service: "xray", action }) : void serviceAction("xray", action)} onRemove={() => {}} />{!portable ? <ServiceControlCard name="Nginx" state={status?.nginx} working={working} externallyManaged={reusesExistingNginx} onAction={(action) => action === "stop" ? setConfirm({ service: "nginx", action }) : void serviceAction("nginx", action)} onRemove={() => setConfirm({ service: "nginx", action: "remove" })} /> : null}</div> : null}
     {!loading && tab === "speedtest" ? <div id="service-panel-speedtest" role="tabpanel" aria-labelledby="service-operation-speedtest"><ServerSpeedtestPanel server={server} notify={notify} /></div> : null}
     {tab === "webssh" ? <div id="service-panel-webssh" role="tabpanel" aria-labelledby="service-operation-webssh">{webSSH ? <Suspense fallback={<WebSSHLoadingShell serverName={server.name} label="正在加载终端" />}><WebSSHPanel key={server.id} serverId={server.id} serverName={server.name} initialStatus={webSSH} onUninstalled={() => { setWebSSH(null); setWebSSHState("unavailable"); setTab("overview"); }} /></Suspense> : webSSHState === "loading" ? <WebSSHLoadingShell serverName={server.name} label="正在检查 WebSSH 状态" /> : <EmptyState icon={<TerminalSquare size={22} />} title="WebSSH 暂不可用" description="WebSSH 插件未安装、已被卸载或当前账号无权访问此节点终端。" action={<Button variant="secondary" onClick={() => setTab("overview")}>返回概览</Button>} />}</div> : null}

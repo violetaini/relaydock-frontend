@@ -137,7 +137,7 @@ it("renders OS icons on probe cards and displays OS, architecture, CPU model and
   const debCard = screen.getByText("DMIT HK").closest("article")!;
   expect(debCard.querySelector(".public-probe-os-icon")).toHaveAttribute("data-os", "debian");
 
-  render(
+  const { container: detailContainer } = render(
     <MonitoringDetailPage
       nodeKey={"a".repeat(32)}
       backHref="/"
@@ -145,6 +145,7 @@ it("renders OS icons on probe cards and displays OS, architecture, CPU model and
       initialNode={servers[0]}
     />,
   );
+  expect(detailContainer.querySelector(".os-icon")).toBeNull();
   expect(screen.getByText("Windows 10 IoT Enterprise LTSC 2021")).toBeInTheDocument();
   expect(screen.getByText("amd64")).toBeInTheDocument();
   expect(screen.getByText("Intel(R) Xeon(R) Platinum 8255C CPU @ 2.50GHz (x4)")).toBeInTheDocument();

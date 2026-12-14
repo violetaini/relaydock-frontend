@@ -3,6 +3,7 @@ export type InstallCommandPlatform = "linux" | "windows" | "openwrt";
 export interface InstallCommandOptions {
   githubProxy?: string;
   disableAutoUpdate?: boolean;
+  disableWebSSH?: boolean;
 }
 
 export const DEFAULT_GITHUB_PROXY = "https://ghfast.top/";
@@ -63,10 +64,22 @@ export function applyInstallCommandOptions(
 
   if (platform === "windows") {
     const proxy = options.githubProxy?.trim() ?? "";
-    if (!proxy) {
+    const psAssignments: string[] = [];
+    const psSaves: string[] = [];
+    const psRestores: string[] = [];
+    if (proxy) {
+      psSaves.push("$oldGitHubProxy = $env:RELAYDOCK_GITHUB_PROXY");
+      psAssignments.push(`$env:RELAYDOCK_GITHUB_PROXY = ${powerShellSingleQuote(proxy)}`);
+      psRestores.push("$env:RELAYDOCK_GITHUB_PROXY = $oldGitHubProxy");
+    }
+    if (options.disableWebSSH) {
+      psSaves.push("$oldWebSSH = $env:RELAYDOCK_WEBSSH");
+      psAssignments.push("$env:RELAYDOCK_WEBSSH = '0'");
+      psRestores.push("$env:RELAYDOCK_WEBSSH = $oldWebSSH");
+    }
+    if (psAssignments.length === 0) {
       return command;
     }
-    const quotedProxy = powerShellSingleQuote(proxy);
     const tryIdx = command.indexOf("try {");
     const finallyIdx = command.lastIndexOf("finally {");
     if (tryIdx !== -1 && finallyIdx > tryIdx) {
@@ -78,10 +91,10 @@ export function applyInstallCommandOptions(
       if (lastBrace !== -1 && secondLastBrace !== -1) {
         const finallyBody = afterFinally.slice(0, secondLastBrace).trimEnd();
         const tail = afterFinally.slice(secondLastBrace);
-        return `${beforeTry}$oldGitHubProxy = $env:RELAYDOCK_GITHUB_PROXY; try { $env:RELAYDOCK_GITHUB_PROXY = ${quotedProxy};${tryBody}finally {${finallyBody}; $env:RELAYDOCK_GITHUB_PROXY = $oldGitHubProxy ${tail}`;
+        return `${beforeTry}${psSaves.join("; ")}; try { ${psAssignments.join("; ")};${tryBody}finally {${finallyBody}; ${psRestores.join("; ")} ${tail}`;
       }
     }
-    return `$env:RELAYDOCK_GITHUB_PROXY = ${quotedProxy}; ${command}`;
+    return `${psAssignments.join("; ")}; ${command}`;
   }
 
   const envVars: string[] = [];
@@ -90,6 +103,9 @@ export function applyInstallCommandOptions(
   }
   if (platform === "linux" && options.disableAutoUpdate) {
     envVars.push("RELAYDOCK_AUTO_UPDATE='0'");
+  }
+  if (options.disableWebSSH) {
+    envVars.push("RELAYDOCK_WEBSSH='0'");
   }
   if (envVars.length === 0) {
     return command;

@@ -3403,6 +3403,7 @@ function CredentialsDialog({ value, notify, onClose, onServerChanged }: {
   const initialProxy = useMemo(() => readInstallProxyPreference(), []);
   const [proxyEnabled, setProxyEnabled] = useState(initialProxy.enabled);
   const [proxyURL, setProxyURL] = useState(initialProxy.url);
+  const [disableWebSSH, setDisableWebSSH] = useState(false);
   const [autoUpdateSaving, setAutoUpdateSaving] = useState(false);
   const autoUpdateSavingRef = useRef(false);
   autoUpdateSavingRef.current = autoUpdateSaving;
@@ -3459,8 +3460,9 @@ function CredentialsDialog({ value, notify, onClose, onServerChanged }: {
       applyInstallCommandOptions(rawCommand, platform, {
         githubProxy: proxyEnabled && proxyValidation.valid ? proxyValidation.normalized : "",
         disableAutoUpdate: canConfigureAutoUpdate && autoUpdateDisabled,
+        disableWebSSH,
       }),
-    [rawCommand, platform, proxyEnabled, proxyValidation.valid, proxyValidation.normalized, canConfigureAutoUpdate, autoUpdateDisabled],
+    [rawCommand, platform, proxyEnabled, proxyValidation.valid, proxyValidation.normalized, canConfigureAutoUpdate, autoUpdateDisabled, disableWebSSH],
   );
   const platformHints = {
     linux: "在目标设备的 root 终端执行。",
@@ -3578,6 +3580,24 @@ function CredentialsDialog({ value, notify, onClose, onServerChanged }: {
                 {canConfigureAutoUpdate
                   ? (autoUpdateSaving ? "正在保存设置…" : autoUpdateDisabled ? "已关闭后台自动升级，安装命令附加 RELAYDOCK_AUTO_UPDATE='0'" : "默认开启：检测到新版 Agent 时由主控后台平滑升级")
                   : "纯探针与 Windows / OpenWrt 便携版默认不启用后台自动更新"}
+              </small>
+            </div>
+            <div className={`service-install-option-card ${disableWebSSH ? "is-checked" : ""}`}>
+              <label className="service-install-checkbox">
+                <input
+                  type="checkbox"
+                  checked={disableWebSSH}
+                  onChange={(event) => {
+                    setDisableWebSSH(event.target.checked);
+                    setCopied(false);
+                  }}
+                />
+                <span>禁用 WebSSH</span>
+              </label>
+              <small className="service-install-option-note muted">
+                {disableWebSSH
+                  ? "已关闭远程终端，安装时将写入 webssh_enabled: false（附加 RELAYDOCK_WEBSSH='0'）"
+                  : "默认开启：安装时自动写入受保护的 webssh.yaml 并允许创始管理员终端访问"}
               </small>
             </div>
             <div className={`service-install-option-card ${proxyEnabled ? "is-checked" : ""}`}>

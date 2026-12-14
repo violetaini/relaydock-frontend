@@ -576,15 +576,22 @@ describe("service management workbench", () => {
     fireEvent.change(proxyInput, { target: { value: "gh-proxy.org" } });
     expect(codeEl()).toContain("RELAYDOCK_GITHUB_PROXY='https://gh-proxy.org/'");
     expect(within(dialog).getByRole("button", { name: /一键复制命令/ })).toBeEnabled();
+
+    const disableWebSSH = within(dialog).getByRole("checkbox", { name: "禁用 WebSSH" });
+    expect(disableWebSSH).not.toBeChecked();
+    fireEvent.click(disableWebSSH);
+    expect(codeEl()).toContain("RELAYDOCK_WEBSSH='0'");
     window.localStorage.clear();
   });
 
   it("applies GitHub proxy cleanly to Windows and OpenWrt install commands", () => {
     expect(normalizeGitHubProxyInput("ghfast.top")).toEqual({ valid: true, normalized: "https://ghfast.top/", error: "" });
     const winCmd = `& { $ErrorActionPreference = 'Stop'; $oldTLS = [Net.ServicePointManager]::SecurityProtocol; try { [Net.ServicePointManager]::SecurityProtocol = $oldTLS; & ([scriptblock]::Create($script)) } finally { [Net.ServicePointManager]::SecurityProtocol = $oldTLS } }`;
-    const updatedWin = applyInstallCommandOptions(winCmd, "windows", { githubProxy: "https://ghfast.top/" });
+    const updatedWin = applyInstallCommandOptions(winCmd, "windows", { githubProxy: "https://ghfast.top/", disableWebSSH: true });
     expect(updatedWin).toContain("$env:RELAYDOCK_GITHUB_PROXY = 'https://ghfast.top/'");
+    expect(updatedWin).toContain("$env:RELAYDOCK_WEBSSH = '0'");
     expect(updatedWin).toContain("$env:RELAYDOCK_GITHUB_PROXY = $oldGitHubProxy");
+    expect(updatedWin).toContain("$env:RELAYDOCK_WEBSSH = $oldWebSSH");
 
     const owrtCmd = `(set -eu; curl -qfsS -o "$installer" 'https://panel/install.sh?platform=openwrt'; sh "$installer")`;
     const updatedOwrt = applyInstallCommandOptions(owrtCmd, "openwrt", { githubProxy: "https://ghfast.top/" });

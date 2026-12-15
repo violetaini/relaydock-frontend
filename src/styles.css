@@ -614,8 +614,8 @@ td > strong { font-size: 13.5px; }
 .settings-submit { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
 .settings-config-form { display: contents; }
 
-.dialog-backdrop { position: fixed; inset: 0; z-index: 80; padding: 24px; display: flex; align-items: center; justify-content: center; background: rgb(10 16 14 / 58%); backdrop-filter: blur(3px); }
-.dialog { width: min(100%, 94vw, 1880px); max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); overflow: hidden; display: flex; flex-direction: column; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-raised); box-shadow: var(--shadow); }
+.dialog-backdrop { position: fixed; inset: 0; z-index: 80; padding: 24px; display: flex; align-items: center; justify-content: center; background: rgb(10 16 14 / 74%); }
+.dialog { width: min(100%, 94vw, 1880px); max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); overflow: hidden; display: flex; flex-direction: column; isolation: isolate; contain: layout paint; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-raised); box-shadow: var(--shadow); }
 .dialog-medium, .dialog-wide, .dialog-extra-wide { width: min(100%, 94vw, 1880px); }
 @media (min-width: 781px) {
   .dialog,
@@ -2511,7 +2511,7 @@ td { min-height: 62px; }
 :root[data-style-theme="flat"] td { min-height: 58px; padding-top: 11px; padding-bottom: 11px; }
 :root[data-style-theme="flat"] tbody tr:hover { background: var(--surface-hover); }
 
-:root[data-style-theme="flat"] .dialog-backdrop { background: rgb(12 20 17 / 48%); backdrop-filter: blur(2px); }
+:root[data-style-theme="flat"] .dialog-backdrop { background: rgb(9 14 12 / 74%); backdrop-filter: none; -webkit-backdrop-filter: none; }
 :root[data-style-theme="flat"] .dialog {
   border: 1px solid var(--border-strong);
   border-radius: 8px;

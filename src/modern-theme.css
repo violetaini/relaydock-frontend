@@ -673,15 +673,17 @@
 
 /* Dialogs and feedback */
 :root[data-style-theme="flat"] .dialog-backdrop {
-  background: rgb(9 18 14 / 54%);
-  backdrop-filter: blur(4px);
+  background: rgb(9 14 12 / 74%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 :root[data-style-theme="flat"] .dialog {
   border-color: var(--border-strong);
   border-radius: 8px;
   box-shadow: var(--shadow-high);
-  animation: arcway-dialog-in .15s ease-out;
+  isolation: isolate;
+  contain: layout paint;
 }
 
 :root[data-style-theme="flat"] .dialog-header {

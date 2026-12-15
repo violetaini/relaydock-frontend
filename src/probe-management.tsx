@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import {
   Activity,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Cpu,
@@ -227,6 +228,8 @@ export function ProbeManagementPage({
   notify: (message: string, tone?: "success" | "error") => void;
   onOpenPlugins?: () => void;
 }) {
+  const defaultToggleLabelId = useId();
+  const defaultToggleHintId = useId();
   const [tab, setTab] = useState<MainTab>("ping");
   const [viewMode, setViewMode] = useState<PingViewMode>("task");
 
@@ -943,90 +946,154 @@ export function ProbeManagementPage({
                 required
               />
             </Field>
-            <div className="probe-mgmt-field-block">
-              <span className="probe-mgmt-field-label">服务器</span>
-              <div className="probe-mgmt-server-select-row">
-                <Button variant="primary" onClick={() => setServerPickerOpen((v) => !v)}>
-                  选择
-                </Button>
-                <span className="probe-mgmt-server-count">{form.server_ids.length} 选择</span>
-                {servers.length > 0 ? (
-                  <button
-                    type="button"
-                    className="probe-mgmt-link-btn"
-                    onClick={() => setForm({
-                      ...form,
-                      server_ids: form.server_ids.length === servers.length ? [] : servers.map((s) => s.id),
-                    })}
-                  >
-                    {form.server_ids.length === servers.length ? "清空" : "全选"}
-                  </button>
-                ) : null}
-              </div>
-              {serverPickerOpen ? (() => {
-                const sq = formServerSearch.trim().toLowerCase();
-                const filteredFormServers = sq
-                  ? servers.filter((s) => s.name.toLowerCase().includes(sq))
-                  : servers;
-                return (
-                  <div className="probe-mgmt-picker-box">
-                    {servers.length > 0 ? (
-                      <div className="probe-mgmt-search-input-wrap probe-mgmt-picker-search">
-                        <Search size={14} className="probe-mgmt-search-icon" aria-hidden="true" />
-                        <input
-                          type="text"
-                          className="probe-mgmt-search-input"
-                          placeholder="检索服务器名称…"
-                          value={formServerSearch}
-                          onChange={(e) => setFormServerSearch(e.target.value)}
-                          aria-label="检索服务器名称"
-                        />
-                        {formServerSearch ? (
-                          <button
-                            type="button"
-                            className="probe-mgmt-search-clear"
-                            aria-label="清空服务器搜索"
-                            onClick={() => setFormServerSearch("")}
+            {(() => {
+              const selectedSet = new Set(form.server_ids);
+              const selectedFormServers = servers.filter((s) => selectedSet.has(s.id));
+              const allSelected = servers.length > 0 && form.server_ids.length === servers.length;
+              const sq = formServerSearch.trim().toLowerCase();
+              const filteredFormServers = sq
+                ? servers.filter((s) => s.name.toLowerCase().includes(sq))
+                : servers;
+              return (
+                <div className="field probe-mgmt-field-block">
+                  <span className="field-label">服务器</span>
+                  <div className="probe-mgmt-server-card">
+                    <div className="probe-mgmt-server-card-head">
+                      <div className="probe-mgmt-server-summary">
+                        <span className="probe-mgmt-server-icon" aria-hidden="true">
+                          <Server size={15} />
+                        </span>
+                        <div className="probe-mgmt-server-summary-text">
+                          <div className="probe-mgmt-server-summary-title">
+                            <span>
+                              {servers.length === 0
+                                ? "暂无可选服务器"
+                                : form.server_ids.length === 0
+                                  ? "暂未选择监测服务器"
+                                  : `已选择 ${form.server_ids.length} / ${servers.length} 台服务器`}
+                            </span>
+                            {servers.length > 0 ? (
+                              <Badge tone={form.server_ids.length > 0 ? "good" : "neutral"}>
+                                {form.server_ids.length} / {servers.length}
+                              </Badge>
+                            ) : null}
+                          </div>
+                          {!serverPickerOpen ? (
+                            selectedFormServers.length > 0 ? (
+                              <div className="probe-mgmt-server-chips">
+                                {selectedFormServers.slice(0, 6).map((s) => (
+                                  <span key={s.id} className="probe-mgmt-server-chip">
+                                    <span className={`probe-mgmt-server-dot${s.online ? " is-online" : ""}`} aria-hidden="true" />
+                                    <span>{s.name}</span>
+                                  </span>
+                                ))}
+                                {selectedFormServers.length > 6 ? (
+                                  <span className="probe-mgmt-server-chip is-more">+{selectedFormServers.length - 6}</span>
+                                ) : null}
+                              </div>
+                            ) : servers.length > 0 ? (
+                              <span className="probe-mgmt-server-empty-hint">
+                                点击右侧「选择服务器」勾选需要执行此监测的节点
+                              </span>
+                            ) : null
+                          ) : null}
+                        </div>
+                      </div>
+                      {servers.length > 0 ? (
+                        <div className="probe-mgmt-server-card-actions">
+                          <Button
+                            variant="ghost"
+                            className="probe-mgmt-compact-btn"
+                            onClick={() => setForm({
+                              ...form,
+                              server_ids: allSelected ? [] : servers.map((s) => s.id),
+                            })}
                           >
-                            <X size={13} />
-                          </button>
+                            {allSelected ? "清空" : "全选"}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            className={`probe-mgmt-compact-btn${serverPickerOpen ? " is-open" : ""}`}
+                            aria-expanded={serverPickerOpen}
+                            onClick={() => setServerPickerOpen((v) => !v)}
+                          >
+                            <span>{serverPickerOpen ? "收起列表" : "选择服务器"}</span>
+                            <ChevronDown size={14} className="probe-mgmt-chevron" aria-hidden="true" />
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                    {serverPickerOpen ? (
+                      <div className="probe-mgmt-picker-box probe-mgmt-picker-drawer">
+                        {servers.length > 0 ? (
+                          <div className="probe-mgmt-search-input-wrap probe-mgmt-picker-search">
+                            <Search size={14} className="probe-mgmt-search-icon" aria-hidden="true" />
+                            <input
+                              type="text"
+                              className="probe-mgmt-search-input"
+                              placeholder="检索服务器名称…"
+                              value={formServerSearch}
+                              onChange={(e) => setFormServerSearch(e.target.value)}
+                              aria-label="检索服务器名称"
+                            />
+                            {formServerSearch ? (
+                              <button
+                                type="button"
+                                className="probe-mgmt-search-clear"
+                                aria-label="清空服务器搜索"
+                                onClick={() => setFormServerSearch("")}
+                              >
+                                <X size={13} />
+                              </button>
+                            ) : null}
+                          </div>
                         ) : null}
+                        <div className="probe-mgmt-server-picker" role="group" aria-label="选择监测服务器">
+                          {servers.length === 0 ? (
+                            <span className="probe-mgmt-muted probe-mgmt-picker-empty">暂无可选服务器</span>
+                          ) : filteredFormServers.length === 0 ? (
+                            <span className="probe-mgmt-muted probe-mgmt-search-empty probe-mgmt-picker-empty">未找到匹配「{formServerSearch}」的服务器</span>
+                          ) : filteredFormServers.map((s) => {
+                            const checked = selectedSet.has(s.id);
+                            return (
+                              <button
+                                key={s.id}
+                                type="button"
+                                className={`probe-mgmt-server-option${checked ? " is-selected" : ""}`}
+                                onClick={() => toggleServerInForm(s.id)}
+                              >
+                                <span className="probe-mgmt-check">{checked ? <Check size={13} /> : null}</span>
+                                <span className="probe-mgmt-server-opt-name">{s.name}</span>
+                                <Badge tone={s.online ? "good" : "neutral"}>{s.online ? "在线" : "离线"}</Badge>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     ) : null}
-                    <div className="probe-mgmt-server-picker" role="group" aria-label="选择监测服务器">
-                      {servers.length === 0 ? (
-                        <span className="probe-mgmt-muted">暂无可选服务器</span>
-                      ) : filteredFormServers.length === 0 ? (
-                        <span className="probe-mgmt-muted probe-mgmt-search-empty">未找到匹配「{formServerSearch}」的服务器</span>
-                      ) : filteredFormServers.map((s) => {
-                        const checked = form.server_ids.includes(s.id);
-                        return (
-                          <button
-                            key={s.id}
-                            type="button"
-                            className={`probe-mgmt-server-option${checked ? " is-selected" : ""}`}
-                            onClick={() => toggleServerInForm(s.id)}
-                          >
-                            <span className="probe-mgmt-check">{checked ? <Check size={13} /> : null}</span>
-                            <span>{s.name}</span>
-                            <Badge tone={s.online ? "good" : "neutral"}>{s.online ? "在线" : "离线"}</Badge>
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <label className="probe-mgmt-default-row">
+                      <span className="probe-mgmt-default-copy">
+                        <span id={defaultToggleLabelId} className="probe-mgmt-default-title">默认开启</span>
+                        <span id={defaultToggleHintId} className="probe-mgmt-default-hint">
+                          开启后，新加入的服务器会自动启用此监测；已存在的服务器不受影响。
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={form.default_enabled}
+                        aria-labelledby={defaultToggleLabelId}
+                        aria-describedby={defaultToggleHintId}
+                        className={`toggle ${form.default_enabled ? "is-on" : ""}`}
+                        onClick={() => setForm({ ...form, default_enabled: !form.default_enabled })}
+                      >
+                        <span />
+                      </button>
+                    </label>
                   </div>
-                );
-              })() : null}
-            </div>
-            <label className="probe-mgmt-checkbox-row">
-              <input
-                type="checkbox"
-                checked={form.default_enabled}
-                onChange={(e) => setForm({ ...form, default_enabled: e.target.checked })}
-              />
-              <span>默认开启</span>
-            </label>
-            <p className="probe-mgmt-checkbox-hint">开启后，新加入的服务器会自动启用此监测；已存在的服务器不受影响。</p>
+                </div>
+              );
+            })()}
             <Field label="间隔 (秒)">
               <input
                 type="number"

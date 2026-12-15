@@ -114,6 +114,15 @@ describe("ProbeManagementPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "添加" }));
     expect(await screen.findByPlaceholderText("1.1.1.1 | 1.1.1.1:80 | https://1.1.1.1")).toBeTruthy();
+    expect(screen.getByText("已选择 1 / 1 台服务器")).toBeVisible();
+    const defaultSwitch = screen.getByRole("switch", { name: "默认开启" });
+    expect(defaultSwitch).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(defaultSwitch);
+    expect(defaultSwitch).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("button", { name: "清空" }));
+    expect(screen.getByText("暂未选择监测服务器")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "选择服务器" }));
+    expect(screen.getByRole("group", { name: "选择监测服务器" })).toBeVisible();
     fireEvent.click(screen.getByText("关闭"));
 
     fireEvent.click(screen.getByRole("tab", { name: "数据保留" }));

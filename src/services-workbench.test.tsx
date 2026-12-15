@@ -518,19 +518,23 @@ describe("service management workbench", () => {
     expect(within(credentials).getByText(/路由器的 root SSH/)).toBeInTheDocument();
   });
 
-  it("enables automatic updates by default for a new Windows probe", async () => {
-    mockServerReads([onlineServer]);
-    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true, server: onlineServer, install_commands: { windows: "install-win" } });
-    render(<ServicesWorkbenchPage notify={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "添加服务器" }));
-    const dialog = within(screen.getByRole("dialog", { name: "添加服务器" }));
-    fireEvent.click(dialog.getByRole("radio", { name: "Windows" }));
-    fireEvent.change(dialog.getByRole("combobox", { name: "部署模式" }), { target: { value: "probe" } });
-    fireEvent.change(dialog.getByRole("textbox", { name: "服务器名称" }), { target: { value: "Win probe" } });
-    fireEvent.click(dialog.getByRole("button", { name: "创建并生成命令" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/create", expect.objectContaining({
-      install_platform: "windows", xray_mode: "probe", auto_update_agent: true,
-    })));
+  it("enables automatic updates by default for new Windows and OpenWrt probes", async () => {
+    for (const [label, platform] of [["Windows", "windows"], ["OpenWrt", "openwrt"]] as const) {
+      vi.restoreAllMocks();
+      mockServerReads([onlineServer]);
+      const post = vi.spyOn(api, "post").mockResolvedValue({ success: true, server: onlineServer, install_commands: { [platform]: `install-${platform}` } });
+      const view = render(<ServicesWorkbenchPage notify={vi.fn()} />);
+      fireEvent.click(await screen.findByRole("button", { name: "添加服务器" }));
+      const dialog = within(screen.getByRole("dialog", { name: "添加服务器" }));
+      fireEvent.click(dialog.getByRole("radio", { name: label }));
+      fireEvent.change(dialog.getByRole("combobox", { name: "部署模式" }), { target: { value: "probe" } });
+      fireEvent.change(dialog.getByRole("textbox", { name: "服务器名称" }), { target: { value: `${label} probe` } });
+      fireEvent.click(dialog.getByRole("button", { name: "创建并生成命令" }));
+      await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/create", expect.objectContaining({
+        install_platform: platform, xray_mode: "probe", auto_update_agent: true,
+      })));
+      view.unmount();
+    }
   });
 
   it("supports toggling auto-update and adding a GitHub proxy in install credentials", async () => {

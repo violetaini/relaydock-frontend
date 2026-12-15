@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowUp,
@@ -272,7 +272,7 @@ function posixShellQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
-export default function WebSSHPanel({
+const WebSSHPanel = memo(function WebSSHPanel({
   serverId,
   serverName,
   initialStatus,
@@ -1895,4 +1895,6 @@ export default function WebSSHPanel({
       </div>
     </div>
   );
-}
+});
+
+export default WebSSHPanel;

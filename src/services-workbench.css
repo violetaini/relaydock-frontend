@@ -1034,6 +1034,30 @@
   }
 }
 
+.dialog-backdrop:has(#service-panel-webssh),
+:root[data-style-theme="flat"] .dialog-backdrop:has(#service-panel-webssh) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgb(9 14 12 / 78%);
+}
+
+.dialog:has(#service-panel-webssh),
+:root[data-style-theme="flat"] .dialog:has(#service-panel-webssh) {
+  animation: none;
+  transform: none;
+  isolation: isolate;
+  contain: layout paint;
+}
+
+body:has(.dialog-backdrop #service-panel-webssh) :is(
+  .services-live-state.is-live i,
+  .service-xray-state.is-running > i,
+  .service-control-card.is-working::before,
+  .service-control-state.is-running i
+) {
+  animation-play-state: paused;
+}
+
 @media (max-width: 780px) {
   .dialog-backdrop:has(#service-panel-webssh) {
     padding: 0;

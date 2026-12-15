@@ -2792,7 +2792,7 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
   );
 }
 
-function ServerFormFields({ form, setForm, editing = false, shared = false, portable = false, windows = false }: { form: CreateServerForm; setForm: (value: CreateServerForm) => void; editing?: boolean; shared?: boolean; portable?: boolean; windows?: boolean }) {
+function ServerFormFields({ form, setForm, editing = false, shared = false, portable = false }: { form: CreateServerForm; setForm: (value: CreateServerForm) => void; editing?: boolean; shared?: boolean; portable?: boolean }) {
   const [dnsProviders, setDNSProviders] = useState<DNSProviderOption[]>([]);
   const [dnsProvidersLoading, setDNSProvidersLoading] = useState(true);
   const [dnsProvidersError, setDNSProvidersError] = useState("");
@@ -3134,7 +3134,7 @@ function ServerFormFields({ form, setForm, editing = false, shared = false, port
         <div className="form-grid"><Field label="流量展示额度（GB）" hint={shared ? "由共享服务器的拥有方设置" : trafficDisplayHint}><input type="number" min="0" step="0.01" value={form.trafficLimitGB} disabled={shared} placeholder={trafficDisplayEmpty} onChange={(event) => patch("trafficLimitGB", event.target.value)} /></Field><Field label={editing ? "已用流量校准（GB，可选）" : "初始已用流量（GB）"}><input type="number" min="0" step="0.01" value={form.trafficUsedGB} onChange={(event) => patch("trafficUsedGB", event.target.value)} placeholder={editing ? "留空保持不变" : "0"} /></Field></div>
         <div className="form-grid"><Field label="每月重置日" hint="0 表示不自动重置"><input type="number" min="0" max="31" value={form.trafficResetDay} onChange={(event) => patch("trafficResetDay", event.target.value)} /></Field><Field label="服务器流量来源"><select value={probe ? "system" : form.trafficSource} disabled={probe} onChange={(event) => patch("trafficSource", event.target.value)}><option value="system">系统网卡（VPS 计费口径）</option><option value="xray">Xray 节点聚合</option></select></Field></div>
         <Field label="流量统计方向"><select value={form.trafficStatsMode} onChange={(event) => patch("trafficStatsMode", event.target.value)}><option value="both">上行 + 下行</option><option value="max">上行 / 下行取较大值</option><option value="upload">仅上行</option><option value="download">仅下行</option></select></Field>
-        {!shared && (windows || (!probe && !portable)) && <Field label="Agent 自动更新" hint="检测到新版本 Agent 时，由控制端在后台自动执行平滑升级（默认开启）">
+        {!shared && (portable || !probe) && <Field label="Agent 自动更新" hint="检测到新版本 Agent 时，由控制端在后台自动执行平滑升级（默认开启）">
           <Toggle label={form.autoUpdateAgent ? "已启用 Agent 自动更新" : "已关闭 Agent 自动更新"} checked={form.autoUpdateAgent} onChange={(checked) => patch("autoUpdateAgent", checked)} />
         </Field>}
       </div>
@@ -3192,7 +3192,7 @@ function CreateServerDialog({ onClose, onCreated }: { onClose: () => void; onCre
         traffic_reset_day: Number(form.trafficResetDay) || 0,
         traffic_stats_mode: form.trafficStatsMode,
         traffic_source: probe ? "system" : form.trafficSource,
-        auto_update_agent: (platform === "windows" || !outboundOnly) && form.autoUpdateAgent,
+        auto_update_agent: (portable || !outboundOnly) && form.autoUpdateAgent,
         ipv6_enabled: form.ipv6Enabled,
         ddns_enabled: !outboundOnly && form.ddnsEnabled,
         ddns_provider_id: outboundOnly ? 0 : Number(form.ddnsProviderID) || 0,
@@ -3215,7 +3215,7 @@ function CreateServerDialog({ onClose, onCreated }: { onClose: () => void; onCre
     <form className="form-stack" onSubmit={submit}>
       {error ? <ErrorState message={error} /> : null}
       <InstallPlatformSelector platform={platform} onChange={setPlatform} disabled={working} />
-      <ServerFormFields form={form} setForm={setForm} portable={portable} windows={platform === "windows"} />
+      <ServerFormFields form={form} setForm={setForm} portable={portable} />
       <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在创建" /> : <><Plus size={16} />创建并生成命令</>}</Button></div>
     </form>
   </Dialog>;
@@ -3302,7 +3302,7 @@ function EditServerDialog({ server, onClose, onSaved }: { server: ManagedServer;
       setWorking(false);
     }
   };
-  return <Dialog title={`编辑 ${server.name}`} description={server.xray_mode === "probe" ? "管理探针名称、地址与统计设置" : "管理服务器名称、连接与流量统计"} onClose={() => !working && onClose()} wide><form className="form-stack" onSubmit={submit}>{error ? <ErrorState message={error} /> : null}<ServerFormFields form={form} setForm={setForm} editing shared={server.is_federated} portable={portable} windows={server.install_platform === "windows"} /><div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在保存" /> : <><Check size={16} />保存更改</>}</Button></div></form></Dialog>;
+  return <Dialog title={`编辑 ${server.name}`} description={server.xray_mode === "probe" ? "管理探针名称、地址与统计设置" : "管理服务器名称、连接与流量统计"} onClose={() => !working && onClose()} wide><form className="form-stack" onSubmit={submit}>{error ? <ErrorState message={error} /> : null}<ServerFormFields form={form} setForm={setForm} editing shared={server.is_federated} portable={portable} /><div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在保存" /> : <><Check size={16} />保存更改</>}</Button></div></form></Dialog>;
 }
 
 function TrafficDisplayDialog({ server, onClose, onSaved }: { server: ManagedServer; onClose: () => void; onSaved: (limit: number) => void }) {
@@ -4418,6 +4418,12 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
     }
   };
 
+  const handleWebSSHUninstalled = useCallback(() => {
+    setWebSSH(null);
+    setWebSSHState("unavailable");
+    setTab("overview");
+  }, []);
+
   const tabs: Array<{ key: OperationTab; label: string; icon: ReactNode }> = [
     { key: "overview", label: "概览", icon: <Activity size={16} /> },
     ...(!probe ? [
@@ -4457,7 +4463,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
     {!loading && tab === "overview" ? probe ? <ProbeOverview server={server} version={version} notify={notify} onRefresh={onChanged} onUpgrade={onUpgrade} /> : <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview"><div className="service-overview-grid"><InfoTile label="连接状态" value={isConnected(server) ? "在线" : "离线"} detail={server.encrypted ? "加密 WebSocket" : server.connection_mode} icon={<Wifi size={18} />} /><InfoTile label="Agent 版本" value={version?.current || system?.agent_version || "未知"} detail={version?.latest ? `最新 ${version.latest}` : version?.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /><InfoTile label="主机名" value={system?.hostname || server.name} detail={system?.uptime ? `运行 ${Math.floor(Number(system.uptime) / 3600)} 小时` : relativeTime(server.last_heartbeat)} icon={<Server size={18} />} /><InfoTile label="系统负载" value={system?.loadavg?.split(" ").slice(0, 3).join(" / ") || "暂无"} detail={system?.memory?.MemAvailable ? `可用内存 ${system.memory.MemAvailable}` : "Agent 未上报内存"} icon={<Gauge size={18} />} /></div><Surface className="service-address-panel"><h3>连接与流量</h3><dl><div><dt>IPv4</dt><dd>{server.ip_address || "未上报"}</dd></div><div><dt>IPv6</dt><dd>{server.ipv6_enabled ? server.ip_address_v6 || "未上报" : "已关闭"}</dd></div><div><dt>节点域名</dt><dd>{server.domain || "未设置"}</dd></div><div><dt>{portable ? "管理通道" : "Agent 端口"}</dt><dd>{portable ? "加密 WebSocket" : server.listen_port || 23889}</dd></div><div><dt>统计口径</dt><dd>{server.traffic_source === "system" ? "系统网卡" : "Xray 聚合"} / {server.traffic_stats_mode || "both"}</dd></div><div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}{server.traffic_limit > 0 ? ` / ${formatBytes(server.traffic_limit)} 展示额度` : ""}</dd></div></dl></Surface><DDNSOverviewPanel status={ddnsStatus} working={working === "ddns-test"} onRetry={() => void triggerDDNS()} />{!server.is_federated && !portable && server.xray_mode === "embedded" ? <ProbeSwitchControl server={server} notify={notify} onChanged={onChanged} /> : null}<div className="dialog-actions"><Button variant="secondary" onClick={() => void loadStatus()}><RefreshCw size={16} />刷新状态</Button>{!server.is_federated ? <Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version?.latest)}` : agentVersionCurrent ? "当前已是最新版" : version?.latest_error || "未读取到可用的新版本"} onClick={() => version && onUpgrade(version)} disabled={!isConnected(server) || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button> : null}</div></div> : null}
     {!loading && tab === "services" ? <div id="service-panel-services" role="tabpanel" aria-labelledby="service-operation-services" className="service-control-stack">{reusesExistingNginx ? <div className="service-nginx-reuse-notice" role="note"><ShieldCheck size={18} /><span><strong>正在复用系统已有 Nginx</strong><small>Arcway 仅下发独立站点配置并执行预检与安全重载，不安装、不卸载、不覆盖主配置，也不接管服务启停。</small></span></div> : null}<ServiceControlCard name="Xray" state={status?.xray} fallbackVersion={server.xray_version} working={working} embeddedCore allowCoreMaintenance={!server.is_federated} onAction={(action) => action === "stop" ? setConfirm({ service: "xray", action }) : void serviceAction("xray", action)} onRemove={() => {}} />{!portable ? <ServiceControlCard name="Nginx" state={status?.nginx} working={working} externallyManaged={reusesExistingNginx} onAction={(action) => action === "stop" ? setConfirm({ service: "nginx", action }) : void serviceAction("nginx", action)} onRemove={() => setConfirm({ service: "nginx", action: "remove" })} /> : null}</div> : null}
     {!loading && tab === "speedtest" ? <div id="service-panel-speedtest" role="tabpanel" aria-labelledby="service-operation-speedtest"><ServerSpeedtestPanel server={server} notify={notify} /></div> : null}
-    {tab === "webssh" ? <div id="service-panel-webssh" role="tabpanel" aria-labelledby="service-operation-webssh">{webSSH ? <Suspense fallback={<WebSSHLoadingShell serverName={server.name} label="正在加载终端" />}><WebSSHPanel key={server.id} serverId={server.id} serverName={server.name} initialStatus={webSSH} onUninstalled={() => { setWebSSH(null); setWebSSHState("unavailable"); setTab("overview"); }} /></Suspense> : webSSHState === "loading" ? <WebSSHLoadingShell serverName={server.name} label="正在检查 WebSSH 状态" /> : <EmptyState icon={<TerminalSquare size={22} />} title="WebSSH 暂不可用" description="WebSSH 插件未安装、已被卸载或当前账号无权访问此节点终端。" action={<Button variant="secondary" onClick={() => setTab("overview")}>返回概览</Button>} />}</div> : null}
+    {tab === "webssh" ? <div id="service-panel-webssh" role="tabpanel" aria-labelledby="service-operation-webssh">{webSSH ? <Suspense fallback={<WebSSHLoadingShell serverName={server.name} label="正在加载终端" />}><WebSSHPanel key={server.id} serverId={server.id} serverName={server.name} initialStatus={webSSH} onUninstalled={handleWebSSHUninstalled} /></Suspense> : webSSHState === "loading" ? <WebSSHLoadingShell serverName={server.name} label="正在检查 WebSSH 状态" /> : <EmptyState icon={<TerminalSquare size={22} />} title="WebSSH 暂不可用" description="WebSSH 插件未安装、已被卸载或当前账号无权访问此节点终端。" action={<Button variant="secondary" onClick={() => setTab("overview")}>返回概览</Button>} />}</div> : null}
     {!loading && tab === "xray" ? <div id="service-panel-xray" role="tabpanel" aria-labelledby="service-operation-xray" className="xray-settings-shell">
       <div className="xray-settings-tabs" role="tablist" aria-label="Xray 设置分类">{xrayTabs.map((item) => <button type="button" id={`xray-setting-${item.key}`} data-tab-key={item.key} key={item.key} role="tab" tabIndex={xrayTab === item.key ? 0 : -1} aria-selected={xrayTab === item.key} aria-controls={`xray-panel-${item.key}`} className={xrayTab === item.key ? "is-active" : ""} disabled={hotMutationWorking && xrayTab !== item.key} onKeyDown={(event) => handleTabKey(event, xrayTabs.map((entry) => entry.key), xrayTab, selectXrayTab)} onClick={() => selectXrayTab(item.key)}>{item.icon}{item.label}</button>)}</div>
       {xrayTab === "routing" ? <div id="xray-panel-routing" role="tabpanel" aria-labelledby="xray-setting-routing"><XrayRoutingWorkbench serverId={server.id} notify={notify} onChanged={syncHotXrayMutation} onReordered={invalidateXrayConfig} onMutationStateChange={setHotMutationWorking} /></div> : null}

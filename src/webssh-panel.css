@@ -16,6 +16,8 @@
   background: var(--ssh-bg);
   color: var(--ssh-text);
   overflow: hidden;
+  isolation: isolate;
+  contain: layout paint;
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.34);
 }
 
@@ -318,16 +320,21 @@
   min-width: 0;
   min-height: 0;
   display: flex;
+  contain: layout paint;
   background: #000000;
 }
 
 .webssh-viewport {
+  display: block;
   flex: 1;
   width: 100%;
   height: 100%;
   min-width: 0;
   min-height: 0;
   border: 0;
+  contain: layout paint;
+  transform: translateZ(0);
+  backface-visibility: hidden;
   background: #000000;
 }
 

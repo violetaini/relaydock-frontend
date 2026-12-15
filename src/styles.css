@@ -1956,6 +1956,13 @@ td { min-height: 62px; }
   line-height: 0;
 }
 
+.os-icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
 .public-probe-os-icon {
   width: 17px;
   height: 17px;

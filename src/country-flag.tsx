@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Globe2 } from "lucide-react";
 import { countries } from "country-flag-icons";
+import { useBranding } from "./brand";
+import twOlympicFlagAsset from "./assets/flags/TW_OLYMPIC.svg?url&no-inline";
 
 const countryCodePattern = /^[A-Z]{2}$/;
 
@@ -87,12 +89,20 @@ export function CountryFlag({ countryCode, className = "country-flag-svg", fallb
   className?: string;
   fallbackSize?: number;
 }) {
+  const branding = useBranding();
+  const docFlagStyle = typeof document !== "undefined" ? document.documentElement.dataset.twFlagStyle : undefined;
+  const twFlagStyle = branding.tw_flag_style || docFlagStyle || "default";
   const normalizedCode = normalizeCountryCode(countryCode);
   const assetCode = normalizedCode ? countryCodeAliases[normalizedCode] ?? normalizedCode : undefined;
-  const assetLoader = assetCode ? countryFlagAssets[`../node_modules/country-flag-icons/3x2/${assetCode}.svg`] : undefined;
+  const useTwOlympic = assetCode === "TW" && twFlagStyle === "olympic";
+  const assetLoader = !useTwOlympic && assetCode ? countryFlagAssets[`../node_modules/country-flag-icons/3x2/${assetCode}.svg`] : undefined;
   const [asset, setAsset] = useState<string | null>();
 
   useEffect(() => {
+    if (useTwOlympic) {
+      setAsset(twOlympicFlagAsset);
+      return;
+    }
     let active = true;
     setAsset(undefined);
     if (!assetLoader) {
@@ -103,8 +113,9 @@ export function CountryFlag({ countryCode, className = "country-flag-svg", fallb
       .then((source) => { if (active) setAsset(source); })
       .catch(() => { if (active) setAsset(null); });
     return () => { active = false; };
-  }, [assetLoader]);
+  }, [assetLoader, useTwOlympic]);
 
+  if (useTwOlympic) return <img aria-hidden="true" alt="" className={className} src={twOlympicFlagAsset} />;
   if (asset) return <img aria-hidden="true" alt="" className={className} src={asset} />;
   return <Globe2 aria-hidden="true" className={`${className} country-flag-fallback`} size={fallbackSize} />;
 }

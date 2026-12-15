@@ -1,5 +1,6 @@
 import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { BrandingProvider, DEFAULT_BRANDING } from "./brand";
 import { CountryFlag, getCountryRegionLabel, GLOBAL_COUNTRY_REGIONS, normalizeCountryCode } from "./country-flag";
 
 vi.hoisted(() => {
@@ -38,5 +39,22 @@ describe("CountryFlag", () => {
     expect(GLOBAL_COUNTRY_REGIONS.some((item) => item.code === "ZA")).toBe(true);
     expect(getCountryRegionLabel("JP")).toContain("JP");
     expect(getCountryRegionLabel("UN")).toContain("未知");
+  });
+
+  it("supports switching TW flag to the Chinese Taipei Olympic flag via branding", async () => {
+    const { container, rerender } = render(
+      <BrandingProvider branding={{ ...DEFAULT_BRANDING, tw_flag_style: "default" }}>
+        <CountryFlag countryCode="TW" />
+      </BrandingProvider>,
+    );
+    await waitFor(() => expect(container.querySelector("img")).toBeInTheDocument());
+    expect(container.querySelector("img")).toHaveAttribute("src", expect.stringMatching(/TW\.svg/));
+
+    rerender(
+      <BrandingProvider branding={{ ...DEFAULT_BRANDING, tw_flag_style: "olympic" }}>
+        <CountryFlag countryCode="TW" />
+      </BrandingProvider>,
+    );
+    await waitFor(() => expect(container.querySelector("img")).toHaveAttribute("src", expect.stringMatching(/TW_OLYMPIC/)));
   });
 });

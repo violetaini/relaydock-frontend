@@ -126,6 +126,13 @@ it("renders OS icons on probe cards and displays OS, architecture, CPU model and
       os_name: "debian",
       os_version: "Debian GNU/Linux 12 (bookworm)",
     },
+    {
+      name: "Home",
+      online: true,
+      country_code: "CN",
+      os_name: "linux",
+      os_version: "iStoreOS 24.10.8 2026073111",
+    },
   ];
   const normalized = normalizePublicProbeState({ ...probe, show_cpu: true, show_monitoring: true, servers });
   expect(normalized).not.toBeNull();
@@ -135,9 +142,13 @@ it("renders OS icons on probe cards and displays OS, architecture, CPU model and
   expect(winIcon).not.toBeNull();
   expect(winIcon).toHaveAttribute("data-os", "windows");
   expect(winIcon).toHaveAttribute("title", "Windows 10 IoT Enterprise LTSC 2021");
+  expect(winIcon?.querySelector("img.os-icon-img")).not.toBeNull();
 
   const debCard = screen.getByText("DMIT HK").closest("article")!;
   expect(debCard.querySelector(".public-probe-os-icon")).toHaveAttribute("data-os", "debian");
+
+  const homeCard = screen.getByText("Home").closest("article")!;
+  expect(homeCard.querySelector(".public-probe-os-icon")).toHaveAttribute("data-os", "istoreos");
 
   const { container: detailContainer } = render(
     <MonitoringDetailPage

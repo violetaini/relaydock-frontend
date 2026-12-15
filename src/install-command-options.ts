@@ -112,6 +112,11 @@ export function applyInstallCommandOptions(
   }
   const assignmentText = envVars.join(" ");
 
+  // Keep each pasted line short. Apply options to sh, not the download process.
+  if (platform === "openwrt" && command.endsWith("|sh)")) {
+    return command.slice(0, -3) + "\n" + assignmentText + " sh)";
+  }
+
   const existingEnvPattern = /(;\s*env\s+)(?=(?:[A-Z0-9_]+=(?:'[^']*'|[^\s]+)\s+)*(?:bash|sh)\b)/;
   if (existingEnvPattern.test(command)) {
     return command.replace(existingEnvPattern, `$1${assignmentText} `);

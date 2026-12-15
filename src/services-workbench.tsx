@@ -2792,7 +2792,7 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
   );
 }
 
-function ServerFormFields({ form, setForm, editing = false, shared = false, portable = false }: { form: CreateServerForm; setForm: (value: CreateServerForm) => void; editing?: boolean; shared?: boolean; portable?: boolean }) {
+function ServerFormFields({ form, setForm, editing = false, shared = false, portable = false, windows = false }: { form: CreateServerForm; setForm: (value: CreateServerForm) => void; editing?: boolean; shared?: boolean; portable?: boolean; windows?: boolean }) {
   const [dnsProviders, setDNSProviders] = useState<DNSProviderOption[]>([]);
   const [dnsProvidersLoading, setDNSProvidersLoading] = useState(true);
   const [dnsProvidersError, setDNSProvidersError] = useState("");
@@ -3134,7 +3134,7 @@ function ServerFormFields({ form, setForm, editing = false, shared = false, port
         <div className="form-grid"><Field label="流量展示额度（GB）" hint={shared ? "由共享服务器的拥有方设置" : trafficDisplayHint}><input type="number" min="0" step="0.01" value={form.trafficLimitGB} disabled={shared} placeholder={trafficDisplayEmpty} onChange={(event) => patch("trafficLimitGB", event.target.value)} /></Field><Field label={editing ? "已用流量校准（GB，可选）" : "初始已用流量（GB）"}><input type="number" min="0" step="0.01" value={form.trafficUsedGB} onChange={(event) => patch("trafficUsedGB", event.target.value)} placeholder={editing ? "留空保持不变" : "0"} /></Field></div>
         <div className="form-grid"><Field label="每月重置日" hint="0 表示不自动重置"><input type="number" min="0" max="31" value={form.trafficResetDay} onChange={(event) => patch("trafficResetDay", event.target.value)} /></Field><Field label="服务器流量来源"><select value={probe ? "system" : form.trafficSource} disabled={probe} onChange={(event) => patch("trafficSource", event.target.value)}><option value="system">系统网卡（VPS 计费口径）</option><option value="xray">Xray 节点聚合</option></select></Field></div>
         <Field label="流量统计方向"><select value={form.trafficStatsMode} onChange={(event) => patch("trafficStatsMode", event.target.value)}><option value="both">上行 + 下行</option><option value="max">上行 / 下行取较大值</option><option value="upload">仅上行</option><option value="download">仅下行</option></select></Field>
-        {!probe && !portable && <Field label="Agent 自动更新" hint="检测到新版本 Agent 时，由控制端在后台自动执行平滑升级（默认开启）">
+        {!shared && (windows || (!probe && !portable)) && <Field label="Agent 自动更新" hint="检测到新版本 Agent 时，由控制端在后台自动执行平滑升级（默认开启）">
           <Toggle label={form.autoUpdateAgent ? "已启用 Agent 自动更新" : "已关闭 Agent 自动更新"} checked={form.autoUpdateAgent} onChange={(checked) => patch("autoUpdateAgent", checked)} />
         </Field>}
       </div>
@@ -3192,7 +3192,7 @@ function CreateServerDialog({ onClose, onCreated }: { onClose: () => void; onCre
         traffic_reset_day: Number(form.trafficResetDay) || 0,
         traffic_stats_mode: form.trafficStatsMode,
         traffic_source: probe ? "system" : form.trafficSource,
-        auto_update_agent: !outboundOnly && form.autoUpdateAgent,
+        auto_update_agent: (platform === "windows" || !outboundOnly) && form.autoUpdateAgent,
         ipv6_enabled: form.ipv6Enabled,
         ddns_enabled: !outboundOnly && form.ddnsEnabled,
         ddns_provider_id: outboundOnly ? 0 : Number(form.ddnsProviderID) || 0,
@@ -3215,7 +3215,7 @@ function CreateServerDialog({ onClose, onCreated }: { onClose: () => void; onCre
     <form className="form-stack" onSubmit={submit}>
       {error ? <ErrorState message={error} /> : null}
       <InstallPlatformSelector platform={platform} onChange={setPlatform} disabled={working} />
-      <ServerFormFields form={form} setForm={setForm} portable={portable} />
+      <ServerFormFields form={form} setForm={setForm} portable={portable} windows={platform === "windows"} />
       <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在创建" /> : <><Plus size={16} />创建并生成命令</>}</Button></div>
     </form>
   </Dialog>;
@@ -3302,7 +3302,7 @@ function EditServerDialog({ server, onClose, onSaved }: { server: ManagedServer;
       setWorking(false);
     }
   };
-  return <Dialog title={`编辑 ${server.name}`} description={server.xray_mode === "probe" ? "管理探针名称、地址与统计设置" : "管理服务器名称、连接与流量统计"} onClose={() => !working && onClose()} wide><form className="form-stack" onSubmit={submit}>{error ? <ErrorState message={error} /> : null}<ServerFormFields form={form} setForm={setForm} editing shared={server.is_federated} portable={portable} /><div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在保存" /> : <><Check size={16} />保存更改</>}</Button></div></form></Dialog>;
+  return <Dialog title={`编辑 ${server.name}`} description={server.xray_mode === "probe" ? "管理探针名称、地址与统计设置" : "管理服务器名称、连接与流量统计"} onClose={() => !working && onClose()} wide><form className="form-stack" onSubmit={submit}>{error ? <ErrorState message={error} /> : null}<ServerFormFields form={form} setForm={setForm} editing shared={server.is_federated} portable={portable} windows={server.install_platform === "windows"} /><div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在保存" /> : <><Check size={16} />保存更改</>}</Button></div></form></Dialog>;
 }
 
 function TrafficDisplayDialog({ server, onClose, onSaved }: { server: ManagedServer; onClose: () => void; onSaved: (limit: number) => void }) {
@@ -3466,7 +3466,7 @@ function CredentialsDialog({ value, notify, onClose, onServerChanged }: {
   const platformHints = {
     linux: "在目标设备的 root 终端执行。",
     windows: "在目标设备以管理员身份打开 Windows PowerShell 后执行。支持 x64 和 ARM64。",
-    openwrt: `在路由器的 root SSH 终端执行。支持 x86_64、ARM64、ARMv7、MIPS 和 MIPSel，需至少 ${isProbe ? 40 : 96} MiB 可写空间。`,
+    openwrt: `在路由器的 root SSH 终端执行。需已安装 curl 和 CA 证书。多行命令可逐行粘贴。支持 x86_64、ARM64、ARMv7、MIPS 和 MIPSel，需至少 ${isProbe ? 40 : 96} MiB 可写空间。`,
   };
 
   const handleProxyToggle = (checked: boolean) => {

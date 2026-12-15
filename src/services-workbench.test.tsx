@@ -518,6 +518,21 @@ describe("service management workbench", () => {
     expect(within(credentials).getByText(/路由器的 root SSH/)).toBeInTheDocument();
   });
 
+  it("enables automatic updates by default for a new Windows probe", async () => {
+    mockServerReads([onlineServer]);
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true, server: onlineServer, install_commands: { windows: "install-win" } });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "添加服务器" }));
+    const dialog = within(screen.getByRole("dialog", { name: "添加服务器" }));
+    fireEvent.click(dialog.getByRole("radio", { name: "Windows" }));
+    fireEvent.change(dialog.getByRole("combobox", { name: "部署模式" }), { target: { value: "probe" } });
+    fireEvent.change(dialog.getByRole("textbox", { name: "服务器名称" }), { target: { value: "Win probe" } });
+    fireEvent.click(dialog.getByRole("button", { name: "创建并生成命令" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/create", expect.objectContaining({
+      install_platform: "windows", xray_mode: "probe", auto_update_agent: true,
+    })));
+  });
+
   it("supports toggling auto-update and adding a GitHub proxy in install credentials", async () => {
     window.localStorage.clear();
     const managedServer = { ...onlineServer, id: 19, name: "Tencent BJ", xray_mode: "embedded", auto_update_agent: true };
@@ -592,6 +607,11 @@ describe("service management workbench", () => {
     expect(updatedWin).toContain("$env:RELAYDOCK_WEBSSH = '0'");
     expect(updatedWin).toContain("$env:RELAYDOCK_GITHUB_PROXY = $oldGitHubProxy");
     expect(updatedWin).toContain("$env:RELAYDOCK_WEBSSH = $oldWebSSH");
+
+    const short = `(s=$(curl -qfsS -H'Authorization: Bearer example' 'https://panel/api/w')&&printf %s "$s"|sh)`;
+    expect(applyInstallCommandOptions(short, "openwrt", {})).toBe(short);
+    const withFlags = applyInstallCommandOptions(short, "openwrt", { githubProxy: "https://ghfast.top/", disableWebSSH: true });
+    expect(withFlags).toBe(short.slice(0, -3) + "\nRELAYDOCK_GITHUB_PROXY='https://ghfast.top/' RELAYDOCK_WEBSSH='0' sh)");
 
     const owrtCmd = `(set -eu; curl -qfsS -o "$installer" 'https://panel/install.sh?platform=openwrt'; sh "$installer")`;
     const updatedOwrt = applyInstallCommandOptions(owrtCmd, "openwrt", { githubProxy: "https://ghfast.top/" });

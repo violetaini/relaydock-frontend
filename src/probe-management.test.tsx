@@ -123,6 +123,17 @@ describe("ProbeManagementPage", () => {
     expect(screen.getByText("暂未选择监测服务器")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "选择服务器" }));
     expect(screen.getByRole("group", { name: "选择监测服务器" })).toBeVisible();
+    fireEvent.change(screen.getByRole("textbox", { name: "名称" }), { target: { value: "Google" } });
+    const targetInput = screen.getByPlaceholderText("1.1.1.1 | 1.1.1.1:80 | https://1.1.1.1");
+    const typeSelect = screen.getByRole("combobox", { name: "类型" });
+    fireEvent.change(targetInput, { target: { value: "http://www.gstatic.com/generate_204" } });
+    expect(typeSelect).toHaveValue("http");
+    expect(screen.getByText(/已自动切换为 HTTP 探测/)).toBeVisible();
+    fireEvent.change(typeSelect, { target: { value: "icmp" } });
+    expect(targetInput).toHaveValue("www.gstatic.com");
+    fireEvent.change(targetInput, { target: { value: "http" } });
+    fireEvent.submit(targetInput.closest("form")!);
+    expect(await screen.findByText(/ICMP 目标请填写纯 IP 或域名/)).toBeVisible();
     fireEvent.click(screen.getByText("关闭"));
 
     fireEvent.click(screen.getByRole("tab", { name: "数据保留" }));

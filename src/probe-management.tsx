@@ -221,6 +221,82 @@ function typeBadgeTone(type: PingTaskType): "info" | "good" | "warn" {
   return "warn";
 }
 
+function isLikelyIPv6Literal(value: string): boolean {
+  return value.includes(":") && /^[0-9a-fA-F:]+$/.test(value);
+}
+
+function extractHostPort(raw: string): { host: string; port: number } | null {
+  const bracketed = raw.match(/^\[([^\]]+)\]:(\d{1,5})$/);
+  if (bracketed) {
+    const port = Number(bracketed[2]);
+    if (Number.isInteger(port) && port >= 1 && port <= 65535) {
+      return { host: bracketed[1], port };
+    }
+    return null;
+  }
+  const simple = raw.match(/^([^:]+):(\d{1,5})$/);
+  if (simple) {
+    const port = Number(simple[2]);
+    if (Number.isInteger(port) && port >= 1 && port <= 65535) {
+      return { host: simple[1], port };
+    }
+  }
+  return null;
+}
+
+function isCorruptedPingTarget(task: MonitoringPingTask): boolean {
+  const target = task.target.trim();
+  if (!target) return true;
+  if (task.type === "icmp" || task.type === "tcp") {
+    return /^[a-z]+:\/\//i.test(target) || /^https?$/i.test(target);
+  }
+  return false;
+}
+
+function validateAndNormalizePingTarget(type: PingTaskType, raw: string): { target?: string; error?: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { error: "请输入探测目标地址" };
+  if (trimmed.length > 255 || /[\r\n\t\s]/.test(trimmed)) {
+    return { error: "探测目标不能包含空格或换行，且长度不能超过 255 字符" };
+  }
+  if (type === "http") {
+    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+      const parsed = new URL(withScheme);
+      if (!parsed.hostname || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
+        return { error: "请输入合法的 HTTP / HTTPS 地址，例如 https://1.1.1.1" };
+      }
+      if (parsed.port) {
+        const port = Number(parsed.port);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) {
+          return { error: "HTTP 目标端口号必须在 1–65535 之间" };
+        }
+      }
+      return { target: withScheme };
+    } catch {
+      return { error: "HTTP 目标格式无效，例如 http://www.gstatic.com/generate_204" };
+    }
+  }
+  if (/^[a-z]+:\/\//i.test(trimmed)) {
+    return { error: `${type.toUpperCase()} 类型不支持协议前缀，请切换为 HTTP 或填写纯 IP/域名` };
+  }
+  if (type === "tcp") {
+    const hp = extractHostPort(trimmed);
+    const bare = trimmed.replace(/^\[|\]$/g, "");
+    const host = hp ? hp.host.trim() : bare;
+    if (!host || /[/?#]/.test(host) || (!hp && host.includes(":") && !isLikelyIPv6Literal(host)) || /^https?$/i.test(host)) {
+      return { error: "TCP 目标格式无效，请填写 IP[:端口] 或域名[:端口]，如 1.1.1.1:443" };
+    }
+    return { target: trimmed };
+  }
+  const hp = extractHostPort(trimmed);
+  const host = (hp ? hp.host : trimmed).replace(/^\[|\]$/g, "").trim();
+  if (!host || /[/?#]/.test(host) || (host.includes(":") && !isLikelyIPv6Literal(host)) || /^https?$/i.test(host)) {
+    return { error: "ICMP 目标请填写纯 IP 或域名（如 8.8.8.8），不支持 http / https" };
+  }
+  return { target: host };
+}
+
 export function ProbeManagementPage({
   notify,
   onOpenPlugins,
@@ -250,6 +326,7 @@ export function ProbeManagementPage({
   const [formServerSearch, setFormServerSearch] = useState("");
   const [savingTask, setSavingTask] = useState(false);
   const [taskFormError, setTaskFormError] = useState("");
+  const [targetAutoHint, setTargetAutoHint] = useState("");
 
   // Delete confirmation state
   const [deletingTask, setDeletingTask] = useState<MonitoringPingTask | null>(null);
@@ -343,6 +420,7 @@ export function ProbeManagementPage({
     setServerPickerOpen(false);
     setFormServerSearch("");
     setTaskFormError("");
+    setTargetAutoHint("");
     setModalOpen(true);
   }
 
@@ -359,7 +437,75 @@ export function ProbeManagementPage({
     setServerPickerOpen(false);
     setFormServerSearch("");
     setTaskFormError("");
+    setTargetAutoHint("");
     setModalOpen(true);
+  }
+
+  function handleFormTypeChange(nextType: PingTaskType) {
+    setTaskFormError("");
+    const trimmed = form.target.trim();
+    if (/^https?:\/\//i.test(trimmed) && nextType !== "http") {
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.hostname) {
+          if (nextType === "icmp") {
+            setForm({ ...form, type: nextType, target: parsed.hostname.replace(/^\[|\]$/g, "") });
+            setTargetAutoHint("已自动从 URL 提取主机地址供 ICMP 探测使用");
+            return;
+          }
+          const port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+          const host = parsed.hostname.includes(":") ? `[${parsed.hostname.replace(/^\[|\]$/g, "")}]` : parsed.hostname;
+          setForm({ ...form, type: nextType, target: `${host}:${port}` });
+          setTargetAutoHint("已自动从 URL 提取主机与端口供 TCP 探测使用");
+          return;
+        }
+      } catch {
+        // Keep raw value so submit validation reports the error clearly.
+      }
+    }
+    if (nextType === "icmp" && trimmed) {
+      const hp = extractHostPort(trimmed);
+      if (hp) {
+        setForm({ ...form, type: nextType, target: hp.host });
+        setTargetAutoHint("已自动移除 ICMP 目标中的端口号");
+        return;
+      }
+    }
+    setTargetAutoHint("");
+    setForm({ ...form, type: nextType });
+  }
+
+  function handleFormTargetChange(rawValue: string) {
+    setTaskFormError("");
+    const trimmed = rawValue.trim();
+    if (/^https?:\/\//i.test(trimmed) && form.type !== "http") {
+      setForm({ ...form, type: "http", target: rawValue });
+      setTargetAutoHint("检测到 http(s):// 协议前缀，已自动切换为 HTTP 探测");
+      return;
+    }
+    setTargetAutoHint("");
+    setForm({ ...form, target: rawValue });
+  }
+
+  function handleFormTargetBlur() {
+    const trimmed = form.target.trim();
+    if (!trimmed) return;
+    if (/^https?:\/\//i.test(trimmed) && form.type !== "http") {
+      setForm({ ...form, type: "http", target: trimmed });
+      setTargetAutoHint("检测到 http(s):// 协议前缀，已自动切换为 HTTP 探测");
+      return;
+    }
+    if (form.type === "icmp") {
+      const hp = extractHostPort(trimmed);
+      if (hp) {
+        setForm({ ...form, target: hp.host });
+        setTargetAutoHint("已自动移除 ICMP 目标中的端口号");
+        return;
+      }
+    }
+    if (trimmed !== form.target) {
+      setForm({ ...form, target: trimmed });
+    }
   }
 
   function toggleServerInForm(serverId: number) {
@@ -374,20 +520,29 @@ export function ProbeManagementPage({
   async function submitTask(event: FormEvent) {
     event.preventDefault();
     const trimmedName = form.name.trim();
-    const trimmedTarget = form.target.trim();
+    const rawTarget = form.target.trim();
     if (!trimmedName) {
       setTaskFormError("请输入监测任务名称");
       return;
     }
-    if (!trimmedTarget) {
-      setTaskFormError("请输入探测目标地址");
+    let effectiveType: PingTaskType = form.type;
+    if (/^https?:\/\//i.test(rawTarget) && effectiveType !== "http") {
+      effectiveType = "http";
+    }
+    const checked = validateAndNormalizePingTarget(effectiveType, rawTarget);
+    if (checked.error || !checked.target) {
+      setTaskFormError(checked.error ?? "探测目标格式无效");
       return;
+    }
+    const trimmedTarget = checked.target;
+    if (effectiveType !== form.type || trimmedTarget !== form.target) {
+      setForm((prev) => ({ ...prev, type: effectiveType, target: trimmedTarget }));
     }
     setSavingTask(true);
     setTaskFormError("");
     const payload = {
       name: trimmedName,
-      type: form.type,
+      type: effectiveType,
       target: trimmedTarget,
       interval_sec: Math.max(3, Math.min(3600, Number(form.interval_sec) || 60)),
       default_enabled: form.default_enabled,
@@ -693,7 +848,12 @@ export function ProbeManagementPage({
                                   </>
                                 )}
                               </td>
-                              <td className="probe-mgmt-mono">{task.target}</td>
+                              <td className="probe-mgmt-mono">
+                                <span className="probe-mgmt-target-cell">
+                                  <span>{task.target}</span>
+                                  {isCorruptedPingTarget(task) ? <Badge tone="warn">目标异常</Badge> : null}
+                                </span>
+                              </td>
                               <td>
                                 <Badge tone={typeBadgeTone(task.type)}>{task.type}</Badge>
                               </td>
@@ -929,19 +1089,20 @@ export function ProbeManagementPage({
             <Field label="类型">
               <select
                 value={form.type}
-                onChange={(e) => setForm({ ...form, type: e.target.value as PingTaskType })}
+                onChange={(e) => handleFormTypeChange(e.target.value as PingTaskType)}
               >
                 <option value="icmp">ICMP</option>
                 <option value="tcp">TCP</option>
                 <option value="http">HTTP</option>
               </select>
             </Field>
-            <Field label="目标">
+            <Field label="目标" hint={targetAutoHint || undefined}>
               <input
                 type="text"
                 placeholder="1.1.1.1 | 1.1.1.1:80 | https://1.1.1.1"
                 value={form.target}
-                onChange={(e) => setForm({ ...form, target: e.target.value })}
+                onChange={(e) => handleFormTargetChange(e.target.value)}
+                onBlur={handleFormTargetBlur}
                 maxLength={255}
                 required
               />

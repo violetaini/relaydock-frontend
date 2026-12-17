@@ -326,8 +326,6 @@
 .service-traffic-head strong em { font-style: normal; font-size: 12px; font-weight: 500; color: var(--text-soft); }
 .service-traffic-meter { height: 4px; display: block; overflow: hidden; border-radius: 99px; background: var(--surface-muted); }
 .service-traffic-meter i { height: 100%; display: block; border-radius: 99px; background: linear-gradient(90deg, var(--green), var(--amber) 72%, var(--red)); transition: width .25s ease; }
-.upgrade-progress > span { height: 7px; display: block; overflow: hidden; border-radius: 3px; background: var(--surface); border: 1px solid var(--border); }
-.upgrade-progress > span i { height: 100%; display: block; background: linear-gradient(90deg, var(--accent), var(--green) 45%, var(--amber) 74%, var(--red)); transition: width .25s ease; }
 .service-traffic-caption { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .service-traffic-caption small { font-size: 11.5px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .service-traffic-edit {
@@ -988,12 +986,59 @@
 .service-command code { min-width: 0; flex: 1; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 11px; line-height: 1.55; }
 .service-command .icon-button { flex: 0 0 34px; }
 
-.upgrade-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.upgrade-summary span { padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-muted); }
-.upgrade-summary strong { font-size: 22px; }
-.upgrade-summary small { font-size: 10px; }
-.upgrade-progress { display: grid; grid-template-columns: 1fr 42px; align-items: center; gap: 10px; }
-.upgrade-progress small { text-align: right; font-size: 11px; }
+:root body .dialog:has(.agent-upgrade) { max-width: 680px !important; }
+.dialog:has(.agent-upgrade) > .dialog-header { align-items: center; min-height: 60px; gap: 10px; }
+.dialog:has(.agent-upgrade) > .dialog-header > svg { color: var(--accent); }
+.dialog:has(.agent-upgrade) > .dialog-header > div { flex: 1; }
+.dialog:has(.agent-upgrade) .dialog-title-row,
+.agent-upgrade-host, .agent-upgrade-detail, .agent-upgrade-counts, .agent-upgrade-result, .agent-upgrade-terminal > div {
+  display: flex; align-items: center; gap: 10px;
+}
+.dialog:has(.agent-upgrade) .dialog-title-row, .agent-upgrade-host, .agent-upgrade-detail { flex-wrap: wrap; justify-content: space-between; }
+.agent-upgrade-position, .agent-upgrade-detail, .agent-upgrade-counts, .agent-upgrade-host small { color: var(--text-soft); font-size: 13px; }
+.agent-upgrade { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; font-variant-numeric: tabular-nums; }
+.agent-upgrade-task { padding: 16px 18px 18px; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 12px; }
+.agent-upgrade-host > span { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
+.agent-upgrade-host > span svg { flex: none; color: var(--text-soft); }
+.agent-upgrade-host small span { margin: 0 5px; }
+.agent-upgrade-host b { color: var(--accent); }
+.agent-upgrade-steps { list-style: none; margin: 24px 0 22px; padding: 0; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
+.agent-upgrade-steps li { position: relative; display: grid; justify-items: center; gap: 8px; font-size: 13px; color: var(--text-soft); }
+.agent-upgrade-steps li:not(:last-child)::after { content: ""; position: absolute; top: 16px; left: calc(50% + 23px); width: calc(100% - 46px); height: 2px; background: var(--border); border-radius: 4px; }
+.agent-upgrade-steps span { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--border); background: var(--surface); border-radius: 50%; }
+.agent-upgrade-steps .is-done { color: var(--green); }
+.agent-upgrade-steps .is-done:not(:last-child)::after { background: color-mix(in srgb,var(--green) 60%,transparent); }
+.agent-upgrade-steps .is-active { color: var(--accent); font-weight: 650; }
+.agent-upgrade-steps :is(.is-active,.is-done) span { background: color-mix(in srgb,currentColor 10%,var(--surface)); border-color: currentColor; }
+.agent-upgrade-steps .is-active span { box-shadow: 0 0 0 4px color-mix(in srgb,var(--accent) 12%,transparent); }
+.agent-upgrade-detail { gap: 4px 10px; overflow-wrap: anywhere; }
+.agent-upgrade-detail strong { color: var(--text); font-weight: 600; }
+.agent-upgrade-track { height: 8px; margin-top: 10px; overflow: hidden; background: color-mix(in srgb,var(--text) 10%,transparent); border-radius: 10px; }
+.agent-upgrade-track i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .35s ease; }
+.agent-upgrade-track:not([aria-valuenow]) i { width: 38%; animation: agent-transfer 1.6s ease-in-out infinite alternate; }
+@keyframes agent-transfer { from { transform: translateX(0); } to { transform: translateX(163%); } }
+.agent-upgrade-counts { justify-content: space-around; }
+.agent-upgrade-counts b { margin-left: 6px; color: var(--text); font-size: 15px; }
+.agent-upgrade-result { color: var(--green); padding: 14px; background: color-mix(in srgb,currentColor 8%,transparent); border-radius: 10px; }
+.agent-upgrade-result.has-error { color: var(--red); }
+.agent-upgrade-terminal { border-radius: 10px; border: 1px solid var(--border); overflow: hidden; }
+.agent-upgrade-terminal > div { background: var(--surface-muted); padding: 10px 14px; font-size: 13px; font-weight: 600; }
+.agent-upgrade-terminal small { display: inline-flex; gap: 6px; margin-left: auto; align-items: center; color: var(--green); font-size: 12px; }
+.agent-upgrade-terminal small::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.agent-upgrade-terminal pre:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.agent-upgrade-terminal pre { margin: 0; min-height: 96px; max-height: min(25vh,200px); padding: 12px 14px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: #d6e4de; background: #111916; font: 12px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace; }
+@media (max-width: 480px) {
+  .agent-upgrade-task { padding: 12px; }
+  .agent-upgrade-steps { margin: 18px 0; }
+  .agent-upgrade-steps li { font-size: 12px; }
+  .agent-upgrade-host { gap: 6px; }
+  .agent-upgrade-position { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-upgrade-track:not([aria-valuenow]) i { width: 100%; animation: none; background: repeating-linear-gradient(110deg,var(--accent) 0 6px,transparent 6px 10px); }
+  .agent-upgrade-track i { transition: none; }
+}
+
 .service-log { min-height: 190px; max-height: 340px; margin: 0; padding: 14px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; color: var(--text-soft); background: #111614; font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 :root:not([data-theme="dark"]) .service-log { color: #d9e5e0; }
 
@@ -1982,7 +2027,6 @@ body:has(.dialog-backdrop) :is(
   .wireguard-client-config .service-code-editor { height: 230px; min-height: 230px; }
   .xray3-table { min-width: 860px; }
   .xray-editor-tabs { gap: 14px; }
-  .upgrade-summary strong { font-size: 18px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

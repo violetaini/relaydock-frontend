@@ -492,7 +492,8 @@ interface Credentials {
 }
 
 interface UpgradeState {
-  serverIDs: number[];
+  targets: AgentUpgradeCandidate[];
+  transfer: UpgradeTransfer;
   current: number;
   done: number;
   failed: number;
@@ -789,7 +790,7 @@ function stripTerminalControlCodes(value: string): string {
   return value.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/gi, "").replace(/\r/g, "");
 }
 
-export async function consumeRemoteServiceStream(response: Response, onOutput: (output: string) => void): Promise<string> {
+export async function consumeRemoteServiceStream(response: Response, onOutput: (output: string) => void, requireUpgradeResult = false): Promise<string> {
   if (!response.body) throw new Error("远端未返回可读取的执行日志");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -816,7 +817,11 @@ export async function consumeRemoteServiceStream(response: Response, onOutput: (
     const type = event.type?.toLowerCase() ?? "";
     const message = stripTerminalControlCodes(event.error || event.message || event.hint || "");
     if (type === "error" || event.success === false) throw new Error(message || "远端操作失败");
-    if (type === "complete") {
+    if (requireUpgradeResult && type === "complete" && event.success === true) {
+      onOutput("等待 Agent 重连并核对版本…");
+      return;
+    }
+    if (type === (requireUpgradeResult ? "result" : "complete")) {
       if (event.success !== true) throw new Error(message || "远端未确认操作成功");
       completed = true;
       completionMessage = message || "操作已完成";
@@ -850,7 +855,7 @@ export async function consumeRemoteServiceStream(response: Response, onOutput: (
     }
     buffer += decoder.decode();
     flushFrames(true);
-    if (!completed) throw new Error("远端日志流在确认完成前中断");
+    if (!completed) throw new Error(requireUpgradeResult ? "连接已中断，尚未确认升级后的版本" : "远端日志流在确认完成前中断");
     return completionMessage;
   } catch (error) {
     try {
@@ -2029,41 +2034,38 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     setUpgradeConfirm(candidates);
   };
 
-  const runUpgrade = async (targets: ManagedServer[]) => {
+  const runUpgrade = async (targets: AgentUpgradeCandidate[]) => {
     if (!targets.length) return;
-    const state: UpgradeState = { serverIDs: targets.map((server) => server.id), current: 0, done: 0, failed: 0, logs: [], running: true };
-    setUpgrade(state);
     let done = 0;
     let failed = 0;
     const logs: string[] = [];
-    for (let index = 0; index < targets.length; index++) {
-      const server = targets[index];
-      setUpgrade({ ...state, current: index, done, failed, logs: [...logs], running: true });
+    for (const [current, { server }] of targets.entries()) {
+      let transfer: UpgradeTransfer = { stage: 0 };
+      let liveOutput = "";
+      const publish = () => setUpgrade({ targets, transfer, current, done, failed, logs: [...logs, `${server.name}\n${liveOutput}`], running: true });
+      publish();
       try {
         const response = await requestStream(`/api/admin/remote/agent/upgrade-stream?server_id=${server.id}`, {
           method: "POST",
           headers: { Accept: "text/event-stream" },
         });
-        let liveOutput = "";
-        try {
-          const result = await consumeRemoteServiceStream(response, (output) => {
-            liveOutput += `${liveOutput && !liveOutput.endsWith("\n") ? "\n" : ""}${output}${output.endsWith("\n") ? "" : "\n"}`;
-            setUpgrade({ ...state, current: index, done, failed, logs: [...logs, `${server.name}\n${liveOutput}`], running: true });
-          });
-          logs.push(`${server.name}\n${liveOutput}${liveOutput && !liveOutput.endsWith("\n") ? "\n" : ""}[完成] ${result}`);
-          done++;
-        } catch (streamReason) {
-          logs.push(`${server.name}\n${liveOutput}${liveOutput && !liveOutput.endsWith("\n") ? "\n" : ""}[失败] ${messageFrom(streamReason, "升级失败")}`);
-          failed++;
-        }
+        const result = await consumeRemoteServiceStream(response, (output) => {
+          for (const line of output.split("\n").map((text) => text.trim()).filter(Boolean)) {
+            transfer = nextUpgradeTransfer(transfer, line);
+            if (!/^Download progress:|^={3,}$|^RelayDock (Portable )?Agent Upgrade/.test(line)) liveOutput += line + "\n";
+          }
+          publish();
+        }, true);
+        logs.push(`${server.name}\n${liveOutput}[完成] ${result}`);
+        done++;
       } catch (reason) {
-        logs.push(`${server.name}\n[失败] ${messageFrom(reason, "升级失败")}`);
+        logs.push(`${server.name}\n${liveOutput}[失败] ${messageFrom(reason, "升级失败")}`);
         failed++;
       }
     }
-    setUpgrade({ ...state, current: targets.length, done, failed, logs, running: false });
+    setUpgrade({ targets, transfer: { stage: 0 }, current: targets.length, done, failed, logs, running: false });
     notify(failed ? `Agent 升级完成：${done} 成功，${failed} 失败` : `${done} 台 Agent 已完成升级`, failed ? "error" : "success");
-    await Promise.all([load(true), refreshAgentVersions(targets.map((server) => server.id))]);
+    await Promise.all([load(true), refreshAgentVersions(targets.map(({ server }) => server.id))]);
   };
 
   const executeXrayAction = async (server: ManagedServer, action: XrayQuickAction) => {
@@ -2149,7 +2151,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
             checked={selected.includes(server.id)}
             credentialsLoading={credentialsLoading === server.id}
             xrayWorking={quickWorking?.serverId === server.id}
-            agentWorking={Boolean(upgrade?.running && upgrade.serverIDs.includes(server.id))}
+            agentWorking={Boolean(upgrade?.running && upgrade.targets.some((target) => target.server.id === server.id))}
             style={{ "--service-card-index": Math.min(index, 8) } as CSSProperties}
             onCheck={(checked) => setSelected((current) => checked ? [...new Set([...current, server.id])] : current.filter((id) => id !== server.id))}
             onOpen={(initialTab) => setDetails({ server, initialTab })}
@@ -2183,8 +2185,8 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
       {credentials ? <CredentialsDialog value={credentials} notify={notify} onClose={() => setCredentials(null)} onServerChanged={() => void load(true)} /> : null}
       {deleting ? <DeleteServerDialog server={deleting} working={deleteWorking} error={deleteError} refreshVersion={deleteRefreshVersion} notify={notify} onCancel={closeDeleteServer} onConfirm={(shared, force, permanent) => void deleteServer(shared, force, permanent)} /> : null}
       {recycleBinOpen ? <ServerRecycleBinDialog activeServers={servers} notify={notify} onClose={() => setRecycleBinOpen(false)} onChanged={() => void load(true)} onOpenCredentials={(restored) => { setRecycleBinOpen(false); setCredentials(restored); }} /> : null}
-      {upgradeConfirm ? <ConfirmDialog title="升级 Agent" description={upgradeConfirm.length === 1 ? `${upgradeConfirm[0].server.name} 将从 ${upgradeConfirm[0].current === "未知" ? "未知版本" : `v${upgradeConfirm[0].current}`} 升级到 v${upgradeConfirm[0].latest}。升级期间 Agent 会短暂重启。` : `将把 ${upgradeConfirm.length} 台 Agent 升级到 ${[...new Set(upgradeConfirm.map((candidate) => `v${candidate.latest}`))].join("、")}。升级期间 Agent 会依次短暂重启。`} confirmLabel="确认升级" tone="primary" onCancel={() => setUpgradeConfirm(null)} onConfirm={() => { const targets = upgradeConfirm.map((candidate) => candidate.server); setUpgradeConfirm(null); void runUpgrade(targets); }} /> : null}
-      {upgrade ? <UpgradeDialog state={upgrade} servers={servers} onClose={() => !upgrade.running && setUpgrade(null)} /> : null}
+      {upgradeConfirm ? <ConfirmDialog title="升级 Agent" description={upgradeConfirm.length === 1 ? `${upgradeConfirm[0].server.name} 将从 ${upgradeConfirm[0].current === "未知" ? "未知版本" : `v${upgradeConfirm[0].current}`} 升级到 v${upgradeConfirm[0].latest}。升级期间 Agent 会短暂重启。` : `将把 ${upgradeConfirm.length} 台 Agent 升级到 ${[...new Set(upgradeConfirm.map((candidate) => `v${candidate.latest}`))].join("、")}。升级期间 Agent 会依次短暂重启。`} confirmLabel="确认升级" tone="primary" onCancel={() => setUpgradeConfirm(null)} onConfirm={() => { const targets = upgradeConfirm; setUpgradeConfirm(null); void runUpgrade(targets); }} /> : null}
+      {upgrade ? <UpgradeDialog state={upgrade} onClose={() => !upgrade.running && setUpgrade(null)} /> : null}
       {quickConfirm?.action === "stop" ? <ConfirmDialog title="暂停 Xray" description={`暂停 ${quickConfirm.server.name} 上的 Xray 会立即中断由它承载的连接。`} confirmLabel="确认暂停" working={Boolean(quickWorking)} onCancel={() => !quickWorking && setQuickConfirm(null)} onConfirm={() => void executeXrayAction(quickConfirm.server, "stop")} /> : null}
       {quickTerminal ? <RemoteServiceTerminalDialog terminal={quickTerminal} onClose={() => !quickTerminal.running && setQuickTerminal(null)} /> : null}
     </div>
@@ -2785,7 +2787,7 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
         <td><div className="service-resource-compact"><span><Cpu size={12} />{usageLabel(cpuUsage)}</span><span><MemoryStick size={12} />{usageLabel(memoryUsage)}</span><span><HardDrive size={12} />{usageLabel(diskUsage)}</span></div></td>
         <td><span className="speed-pair"><small><ArrowUpFromLine size={13} />{formatBytes(server.current_upload_speed, true)}</small><small><ArrowDownToLine size={13} />{formatBytes(server.current_download_speed, true)}</small></span></td>
         <td><strong>{formatBytes(server.traffic_used)}</strong>{server.traffic_limit > 0 ? <small className="cell-note">{`展示额度 ${formatBytes(server.traffic_limit)}`}</small> : null}{!server.is_federated ? <button className="service-traffic-edit" type="button" aria-label={`设置 ${server.name} 流量展示额度`} onClick={() => onEditTrafficDisplay(server)}><Pencil size={13} />设置</button> : null}</td>
-        <td><div className="service-version-stack">{server.xray_mode === "probe" ? <Badge tone="info">纯探针</Badge> : <XrayQuickControl compact server={server} status={serviceStatuses[server.id]} working={quickWorking?.serverId === server.id} onAction={(action) => onXrayAction(server, action)} />}<AgentVersionButton compact server={server} version={agentVersions[server.id]} working={Boolean(upgrade?.running && upgrade.serverIDs.includes(server.id))} onUpgrade={() => onAgentUpgrade(server)} /></div></td>
+        <td><div className="service-version-stack">{server.xray_mode === "probe" ? <Badge tone="info">纯探针</Badge> : <XrayQuickControl compact server={server} status={serviceStatuses[server.id]} working={quickWorking?.serverId === server.id} onAction={(action) => onXrayAction(server, action)} />}<AgentVersionButton compact server={server} version={agentVersions[server.id]} working={Boolean(upgrade?.running && upgrade.targets.some((target) => target.server.id === server.id))} onUpgrade={() => onAgentUpgrade(server)} /></div></td>
         <td><div className="service-row-actions">{webSSHAvailable && !server.is_federated ? <IconButton className={`service-row-ssh-button${connected && webSSHEnabled ? " is-ready" : ""}`} label={`进入 ${server.name} SSH`} onMouseEnter={() => void preloadWebSSHPanel()} onFocus={() => void preloadWebSSHPanel()} onClick={() => onOpen(server, "webssh")}><TerminalSquare size={16} /></IconButton> : null}<IconButton label={`管理 ${server.name}`} onClick={() => onOpen(server, "overview")}><Settings2 size={16} /></IconButton><IconButton label={`编辑 ${server.name}`} onClick={() => onEdit(server)}><Pencil size={16} /></IconButton>{!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={() => onCredentials(server)} disabled={credentialsLoading === server.id}>{credentialsLoading === server.id ? <RefreshCw className="service-spin" size={16} /> : <KeyRound size={16} />}</IconButton> : null}<IconButton label={`删除 ${server.name}`} onClick={() => onDelete(server)}><Trash2 size={16} /></IconButton></div></td>
       </tr>;
     })}</tbody></table></div></Surface>
@@ -3709,10 +3711,93 @@ function CredentialsDialog({ value, notify, onClose, onServerChanged }: {
   );
 }
 
-function UpgradeDialog({ state, servers, onClose }: { state: UpgradeState; servers: ManagedServer[]; onClose: () => void }) {
-  const current = state.current < state.serverIDs.length ? servers.find((server) => server.id === state.serverIDs[state.current]) : null;
-  const progress = state.serverIDs.length ? Math.round((state.done + state.failed) / state.serverIDs.length * 100) : 0;
-  return <Dialog title="Agent 批量升级" description={state.running ? `正在处理 ${current?.name ?? "服务器"}` : "升级任务已结束"} onClose={onClose} dismissible={!state.running} wide><div className="upgrade-summary"><span><strong>{state.done}</strong><small>成功</small></span><span><strong>{state.failed}</strong><small>失败</small></span><span><strong>{state.serverIDs.length - state.done - state.failed}</strong><small>待处理</small></span></div><div className="upgrade-progress"><span><i style={{ width: `${progress}%` }} /></span><small>{progress}%</small></div><pre className="service-log" aria-label="Agent 升级日志">{state.logs.length ? state.logs.join("\n\n") : "等待远端 Agent 返回升级结果..."}</pre><div className="dialog-actions"><Button onClick={onClose} disabled={state.running}>{state.running ? <Spinner label="升级进行中" /> : <><Check size={16} />关闭</>}</Button></div></Dialog>;
+interface UpgradeTransfer {
+  stage: number;
+  host?: string;
+  received?: number;
+  total?: number;
+}
+
+export function nextUpgradeTransfer(previous: UpgradeTransfer, line: string): UpgradeTransfer {
+  const source = line.match(/^Downloading from (https?:\/\/\S+)/i);
+  if (source) {
+    try { return { stage: 1, host: new URL(source[1]).host }; }
+    catch { return { stage: 1 }; }
+  }
+  const bytes = line.match(/^Download progress: (\d+)\/(-?\d+) bytes$/);
+  if (bytes) return { stage: 1, host: previous.host, received: Number(bytes[1]), total: Number(bytes[2]) };
+  if (/^(Download complete|Verifying signature|Signature OK)/i.test(line)) return { stage: 2 };
+  if (/^(Binary replaced|等待 Agent 重连)/i.test(line)) return { stage: 3 };
+  if (/^(Mirror download failed|Signature verification failed|.*尝试下一个)/i.test(line)) return { stage: 1 };
+  return previous;
+}
+
+const upgradeSteps = [
+  { label: "检查版本", icon: Search, detail: "正在获取最新稳定版" },
+  { label: "下载文件", icon: ArrowDownToLine, detail: "正在连接下载源" },
+  { label: "校验签名", icon: ShieldCheck, detail: "正在校验签名与安装文件" },
+  { label: "重连确认", icon: Wifi, detail: "等待 Agent 重连并核对版本" },
+];
+
+function UpgradeDialog({ state, onClose }: { state: UpgradeState; onClose: () => void }) {
+  const { targets, transfer, current, running, done, failed, logs } = state;
+  const { stage, host, received, total } = transfer;
+  const active = targets[current];
+  const logRef = useRef<HTMLPreElement>(null);
+  const follow = useRef(true);
+  useEffect(() => {
+    const log = logRef.current;
+    if (log && follow.current) log.scrollTop = log.scrollHeight;
+  }, [logs]);
+
+  const percent = received != null && total && total > 0 ? Math.min(100, Math.floor(received * 100 / total)) : undefined;
+  const source = host === "github.com" ? "GitHub 直连" : host ? `GitHub 代理 · ${host}` : "";
+  const pending = targets.length - done - failed - (running ? 1 : 0);
+  return (
+    <Dialog title="Agent 批量升级" headerIcon={<HardDriveDownload size={20} />} dismissible={!running} onClose={onClose}
+      headerMeta={<span className="agent-upgrade-position">{running ? `第 ${current + 1} / ${targets.length} 台` : `共 ${targets.length} 台`}</span>}>
+      <div className="agent-upgrade">
+        {active ? (
+          <section className="agent-upgrade-task">
+            <div className="agent-upgrade-host">
+              <span><Server size={18} />{active.server.name}</span>
+              <small>{active.current === "未知" ? "未知版本" : `v${active.current}`} <span aria-hidden="true">→</span> <b>v{active.latest}</b></small>
+            </div>
+            <ol className="agent-upgrade-steps" aria-label="升级步骤">
+              {upgradeSteps.map(({ label, icon: Icon }, index) => (
+                <li key={label} className={index < stage ? "is-done" : index === stage ? "is-active" : ""} aria-current={index === stage ? "step" : undefined}>
+                  <span>{index < stage ? <Check size={16} /> : <Icon size={16} />}</span>{label}
+                </li>
+              ))}
+            </ol>
+            <div className="agent-upgrade-detail">
+              <span role="status">{source || upgradeSteps[stage].detail}</span>
+              {received != null && <strong>{formatBytes(received)}{total != null && total > 0 && ` / ${formatBytes(total)} · ${percent}%`}</strong>}
+            </div>
+            <div className="agent-upgrade-track" role="progressbar" aria-label={upgradeSteps[stage].label} aria-valuenow={percent}>
+              <i style={percent == null ? undefined : { width: `${percent}%` }} />
+            </div>
+          </section>
+        ) : (
+          <div role="status" className={`agent-upgrade-result ${failed ? "has-error" : ""}`}>
+            {failed ? <TriangleAlert size={22} /> : <CheckCircle2 size={22} />}
+            <strong>{failed ? `${failed} 台升级未成功，请查看日志` : `${done} 台 Agent 已完成升级`}</strong>
+          </div>
+        )}
+        {targets.length > 1 && <div className="agent-upgrade-counts">
+          <span>成功 <b>{done}</b></span><span>失败 <b>{failed}</b></span><span>排队中 <b>{pending}</b></span>
+        </div>}
+        <div className="agent-upgrade-terminal">
+          <div><TerminalSquare size={15} />升级日志{running && <small>实时</small>}</div>
+          <pre ref={logRef} aria-label="Agent 升级日志" tabIndex={0}
+            onScroll={(e) => { const box = e.currentTarget; follow.current = box.scrollHeight - box.scrollTop - box.clientHeight < 16; }}>
+            {logs.join("\n\n").trim() || "等待远端 Agent 响应…"}
+          </pre>
+        </div>
+        {!running && <div className="dialog-actions"><Button onClick={onClose}>关闭</Button></div>}
+      </div>
+    </Dialog>
+  );
 }
 
 function RemoteServiceTerminalDialog({ terminal, onClose }: { terminal: ServiceTerminalState; onClose: () => void }) {

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { applyInstallCommandOptions, normalizeGitHubProxyInput } from "./install-command-options";
 import { requestNavigation } from "./navigation-guard";
-import { consumeRemoteServiceStream, parseSSELog, ServicesWorkbenchPage } from "./services-workbench";
+import { consumeRemoteServiceStream, nextUpgradeTransfer, parseSSELog, ServicesWorkbenchPage } from "./services-workbench";
 import type { RemoteServer } from "./types";
 
 vi.hoisted(() => {
@@ -869,9 +869,25 @@ describe("service management workbench", () => {
     expect(within(menu).queryByRole("menuitem", { name: "暂停 Xray" })).not.toBeInTheDocument();
   });
 
+  it("clears stale download progress on fallback and tracks new and legacy Agents", () => {
+    const source = nextUpgradeTransfer({ stage: 0 }, "Downloading from https://gh-proxy.org/https://github.com/org/app ...");
+    const half = nextUpgradeTransfer(source, "Download progress: 512/1024 bytes");
+    expect(half).toEqual({ stage: 1, host: "gh-proxy.org", received: 512, total: 1024 });
+    expect(nextUpgradeTransfer(half, "Downloading from https://github.com/ ...")).toEqual({ stage: 1, host: "github.com" });
+    expect(nextUpgradeTransfer(half, "Verifying signature ...")).toEqual({ stage: 2 });
+    expect(nextUpgradeTransfer(half, "Binary replaced; restarting")).toEqual({ stage: 3 });
+  });
+
+  it("requires panel verification even when the Agent reports completion", async () => {
+    const complete = 'data: {"type":"complete","success":true}\n\n';
+    await expect(consumeRemoteServiceStream(new Response(complete), vi.fn(), true)).rejects.toThrow("尚未确认升级后的版本");
+    await expect(consumeRemoteServiceStream(new Response(complete + 'data: {"type":"result","success":false,"message":"版本未变"}\n\n'), vi.fn(), true)).rejects.toThrow("版本未变");
+    await expect(consumeRemoteServiceStream(new Response('data: {"type":"result","success":true,"message":"已重连"}\n\n'), vi.fn(), true)).resolves.toBe("已重连");
+  });
+
   it("shows the Agent upgrade indicator and requires confirmation before upgrading", async () => {
     mockServerReads([onlineServer]);
-    const fetchMock = vi.fn().mockResolvedValue(new Response('data: {"type":"output","data":"Downloading Agent"}\n\ndata: {"type":"complete","success":true,"message":"upgraded"}\n\n', {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('data: {"type":"output","data":"Downloading Agent"}\n\ndata: {"type":"complete","success":true}\n\ndata: {"type":"result","success":true,"message":"upgraded"}\n\n', {
       status: 200,
       headers: { "content-type": "text/event-stream" },
     }));

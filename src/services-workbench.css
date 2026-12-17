@@ -1003,21 +1003,21 @@
 .service-operation-tabs button.is-active { color: var(--accent); border-bottom-color: var(--accent); }
 
 .xray-settings-shell { min-height: clamp(470px, 64vh, 690px); display: flex; flex-direction: column; gap: 14px; }
-/* Size the service dialog before the lazy terminal module has loaded. */
+/* Size the service dialog full-height only when the terminal or Xray editor tab is open. */
 @media (min-width: 781px) {
-  .dialog:has(.service-operation-tabs) {
+  .dialog:has(.service-operation-tabs):has(#service-panel-webssh, #service-panel-xray) {
     height: calc(100vh - 48px);
     height: calc(100dvh - 48px);
   }
 
-  .dialog:has(.service-operation-tabs) > .dialog-body {
+  .dialog:has(.service-operation-tabs):has(#service-panel-webssh, #service-panel-xray) > .dialog-body {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
 
-  .dialog:has(.service-operation-tabs) > .dialog-body > * {
+  .dialog:has(.service-operation-tabs):has(#service-panel-webssh, #service-panel-xray) > .dialog-body > * {
     flex-shrink: 0;
   }
 
@@ -1249,7 +1249,21 @@ body:has(.dialog-backdrop) :is(
 .service-code-editor.xray-dns-editor { height: clamp(340px, 52vh, 560px); min-height: clamp(340px, 52vh, 560px); }
 
 .service-overview { display: flex; flex-direction: column; gap: 14px; }
-.service-overview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.service-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.service-autoupdate-panel { padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; border-radius: 6px; transition: border-color .16s ease, background-color .16s ease; }
+.service-autoupdate-panel.is-embedded { border-color: var(--border-strong); background: var(--surface); }
+.service-autoupdate-panel.is-enabled { border-color: color-mix(in srgb, var(--accent) 36%, var(--border)); background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.service-autoupdate-head { min-width: 0; flex: 1 1 240px; display: flex; align-items: flex-start; gap: 11px; }
+.service-autoupdate-icon { width: 32px; height: 32px; flex: 0 0 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--text-soft); background: var(--surface-muted); transition: color .16s ease, background-color .16s ease; }
+.service-autoupdate-panel.is-enabled .service-autoupdate-icon { color: var(--accent); background: var(--accent-soft); }
+.service-autoupdate-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.service-autoupdate-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.service-autoupdate-title strong { font-size: 14px; }
+.service-autoupdate-status { padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-soft); background: var(--surface-muted); font-size: 11px; font-weight: 600; line-height: 1.5; }
+.service-autoupdate-status.is-on { border-color: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--accent); background: var(--accent-soft); }
+.service-autoupdate-copy small { font-size: 12.5px; line-height: 1.45; }
+.service-autoupdate-panel .toggle-row { flex: 0 0 auto; position: relative; }
+.service-autoupdate-panel .toggle-row > span:last-child { width: 1px; height: 1px; margin: -1px; padding: 0; position: absolute; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .service-info-tile { min-width: 0; padding: 12px; display: flex; align-items: flex-start; gap: 11px; }
 .service-info-tile > span { width: 34px; height: 34px; flex: 0 0 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--accent); background: var(--accent-soft); }
 .service-info-tile > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }

@@ -3134,9 +3134,13 @@ function ServerFormFields({ form, setForm, editing = false, shared = false, port
         <div className="form-grid"><Field label="流量展示额度（GB）" hint={shared ? "由共享服务器的拥有方设置" : trafficDisplayHint}><input type="number" min="0" step="0.01" value={form.trafficLimitGB} disabled={shared} placeholder={trafficDisplayEmpty} onChange={(event) => patch("trafficLimitGB", event.target.value)} /></Field><Field label={editing ? "已用流量校准（GB，可选）" : "初始已用流量（GB）"}><input type="number" min="0" step="0.01" value={form.trafficUsedGB} onChange={(event) => patch("trafficUsedGB", event.target.value)} placeholder={editing ? "留空保持不变" : "0"} /></Field></div>
         <div className="form-grid"><Field label="每月重置日" hint="0 表示不自动重置"><input type="number" min="0" max="31" value={form.trafficResetDay} onChange={(event) => patch("trafficResetDay", event.target.value)} /></Field><Field label="服务器流量来源"><select value={probe ? "system" : form.trafficSource} disabled={probe} onChange={(event) => patch("trafficSource", event.target.value)}><option value="system">系统网卡（VPS 计费口径）</option><option value="xray">Xray 节点聚合</option></select></Field></div>
         <Field label="流量统计方向"><select value={form.trafficStatsMode} onChange={(event) => patch("trafficStatsMode", event.target.value)}><option value="both">上行 + 下行</option><option value="max">上行 / 下行取较大值</option><option value="upload">仅上行</option><option value="download">仅下行</option></select></Field>
-        {!shared && (portable || !probe) && <Field label="Agent 自动更新" hint="检测到新版本 Agent 时，由控制端在后台自动执行平滑升级（默认开启）">
-          <Toggle label={form.autoUpdateAgent ? "已启用 Agent 自动更新" : "已关闭 Agent 自动更新"} checked={form.autoUpdateAgent} onChange={(checked) => patch("autoUpdateAgent", checked)} />
-        </Field>}
+        {!shared && (
+          <AgentAutoUpdateRow
+            checked={form.autoUpdateAgent}
+            embedded
+            onChange={(checked) => patch("autoUpdateAgent", checked)}
+          />
+        )}
       </div>
     </details>
   </>;
@@ -3192,7 +3196,7 @@ function CreateServerDialog({ onClose, onCreated }: { onClose: () => void; onCre
         traffic_reset_day: Number(form.trafficResetDay) || 0,
         traffic_stats_mode: form.trafficStatsMode,
         traffic_source: probe ? "system" : form.trafficSource,
-        auto_update_agent: (portable || !outboundOnly) && form.autoUpdateAgent,
+        auto_update_agent: form.autoUpdateAgent,
         ipv6_enabled: form.ipv6Enabled,
         ddns_enabled: !outboundOnly && form.ddnsEnabled,
         ddns_provider_id: outboundOnly ? 0 : Number(form.ddnsProviderID) || 0,
@@ -3939,6 +3943,84 @@ function ProbeSwitchControl({ server, notify, onChanged }: {
   </>;
 }
 
+function AgentAutoUpdateRow({
+  checked,
+  saving = false,
+  embedded = false,
+  onChange,
+}: {
+  checked: boolean;
+  saving?: boolean;
+  embedded?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <Surface className={`service-autoupdate-panel ${checked ? "is-enabled" : ""} ${embedded ? "is-embedded" : ""}`.trim()}>
+      <div className="service-autoupdate-head">
+        <span className="service-autoupdate-icon" aria-hidden="true">
+          <RefreshCw size={15} />
+        </span>
+        <div className="service-autoupdate-copy">
+          <div className="service-autoupdate-title">
+            <strong>Agent 自动更新</strong>
+            <span className={`service-autoupdate-status ${checked ? "is-on" : ""}`}>
+              {saving ? "保存中…" : checked ? "已启用" : "已关闭"}
+            </span>
+          </div>
+          <small className="muted">检测到新版本 Agent 时，由控制端在后台自动执行平滑升级（默认开启）</small>
+        </div>
+      </div>
+      <Toggle
+        label={saving ? "正在保存…" : checked ? "已启用 Agent 自动更新" : "已关闭 Agent 自动更新"}
+        checked={checked}
+        disabled={saving}
+        onChange={onChange}
+      />
+    </Surface>
+  );
+}
+
+function AgentAutoUpdateControl({ server, notify, onChanged }: { server: ManagedServer; notify: Notify; onChanged: () => Promise<void> }) {
+  const [saving, setSaving] = useState(false);
+  const [enabled, setEnabled] = useState(() => server.auto_update_agent !== false);
+  useEffect(() => {
+    setEnabled(server.auto_update_agent !== false);
+  }, [server.id, server.auto_update_agent]);
+
+  const toggle = async (next: boolean) => {
+    if (saving) return;
+    const prev = enabled;
+    setEnabled(next);
+    setSaving(true);
+    try {
+      const response = assertSuccess(
+        await api.post<ActionResponse & { auto_update_agent?: boolean }>("/api/admin/remote-servers/auto-update", {
+          server_id: server.id,
+          auto_update_agent: next,
+        }),
+        "保存自动更新设置失败",
+      );
+      const saved = typeof response.auto_update_agent === "boolean" ? response.auto_update_agent : next;
+      setEnabled(saved);
+      notify(saved ? "已启用 Agent 后台自动更新" : "已关闭 Agent 后台自动更新", "success");
+      await onChanged();
+    } catch (reason) {
+      setEnabled(prev);
+      notify(messageFrom(reason, "保存自动更新设置失败"), "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <AgentAutoUpdateRow
+      checked={enabled}
+      saving={saving}
+      onChange={(next) => void toggle(next)}
+    />
+  );
+}
+
 function ProbeOverview({ server, version, notify, onRefresh, onUpgrade }: { server: ManagedServer; version?: AgentVersionResponse | null; notify: Notify; onRefresh: () => Promise<void>; onUpgrade?: (version: AgentVersionResponse) => void }) {
   const connected = isConnected(server);
   const agentUpgradeAvailable = Boolean(version?.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
@@ -3956,6 +4038,7 @@ function ProbeOverview({ server, version, notify, onRefresh, onUpgrade }: { serv
       <div><dt>下行速度</dt><dd>{formatBytes(server.current_download_speed, true)}</dd></div>
       <div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}</dd></div>
     </dl></Surface>
+    {!server.is_federated ? <AgentAutoUpdateControl server={server} notify={notify} onChanged={onRefresh} /> : null}
     {!server.is_federated ? <ProbeSwitchControl server={server} notify={notify} onChanged={onRefresh} /> : null}
     <div className="dialog-actions"><Button variant="secondary" onClick={() => void onRefresh()}><RefreshCw size={16} />刷新状态</Button>{!server.is_federated && version && onUpgrade ? <Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version.latest)}` : agentVersionCurrent ? "当前已是最新版" : version.latest_error || "未读取到可用的新版本"} onClick={() => onUpgrade(version)} disabled={!connected || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button> : null}</div>
   </div>;
@@ -4460,7 +4543,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
   const agentVersionCurrent = Boolean(version && !version.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
 
   return <Dialog title={server.name} description={`${probe ? "纯探针 · " : ""}${server.domain || server.ip_address || server.ip_address_v6 || "地址待上报"} · ${isConnected(server) ? "Agent 在线" : "Agent 离线"}`} onClose={() => requestDiscardIntent({ kind: "close" })} wide extraWide={needsExtraWideDialog}><div className="service-operation-tabs" role="tablist" aria-label="服务器管理分类">{tabs.map((item) => <button type="button" id={`service-operation-${item.key}`} data-tab-key={item.key} key={item.key} role="tab" tabIndex={tab === item.key ? 0 : -1} aria-selected={tab === item.key} aria-controls={`service-panel-${item.key}`} className={tab === item.key ? "is-active" : ""} disabled={hotMutationWorking && tab !== item.key} onKeyDown={(event) => handleTabKey(event, tabs.map((entry) => entry.key), tab, selectOperationTab)} onClick={() => selectOperationTab(item.key)}>{item.icon}{item.label}</button>)}</div>{error && tab !== "webssh" ? <ErrorState message={error} onRetry={() => tab === "xray" ? requestDiscardIntent({ kind: "reload" }) : void loadStatus()} /> : null}{loading && tab !== "webssh" ? <div className="center-state"><Spinner label="正在读取 Agent 状态" /></div> : null}
-    {!loading && tab === "overview" ? probe ? <ProbeOverview server={server} version={version} notify={notify} onRefresh={onChanged} onUpgrade={onUpgrade} /> : <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview"><div className="service-overview-grid"><InfoTile label="连接状态" value={isConnected(server) ? "在线" : "离线"} detail={server.encrypted ? "加密 WebSocket" : server.connection_mode} icon={<Wifi size={18} />} /><InfoTile label="Agent 版本" value={version?.current || system?.agent_version || "未知"} detail={version?.latest ? `最新 ${version.latest}` : version?.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /><InfoTile label="主机名" value={system?.hostname || server.name} detail={system?.uptime ? `运行 ${Math.floor(Number(system.uptime) / 3600)} 小时` : relativeTime(server.last_heartbeat)} icon={<Server size={18} />} /><InfoTile label="系统负载" value={system?.loadavg?.split(" ").slice(0, 3).join(" / ") || "暂无"} detail={system?.memory?.MemAvailable ? `可用内存 ${system.memory.MemAvailable}` : "Agent 未上报内存"} icon={<Gauge size={18} />} /></div><Surface className="service-address-panel"><h3>连接与流量</h3><dl><div><dt>IPv4</dt><dd>{server.ip_address || "未上报"}</dd></div><div><dt>IPv6</dt><dd>{server.ipv6_enabled ? server.ip_address_v6 || "未上报" : "已关闭"}</dd></div><div><dt>节点域名</dt><dd>{server.domain || "未设置"}</dd></div><div><dt>{portable ? "管理通道" : "Agent 端口"}</dt><dd>{portable ? "加密 WebSocket" : server.listen_port || 23889}</dd></div><div><dt>统计口径</dt><dd>{server.traffic_source === "system" ? "系统网卡" : "Xray 聚合"} / {server.traffic_stats_mode || "both"}</dd></div><div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}{server.traffic_limit > 0 ? ` / ${formatBytes(server.traffic_limit)} 展示额度` : ""}</dd></div></dl></Surface><DDNSOverviewPanel status={ddnsStatus} working={working === "ddns-test"} onRetry={() => void triggerDDNS()} />{!server.is_federated && !portable && server.xray_mode === "embedded" ? <ProbeSwitchControl server={server} notify={notify} onChanged={onChanged} /> : null}<div className="dialog-actions"><Button variant="secondary" onClick={() => void loadStatus()}><RefreshCw size={16} />刷新状态</Button>{!server.is_federated ? <Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version?.latest)}` : agentVersionCurrent ? "当前已是最新版" : version?.latest_error || "未读取到可用的新版本"} onClick={() => version && onUpgrade(version)} disabled={!isConnected(server) || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button> : null}</div></div> : null}
+    {!loading && tab === "overview" ? probe ? <ProbeOverview server={server} version={version} notify={notify} onRefresh={onChanged} onUpgrade={onUpgrade} /> : <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview"><div className="service-overview-grid"><InfoTile label="连接状态" value={isConnected(server) ? "在线" : "离线"} detail={server.encrypted ? "加密 WebSocket" : server.connection_mode} icon={<Wifi size={18} />} /><InfoTile label="Agent 版本" value={version?.current || system?.agent_version || "未知"} detail={version?.latest ? `最新 ${version.latest}` : version?.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /><InfoTile label="主机名" value={system?.hostname || server.name} detail={system?.uptime ? `运行 ${Math.floor(Number(system.uptime) / 3600)} 小时` : relativeTime(server.last_heartbeat)} icon={<Server size={18} />} /><InfoTile label="系统负载" value={system?.loadavg?.split(" ").slice(0, 3).join(" / ") || "暂无"} detail={system?.memory?.MemAvailable ? `可用内存 ${system.memory.MemAvailable}` : "Agent 未上报内存"} icon={<Gauge size={18} />} /></div><Surface className="service-address-panel"><h3>连接与流量</h3><dl><div><dt>IPv4</dt><dd>{server.ip_address || "未上报"}</dd></div><div><dt>IPv6</dt><dd>{server.ipv6_enabled ? server.ip_address_v6 || "未上报" : "已关闭"}</dd></div><div><dt>节点域名</dt><dd>{server.domain || "未设置"}</dd></div><div><dt>{portable ? "管理通道" : "Agent 端口"}</dt><dd>{portable ? "加密 WebSocket" : server.listen_port || 23889}</dd></div><div><dt>统计口径</dt><dd>{server.traffic_source === "system" ? "系统网卡" : "Xray 聚合"} / {server.traffic_stats_mode || "both"}</dd></div><div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}{server.traffic_limit > 0 ? ` / ${formatBytes(server.traffic_limit)} 展示额度` : ""}</dd></div></dl></Surface><DDNSOverviewPanel status={ddnsStatus} working={working === "ddns-test"} onRetry={() => void triggerDDNS()} />{!server.is_federated ? <AgentAutoUpdateControl server={server} notify={notify} onChanged={onChanged} /> : null}{!server.is_federated && !portable && server.xray_mode === "embedded" ? <ProbeSwitchControl server={server} notify={notify} onChanged={onChanged} /> : null}<div className="dialog-actions"><Button variant="secondary" onClick={() => void loadStatus()}><RefreshCw size={16} />刷新状态</Button>{!server.is_federated ? <Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version?.latest)}` : agentVersionCurrent ? "当前已是最新版" : version?.latest_error || "未读取到可用的新版本"} onClick={() => version && onUpgrade(version)} disabled={!isConnected(server) || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button> : null}</div></div> : null}
     {!loading && tab === "services" ? <div id="service-panel-services" role="tabpanel" aria-labelledby="service-operation-services" className="service-control-stack">{reusesExistingNginx ? <div className="service-nginx-reuse-notice" role="note"><ShieldCheck size={18} /><span><strong>正在复用系统已有 Nginx</strong><small>Arcway 仅下发独立站点配置并执行预检与安全重载，不安装、不卸载、不覆盖主配置，也不接管服务启停。</small></span></div> : null}<ServiceControlCard name="Xray" state={status?.xray} fallbackVersion={server.xray_version} working={working} embeddedCore allowCoreMaintenance={!server.is_federated} onAction={(action) => action === "stop" ? setConfirm({ service: "xray", action }) : void serviceAction("xray", action)} onRemove={() => {}} />{!portable ? <ServiceControlCard name="Nginx" state={status?.nginx} working={working} externallyManaged={reusesExistingNginx} onAction={(action) => action === "stop" ? setConfirm({ service: "nginx", action }) : void serviceAction("nginx", action)} onRemove={() => setConfirm({ service: "nginx", action: "remove" })} /> : null}</div> : null}
     {!loading && tab === "speedtest" ? <div id="service-panel-speedtest" role="tabpanel" aria-labelledby="service-operation-speedtest"><ServerSpeedtestPanel server={server} notify={notify} /></div> : null}
     {tab === "webssh" ? <div id="service-panel-webssh" role="tabpanel" aria-labelledby="service-operation-webssh">{webSSH ? <Suspense fallback={<WebSSHLoadingShell serverName={server.name} label="正在加载终端" />}><WebSSHPanel key={server.id} serverId={server.id} serverName={server.name} initialStatus={webSSH} onUninstalled={handleWebSSHUninstalled} /></Suspense> : webSSHState === "loading" ? <WebSSHLoadingShell serverName={server.name} label="正在检查 WebSSH 状态" /> : <EmptyState icon={<TerminalSquare size={22} />} title="WebSSH 暂不可用" description="WebSSH 插件未安装、已被卸载或当前账号无权访问此节点终端。" action={<Button variant="secondary" onClick={() => setTab("overview")}>返回概览</Button>} />}</div> : null}

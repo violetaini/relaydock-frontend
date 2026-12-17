@@ -503,7 +503,7 @@ describe("service management workbench", () => {
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/create", expect.objectContaining({
       name: "Probe HK", xray_mode: "probe", connection_mode: "websocket", listen_port: 0,
-      traffic_source: "system", auto_update_agent: false, ddns_enabled: false,
+      traffic_source: "system", auto_update_agent: true, ddns_enabled: false,
     })));
     expect(await screen.findByText(/纯探针安装命令/)).toBeInTheDocument();
     const credentials = screen.getByRole("dialog", { name: "Probe HK 接入凭据" });
@@ -1392,6 +1392,34 @@ describe("service management workbench", () => {
       id: 11,
       auto_update_agent: false,
     })));
+  });
+
+  it("shows and toggles Agent auto-update for Linux pure-probe servers in both Edit and Overview", async () => {
+    const linuxProbe = { ...onlineServer, id: 25, name: "Tencent BJ", install_platform: "linux" as const, xray_mode: "probe" as const, auto_update_agent: true };
+    mockServerReads([linuxProbe]);
+    const put = vi.spyOn(api, "put").mockResolvedValue({ success: true, message: "saved" });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true, auto_update_agent: false });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "编辑 Tencent BJ" }));
+    const editDialog = screen.getByRole("dialog", { name: "编辑 Tencent BJ" });
+    const editToggle = within(editDialog).getByRole("switch", { name: /Agent 自动更新/ });
+    expect(editToggle).toBeChecked();
+    fireEvent.click(editToggle);
+    fireEvent.click(within(editDialog).getByRole("button", { name: "保存更改" }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/remote-servers/update", expect.objectContaining({
+      id: 25,
+      auto_update_agent: false,
+    })));
+
+    fireEvent.click(screen.getByRole("button", { name: "探针概览" }));
+    const overviewDialog = await screen.findByRole("dialog", { name: "Tencent BJ" });
+    const overviewToggle = within(overviewDialog).getByRole("switch", { name: /Agent 自动更新|已启用 Agent 自动更新/ });
+    fireEvent.click(overviewToggle);
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote-servers/auto-update", {
+      server_id: 25,
+      auto_update_agent: false,
+    }));
   });
 
   it("locks all Nginx service controls while reusing the system Nginx", async () => {

@@ -117,6 +117,7 @@ import {
 import "./services-workbench.css";
 import type { WebSSHStatus } from "./webssh-panel";
 import { ServerRecycleBinDialog } from "./server-recycle-bin-dialog";
+import { XrayDNSSettings } from "./xray-dns-settings";
 
 let webSSHPanelPreload: Promise<typeof import("./webssh-panel")> | null = null;
 
@@ -4848,7 +4849,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
             </div></details>
             <details className="xray-settings-group"><summary><span><strong>恢复默认</strong><small>仅恢复本页基础项</small></span><ChevronDown size={17} /></summary><div className="xray-reset-panel"><TriangleAlert size={18} /><span><strong>恢复 Arcway 基础默认值</strong><small>数据库入站、DNS、自定义复杂路由和其他出站保持不变。</small></span><Button variant="secondary" onClick={() => setResetBasicConfirm(true)}>恢复基础默认值</Button></div></details>
           </div> : <ErrorState message="当前配置不是有效的 JSON 对象，请在高级配置中修正" /> : null}
-          {xrayTab === "dns" ? <div className="xray-dns-settings">{dnsDraftError ? <ErrorState message={dnsDraftError} /> : null}<textarea className="service-code-editor xray-dns-editor" aria-label="Xray DNS JSON" spellCheck={false} value={dnsDraft} onChange={(event) => updateDNS(event.target.value)} /></div> : null}
+          {xrayTab === "dns" ? <XrayDNSSettings config={parsedConfig} updateConfigObject={updateConfigObject} dnsDraft={dnsDraft} dnsDraftError={dnsDraftError} onDNSDraftChange={updateDNS} onEnterJSONMode={() => { setDNSDraft(JSON.stringify(xrayConfigSection(config, "dns"), null, 2)); setDNSDraftError(""); }} /> : null}
           {xrayTab === "advanced" ? <textarea className="service-code-editor" aria-label="Xray 配置 JSON" spellCheck={false} value={config} onChange={(event) => { setConfig(event.target.value); setConfigDirty(true); }} /> : null}
         </>}
       </div> : null}

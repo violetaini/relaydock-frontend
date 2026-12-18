@@ -1016,6 +1016,8 @@ describe("service management workbench", () => {
     expect(within(dialog).getByText("运行中")).toBeInTheDocument();
     fireEvent.change(logLevel, { target: { value: "info" } });
     fireEvent.click(within(dialog).getByRole("tab", { name: "DNS" }));
+    expect(within(dialog).getByRole("textbox", { name: "DNS 服务器 1 地址" })).toHaveValue("1.1.1.1");
+    fireEvent.click(within(dialog).getByRole("tab", { name: "JSON" }));
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Xray DNS JSON" }), { target: { value: JSON.stringify({ servers: ["9.9.9.9", "1.1.1.1"] }, null, 2) } });
     fireEvent.click(within(dialog).getByRole("tab", { name: "高级配置" }));
 
@@ -1030,6 +1032,47 @@ describe("service management workbench", () => {
     const configWrite = post.mock.calls.find(([path]) => path === "/api/admin/remote/xray/config?server_id=11");
     expect(JSON.parse((configWrite?.[1] as { config: string }).config).inbounds).toEqual(initialConfig.inbounds);
     expect(post).toHaveBeenCalledWith("/api/admin/remote/services/control?server_id=11", { service: "xray", action: "restart" });
+  });
+
+  it("edits Xray DNS through the structured form, presets, hosts and fakedns", async () => {
+    const initialConfig = {
+      log: { loglevel: "warning" },
+      inbounds: [],
+      outbounds: [{ tag: "direct", protocol: "freedom" }],
+      routing: { rules: [] },
+    };
+    mockServerReads([onlineServer], { xrayConfig: JSON.stringify(initialConfig, null, 2) });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Xray 设置" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
+    await within(dialog).findByRole("combobox", { name: "Xray 日志级别" });
+    fireEvent.click(within(dialog).getByRole("tab", { name: "DNS" }));
+    expect(within(dialog).getByText("当前使用系统 DNS")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "启用内置 DNS" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "预设" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /Cloudflare DoH/ }));
+    expect(within(dialog).getByRole("textbox", { name: "DNS 服务器 1 地址" })).toHaveValue("https://cloudflare-dns.com/dns-query");
+    expect(within(dialog).getByText("DoH")).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "DNS 查询策略" }), { target: { value: "UseIPv4" } });
+    fireEvent.click(within(dialog).getByRole("switch", { name: "禁用回退" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "添加映射" }));
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Hosts 域名 1" }), { target: { value: "example.com" } });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Hosts 解析值 1" }), { target: { value: "203.0.113.10" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "添加地址池" }));
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "高级配置" }));
+    const merged = JSON.parse((within(dialog).getByRole("textbox", { name: "Xray 配置 JSON" }) as HTMLTextAreaElement).value);
+    expect(merged.dns).toMatchObject({
+      tag: "dns_inbound",
+      queryStrategy: "UseIPv4",
+      disableFallback: true,
+      servers: ["https://cloudflare-dns.com/dns-query", "1.1.1.1"],
+      hosts: { "example.com": "203.0.113.10" },
+    });
+    expect(merged.fakedns).toEqual([{ ipPool: "198.18.0.0/15", poolSize: 65535 }]);
   });
 
   it("requires confirmation before closing or reloading a dirty Xray configuration", async () => {

@@ -275,14 +275,16 @@ export function XrayDNSSettings({
             ["disableFallbackIfMatch", "匹配后不回退", "域名命中规则时不再问其他服务器"],
             ["enableParallelQuery", "并行查询", "同时问多台服务器，取最快结果"],
             ["useSystemHosts", "使用系统 Hosts", "读取宿主机 hosts 文件"],
-            ["serveStale", "过期缓存应答", "上游无响应时用过期结果兜底"],
           ] as const).map(([key, label, description]) => <div className="xray-dns-toggle-card" key={key}>
             <span><strong>{label}</strong><small>{description}</small></span>
             <Toggle checked={dns?.[key] === true} onChange={(next) => setField(key, next || undefined)} label={label} />
           </div>)}
           <div className="xray-dns-toggle-card">
-            <span><strong>过期应答 TTL</strong><small>serveStale 时返回的 TTL（秒）</small></span>
-            <input aria-label="DNS 过期应答 TTL" type="number" min={0} value={typeof dns?.serveExpiredTTL === "number" ? dns.serveExpiredTTL : ""} placeholder="0" onChange={(event) => setField("serveExpiredTTL", event.target.value === "" ? undefined : Math.max(0, Number(event.target.value) || 0))} />
+            <span><strong>过期缓存应答</strong><small>无响应时用过期结果，右侧为 TTL 秒</small></span>
+            <span className="xray-dns-serve-stale">
+              <input aria-label="DNS 过期应答 TTL" type="number" min={0} disabled={dns?.serveStale !== true} value={typeof dns?.serveExpiredTTL === "number" ? dns.serveExpiredTTL : ""} placeholder="TTL 秒" title="过期应答 TTL（秒）" onChange={(event) => setField("serveExpiredTTL", event.target.value === "" ? undefined : Math.max(0, Number(event.target.value) || 0))} />
+              <Toggle checked={dns?.serveStale === true} onChange={(next) => setField("serveStale", next || undefined)} label="过期缓存应答" />
+            </span>
           </div>
         </div>
       </details>

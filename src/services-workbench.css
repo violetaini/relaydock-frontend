@@ -1315,11 +1315,13 @@ body:has(.dialog-backdrop) :is(
 .xray-dns-warnings ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; line-height: 1.5; }
 .xray-dns-toggle-grid { padding: 12px 13px; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; border-top: 1px solid var(--border); }
 .xray-dns-toggle-card { min-height: 64px; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-muted); }
-.xray-dns-toggle-card > span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.xray-dns-toggle-card > span:first-child { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .xray-dns-toggle-card strong { font-size: 13.5px; }
 .xray-dns-toggle-card small { color: var(--text-soft); font-size: 12.5px; line-height: 1.45; }
 .xray-dns-toggle-card .toggle-row > span:last-child { width: 1px; height: 1px; margin: -1px; padding: 0; position: absolute; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.xray-dns-toggle-card > input { width: 96px; flex: 0 0 auto; padding: 8px 10px; }
+.xray-dns-serve-stale { display: inline-flex; align-items: center; gap: 9px; flex: 0 0 auto; }
+.xray-dns-serve-stale > input { width: 68px; padding: 7px 9px; }
+.xray-dns-serve-stale > input:disabled { opacity: .45; }
 .xray-dns-section { border: 1px solid var(--border); background: var(--surface); }
 .xray-dns-section-head { min-height: 56px; padding: 10px 13px; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
 .xray-dns-section-head > span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -1357,10 +1359,20 @@ body:has(.dialog-backdrop) :is(
 .xray-dns-row-arrow { color: var(--text-soft); }
 @media (max-width: 760px) {
   .xray-dns-head { flex-wrap: wrap; }
+  .xray-dns-head-copy { flex-basis: calc(100% - 56px); }
+  .xray-dns-mode { flex: 1; }
+  .xray-dns-mode button { flex: 1; justify-content: center; }
+  .xray-dns-section-head { flex-direction: column; align-items: stretch; gap: 10px; }
+  .xray-dns-section-head > div { display: flex; }
+  .xray-dns-section-head > div .button { flex: 1; justify-content: center; }
+  .xray-dns-toggle-grid { grid-template-columns: 1fr; }
   .xray-dns-server-main { flex-wrap: wrap; }
   .xray-dns-server-main > input { flex-basis: calc(100% - 40px); }
   .xray-dns-server-advanced { padding-left: 13px; }
   .xray-dns-server-advanced label.is-wide { grid-column: span 1; }
+  .xray-dns-row { flex-wrap: wrap; }
+  .xray-dns-row > input { flex-basis: calc(100% - 48px); }
+  .xray-dns-row-arrow { display: none; }
 }
 
 .service-overview { display: flex; flex-direction: column; gap: 14px; }

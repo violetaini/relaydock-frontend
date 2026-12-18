@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowDown, ArrowLeftRight, ArrowUp, CalendarDays, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, Check, CheckCircle2, CircleAlert, Bot, Ellipsis, Layers3, Link2, Megaphone, Package, Pencil, Plus, RefreshCw, Search, Server, ShieldCheck, SlidersHorizontal, Trash2, UserRoundCheck, UserRoundX, Users, X } from "lucide-react";
 import { AnnouncementManagement } from "./announcement-management";
 import { api } from "./api";
@@ -51,6 +51,12 @@ const serviceLabels: Record<string, string> = {
  authorized: "服务已授权", paused: "服务暂停", exhausted: "额度已用尽",
  sync_issue: "下发异常", pending: "待下发", expired: "授权已到期", unassigned: "尚未授权",
 };
+function serviceTone(value?: string): "good" | "warn" | "bad" | "info" | "neutral" {
+ if (value === "authorized") return "info";
+ if (value === "expired" || value === "pending") return "warn";
+ if (value === "exhausted" || value === "sync_issue") return "bad";
+ return "neutral";
+}
 function deadline(user: User) { return user.nearest_expiry || user.package_end_date; }
 
 function initialUserSegment(value: string | null): UserSegment {
@@ -364,14 +370,44 @@ function UserListRow({ user, selected, selectionFull, working, onQuickAction, on
  const usedPercent = meter ? Math.min(100, Math.round(meter.used / meter.limit * 100)) : 0;
  const notice = user.quota_notice;
  const actions = useRef<HTMLDetailsElement>(null);
+ const menuSummaryRef = useRef<HTMLElement>(null);
+ const menuItemsRef = useRef<HTMLDivElement>(null);
  const [menuOpen, setMenuOpen] = useState(false);
+ const [menuStyle, setMenuStyle] = useState<CSSProperties | undefined>(undefined);
  useEffect(() => {
-  if (!menuOpen) return;
+  if (!menuOpen) {
+   setMenuStyle(undefined);
+   return;
+  }
+  const updateMenuPosition = () => {
+   const trigger = menuSummaryRef.current;
+   const menu = menuItemsRef.current;
+   if (!trigger || !menu) return;
+   const rect = trigger.getBoundingClientRect();
+   if (rect.width === 0 && rect.height === 0) return;
+   const menuHeight = menu.offsetHeight || 200;
+   const right = Math.max(8, window.innerWidth - rect.right);
+   const spaceBelow = window.innerHeight - rect.bottom;
+   const openUp = spaceBelow < menuHeight + 12 && rect.top > menuHeight + 12;
+   setMenuStyle(openUp
+    ? { position: "fixed", right, bottom: window.innerHeight - rect.top + 6, top: "auto", zIndex: 60 }
+    : { position: "fixed", right, top: rect.bottom + 6, bottom: "auto", zIndex: 60 });
+  };
+  updateMenuPosition();
   const closeOutside = (event: PointerEvent) => {
    if (actions.current && !actions.current.contains(event.target as Node)) actions.current.open = false;
   };
+  const closeOnScroll = () => {
+   if (actions.current) actions.current.open = false;
+  };
   document.addEventListener("pointerdown", closeOutside);
-  return () => document.removeEventListener("pointerdown", closeOutside);
+  window.addEventListener("scroll", closeOnScroll, true);
+  window.addEventListener("resize", updateMenuPosition);
+  return () => {
+   document.removeEventListener("pointerdown", closeOutside);
+   window.removeEventListener("scroll", closeOnScroll, true);
+   window.removeEventListener("resize", updateMenuPosition);
+  };
  }, [menuOpen]);
  const runAction = (action: () => void) => {
   if (actions.current) actions.current.open = false;
@@ -412,9 +448,12 @@ function UserListRow({ user, selected, selectionFull, working, onQuickAction, on
     expiry ? <small>{expired ? "已到期" : "设有到期日期"}</small> : <small>无到期日期</small>}
   </div></td>
   <td data-label="账号与服务"><div className="um-list-service">
-   <Badge tone={user.is_active ? "good" : "neutral"}>{user.is_active ? "已启用" : "已停用"}</Badge>
-   {user.service_state && <small className={`um-service-${user.service_state}`} title={user.service_reason}>
-    {serviceLabels[user.service_state]}{user.service_reason && ` · ${user.service_reason}`}
+   <div className="um-list-service-badges">
+    <Badge tone={user.is_active ? "good" : "neutral"}>{user.is_active ? "已启用" : "已停用"}</Badge>
+    {user.service_state && <Badge tone={serviceTone(user.service_state)}>{serviceLabels[user.service_state] || user.service_state}</Badge>}
+   </div>
+   {user.service_reason && <small className={`um-service-reason um-service-${user.service_state || "neutral"}`} title={user.service_reason}>
+    {user.service_reason}
    </small>}
   </div></td>
   <td data-label="操作" className="um-actions-column"><div className="um-row-actions">
@@ -431,8 +470,8 @@ function UserListRow({ user, selected, selectionFull, working, onQuickAction, on
      event.currentTarget.querySelector("summary")?.focus();
     }
    }}>
-    <summary aria-label={`${displayName} 的更多操作`}><Ellipsis size={18} aria-hidden="true"/></summary>
-    <div className="um-row-menu-items">
+    <summary ref={menuSummaryRef} aria-label={`${displayName} 的更多操作`}><Ellipsis size={18} aria-hidden="true"/></summary>
+    <div ref={menuItemsRef} className="um-row-menu-items" style={menuStyle}>
      <button type="button" onClick={() => runAction(onSettings)}><Pencil size={15}/>账号设置</button>
      <button type="button" onClick={() => runAction(onAuthorize)}><ShieldCheck size={15}/>管理授权</button>
      <button type="button" onClick={() => runAction(onTelegram)}><Bot size={15}/>Telegram</button>

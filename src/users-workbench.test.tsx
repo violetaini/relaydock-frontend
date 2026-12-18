@@ -121,6 +121,33 @@ describe("users workbench", () => {
       { idempotencyKey: expect.any(String) }));
   });
 
+  it("renders separated account/service badges and positions row overflow menu with fixed coordinates to prevent clipping", async () => {
+    const expiredUser = {
+      ...alice,
+      service_state: "expired",
+      service_reason: "套餐已到期，已停用对应节点与服务",
+    };
+    vi.spyOn(api, "get").mockResolvedValue({ users: [expiredUser] });
+    render(<UsersWorkbenchPage notify={vi.fn()} />);
+
+    expect(await screen.findByText("已启用")).toBeInTheDocument();
+    expect(screen.getByText("授权已到期", { selector: ".badge" })).toBeInTheDocument();
+    expect(screen.getByText("套餐已到期，已停用对应节点与服务")).toBeInTheDocument();
+
+    const trigger = screen.getByLabelText("Alice 的更多操作");
+    vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
+      top: 400, bottom: 432, left: 900, right: 932, width: 32, height: 32, x: 900, y: 400, toJSON: () => ({}),
+    });
+    const details = trigger.closest("details")!;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+
+    const menu = screen.getByRole("button", { name: "账号设置" }).closest(".um-row-menu-items") as HTMLElement;
+    await waitFor(() => expect(menu.style.position).toBe("fixed"));
+    expect(screen.getByRole("button", { name: "管理授权" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "删除用户" })).toBeInTheDocument();
+  });
+
   it("excludes administrators from user management entirely", async () => {
     vi.spyOn(api, "get").mockResolvedValue({ users: [{ ...alice, username: "admin", nickname: "管理员", role: "admin" }] });
     render(<UsersWorkbenchPage notify={vi.fn()} />);

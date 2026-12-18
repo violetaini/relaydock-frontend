@@ -2023,6 +2023,118 @@ describe("service management workbench", () => {
     expect(post).toHaveBeenNthCalledWith(2, "/api/admin/remote/outbounds?server_id=11", { action: "add", outbound: original });
   });
 
+  it("recognizes a chitanda outbound in the visual editor and round-trips it", async () => {
+    const original = {
+      tag: "ch-out",
+      protocol: "chitanda",
+      settings: {
+        psk: "0123456789abcdef0123456789abcdef",
+        server: "hk.example.com:1024",
+        server_id: "hk",
+        transport: "stream",
+      },
+    };
+    mockServerReads([onlineServer], { outbounds: [original] });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "管理" }));
+    const serverDialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
+    await waitFor(() => expect(within(serverDialog).getByText("0.3.0")).toBeInTheDocument());
+    fireEvent.click(within(serverDialog).getByRole("tab", { name: "Xray 设置" }));
+    fireEvent.click(within(serverDialog).getByRole("tab", { name: "出站规则" }));
+    expect(await within(serverDialog).findByText("hk.example.com:1024")).toBeInTheDocument();
+    fireEvent.click(await within(serverDialog).findByRole("button", { name: "编辑出站 ch-out" }));
+
+    const editor = await screen.findByRole("dialog", { name: "编辑出站" });
+    expect(within(editor).getByRole("combobox", { name: "出站协议" })).toHaveValue("chitanda");
+    expect(within(editor).getByRole("textbox", { name: "出站目标地址" })).toHaveValue("hk.example.com");
+    expect(within(editor).getByRole("spinbutton", { name: "出站目标端口" })).toHaveValue(1024);
+    expect(within(editor).getByLabelText("Chitanda PSK")).toHaveValue("0123456789abcdef0123456789abcdef");
+    expect(within(editor).getByRole("combobox", { name: "Chitanda 传输模式" })).toHaveValue("stream");
+    expect(within(editor).getByRole("textbox", { name: "Chitanda Server ID" })).toHaveValue("hk");
+    fireEvent.change(within(editor).getByRole("spinbutton", { name: "出站目标端口" }), { target: { value: "2048" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "保存并重建" }));
+
+    await waitFor(() => expect(post).toHaveBeenNthCalledWith(1, "/api/admin/remote/outbounds?server_id=11", { action: "remove", tag: "ch-out" }));
+    expect(post).toHaveBeenNthCalledWith(2, "/api/admin/remote/outbounds?server_id=11", {
+      action: "add",
+      outbound: { ...original, settings: { ...original.settings, server: "hk.example.com:2048" } },
+    });
+  });
+
+  it("preserves an unknown custom outbound protocol instead of rebuilding it", async () => {
+    const original = {
+      tag: "custom-out",
+      protocol: "anytls",
+      settings: { server: "custom.example.com", port: 443, password: "secret", customField: "preserved" },
+      streamSettings: { network: "tcp", security: "tls", tlsSettings: { serverName: "custom.example.com" } },
+    };
+    mockServerReads([onlineServer], { outbounds: [original] });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "管理" }));
+    const serverDialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
+    await waitFor(() => expect(within(serverDialog).getByText("0.3.0")).toBeInTheDocument());
+    fireEvent.click(within(serverDialog).getByRole("tab", { name: "Xray 设置" }));
+    fireEvent.click(within(serverDialog).getByRole("tab", { name: "出站规则" }));
+    fireEvent.click(await within(serverDialog).findByRole("button", { name: "编辑出站 custom-out" }));
+
+    const editor = await screen.findByRole("dialog", { name: "编辑出站" });
+    expect(within(editor).getByRole("combobox", { name: "出站协议" })).toHaveValue("anytls");
+    expect(within(editor).getByRole("textbox", { name: "出站目标地址" })).toHaveValue("custom.example.com");
+    expect(within(editor).getByRole("spinbutton", { name: "出站目标端口" })).toHaveValue(443);
+    expect(within(editor).getByLabelText("出站密码")).toHaveValue("secret");
+    fireEvent.click(within(editor).getByRole("button", { name: "保存并重建" }));
+
+    await waitFor(() => expect(post).toHaveBeenNthCalledWith(1, "/api/admin/remote/outbounds?server_id=11", { action: "remove", tag: "custom-out" }));
+    expect(post).toHaveBeenNthCalledWith(2, "/api/admin/remote/outbounds?server_id=11", { action: "add", outbound: original });
+  });
+
+  it("recognizes generic protocol shapes and JSON edits in the basics form", async () => {
+    const original = {
+      tag: "hy-out",
+      protocol: "hysteria",
+      settings: { address: "hy.example.com", port: 8443, version: 2 },
+      streamSettings: { network: "hysteria", security: "tls", tlsSettings: { serverName: "hy.example.com" }, hysteriaSettings: { version: 2, auth: "hy-secret" } },
+    };
+    mockServerReads([onlineServer], { outbounds: [original] });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "管理" }));
+    const serverDialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
+    await waitFor(() => expect(within(serverDialog).getByText("0.3.0")).toBeInTheDocument());
+    fireEvent.click(within(serverDialog).getByRole("tab", { name: "Xray 设置" }));
+    fireEvent.click(within(serverDialog).getByRole("tab", { name: "出站规则" }));
+    fireEvent.click(await within(serverDialog).findByRole("button", { name: "编辑出站 hy-out" }));
+
+    const editor = await screen.findByRole("dialog", { name: "编辑出站" });
+    expect(within(editor).getByRole("combobox", { name: "出站协议" })).toHaveValue("hysteria");
+    expect(within(editor).getByRole("textbox", { name: "出站目标地址" })).toHaveValue("hy.example.com");
+    expect(within(editor).getByRole("spinbutton", { name: "出站目标端口" })).toHaveValue(8443);
+
+    // Rewriting the outbound through advanced JSON must be recognized
+    // when switching back to the basics form, whatever the protocol.
+    fireEvent.click(within(editor).getByRole("tab", { name: "JSON" }));
+    fireEvent.change(within(editor).getByRole("textbox", { name: "出站高级 JSON" }), {
+      target: { value: JSON.stringify({ tag: "hy-out", protocol: "chitanda", settings: { psk: "0123456789abcdef0123456789abcdef", server: "hk2.example.com:1024", server_id: "hk", transport: "stream" } }) },
+    });
+    fireEvent.click(within(editor).getByRole("tab", { name: "基础设置" }));
+    expect(within(editor).getByRole("combobox", { name: "出站协议" })).toHaveValue("chitanda");
+    expect(within(editor).getByRole("textbox", { name: "出站目标地址" })).toHaveValue("hk2.example.com");
+    expect(within(editor).getByRole("spinbutton", { name: "出站目标端口" })).toHaveValue(1024);
+    expect(within(editor).getByLabelText("Chitanda PSK")).toHaveValue("0123456789abcdef0123456789abcdef");
+    fireEvent.click(within(editor).getByRole("button", { name: "保存并重建" }));
+
+    await waitFor(() => expect(post).toHaveBeenNthCalledWith(1, "/api/admin/remote/outbounds?server_id=11", { action: "remove", tag: "hy-out" }));
+    expect(post).toHaveBeenNthCalledWith(2, "/api/admin/remote/outbounds?server_id=11", {
+      action: "add",
+      outbound: { tag: "hy-out", protocol: "chitanda", settings: { psk: "0123456789abcdef0123456789abcdef", server: "hk2.example.com:1024", server_id: "hk", transport: "stream" } },
+    });
+  });
+
   it("selects a known Shadowsocks method and preserves imported methods", async () => {
     const original = {
       tag: "legacy-ss",

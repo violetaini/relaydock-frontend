@@ -1261,6 +1261,11 @@ type OutboundEditorFields = {
   keepAlive: string;
   mtu: string;
   xhttpMode: string;
+  chitandaTransport: string;
+  chitandaServerID: string;
+  chitandaPath: string;
+  endpointShape: string;
+  credentialPath: string;
   kcpMtu: string;
   kcpTti: string;
   kcpUplinkCapacity: string;
@@ -1270,8 +1275,14 @@ type OutboundEditorFields = {
 };
 
 const xrayOutboundProtocols = [
-  "freedom", "blackhole", "dns", "loopback", "socks", "http", "shadowsocks", "vless", "vmess", "trojan", "wireguard",
+  "freedom", "blackhole", "dns", "loopback", "socks", "http", "shadowsocks", "vless", "vmess", "trojan", "wireguard", "chitanda", "anytls", "hysteria", "snell",
 ] as const;
+const xrayChitandaTransports = ["stream", "h1", "h2", "h3", "auto"];
+// Protocols with a dedicated basics-form builder. Anything else written via
+// advanced JSON (anytls, hysteria, snell, or a future/custom protocol) is
+// recognized generically: endpoint + credential are read from whichever
+// settings shape is present and written back to that same shape.
+const xrayModeledOutboundProtocols = ["freedom", "blackhole", "dns", "loopback", "socks", "http", "shadowsocks", "vless", "vmess", "trojan", "wireguard", "chitanda"];
 
 // QUIC was removed from current Xray transport support. Reality is accepted
 // only by the TCP/RAW, gRPC, and XHTTP stream implementations.
@@ -1318,7 +1329,7 @@ function outboundEditorDefaults(protocol = "freedom"): OutboundEditorFields {
     protocol, tag: "", sendThrough: "", address: "", port: "", id: "", email: "", password: "", method: "aes-128-gcm", encryption: "none", flow: "",
     network: "tcp", security: "none", serverName: "", fingerprint: "chrome", publicKey: "", shortId: "", spiderX: "/", path: "/", host: "", serviceName: "grpc", responseType: "none", domainStrategy: "AsIs",
     socksUser: "", socksPassword: "", secretKey: "", tunnelAddress: "", peerPublicKey: "", peerEndpoint: "", allowedIPs: "0.0.0.0/0, ::/0", keepAlive: "0", mtu: "1420",
-    xhttpMode: "auto", kcpMtu: "1350", kcpTti: "20", kcpUplinkCapacity: "5", kcpDownlinkCapacity: "20", kcpCwndMultiplier: "1", kcpMaxSendingWindow: "2097152",
+    xhttpMode: "auto", chitandaTransport: "", chitandaServerID: "", chitandaPath: "", endpointShape: "", credentialPath: "", kcpMtu: "1350", kcpTti: "20", kcpUplinkCapacity: "5", kcpDownlinkCapacity: "20", kcpCwndMultiplier: "1", kcpMaxSendingWindow: "2097152",
   };
 }
 
@@ -1343,6 +1354,25 @@ function outboundFirstUser(resource: XrayResource): XrayResource {
   const target = outboundFirstVnext(resource);
   const users = Array.isArray(target.users) ? target.users : [];
   return users[0] && typeof users[0] === "object" ? { ...(users[0] as XrayResource) } : {};
+}
+
+// Chitanda outbounds store the endpoint as a single settings.server
+// "host:port" string instead of address/port or servers[]/vnext[].
+function splitOutboundEndpoint(endpoint: string): { address: string; port: string } {
+  const value = endpoint.trim();
+  const bracketed = value.match(/^\[([^\]]+)\](?::(\d+))?$/);
+  if (bracketed) return { address: bracketed[1], port: bracketed[2] ?? "" };
+  const separator = value.lastIndexOf(":");
+  if (separator > 0 && /^\d+$/.test(value.slice(separator + 1))) {
+    return { address: value.slice(0, separator), port: value.slice(separator + 1) };
+  }
+  return { address: value, port: "" };
+}
+
+function joinOutboundEndpoint(address: string, port: string): string {
+  const host = address.trim();
+  const wrapped = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  return `${wrapped}:${port.trim()}`;
 }
 
 function outboundEditorFieldsFrom(resource: XrayResource): OutboundEditorFields {
@@ -1371,15 +1401,73 @@ function outboundEditorFieldsFrom(resource: XrayResource): OutboundEditorFields 
   const direct = settings.address !== undefined && settings.address !== null;
   const target = direct ? settings : protocol === "vless" || protocol === "vmess" ? vnext : server;
   const account = direct ? settings : protocol === "vless" || protocol === "vmess" ? user : server;
+  const generic = !xrayModeledOutboundProtocols.includes(protocol);
+  let endpointShape = "";
+  let genericAddress = "";
+  let genericPort = "";
+  let credentialPath = "";
+  let genericCredential = "";
+  if (generic) {
+    const serverValue = read(settings, "server");
+    const endpointValue = read(settings, "endpoint");
+    if (serverValue) {
+      const split = splitOutboundEndpoint(serverValue);
+      genericAddress = split.address;
+      genericPort = split.port || read(settings, "port");
+      endpointShape = split.port ? "server" : "serverPort";
+    } else if (endpointValue) {
+      const split = splitOutboundEndpoint(endpointValue);
+      genericAddress = split.address;
+      genericPort = split.port || read(settings, "port");
+      endpointShape = split.port ? "endpoint" : "endpointPort";
+    } else if (direct && typeof settings.address === "string") {
+      genericAddress = read(settings, "address");
+      genericPort = read(settings, "port");
+      endpointShape = "address";
+    } else if (read(server, "address")) {
+      genericAddress = read(server, "address");
+      genericPort = read(server, "port");
+      endpointShape = "servers";
+    } else if (read(vnext, "address")) {
+      genericAddress = read(vnext, "address");
+      genericPort = read(vnext, "port");
+      endpointShape = "vnext";
+    }
+    const credentialCandidates: Array<[string, string]> = [
+      ["settings.password", read(settings, "password")],
+      ["settings.psk", read(settings, "psk")],
+      ["settings.auth", read(settings, "auth")],
+      ["settings.uuid", read(settings, "uuid")],
+      ["settings.id", read(settings, "id")],
+      ["servers.password", read(server, "password")],
+      ["servers.psk", read(server, "psk")],
+      ["servers.auth", read(server, "auth")],
+      ["users.id", read(user, "id")],
+      ["users.password", read(user, "password")],
+    ];
+    const found = credentialCandidates.find(([, value]) => value);
+    if (found) {
+      credentialPath = found[0];
+      genericCredential = found[1];
+    }
+  }
+  const chitandaEndpoint = protocol === "chitanda"
+    ? splitOutboundEndpoint(read(settings, "server") || (direct ? joinOutboundEndpoint(read(settings, "address"), read(settings, "port")) : ""))
+    : null;
   return {
     ...fields,
     tag: xrayResourceTag(resource),
     sendThrough: read(resource, "sendThrough"),
-    address: protocol === "loopback" ? read(settings, "inboundTag") : read(target, "address"),
-    port: read(target, "port"),
+    address: protocol === "loopback" ? read(settings, "inboundTag") : chitandaEndpoint ? chitandaEndpoint.address : generic ? genericAddress : read(target, "address"),
+    port: chitandaEndpoint ? chitandaEndpoint.port : generic ? genericPort : read(target, "port"),
+    endpointShape,
+    credentialPath,
     id: read(account, "id") || read(account, "password"),
     email: read(account, "email"),
-    password: read(account, "password"),
+    password: protocol === "chitanda" ? read(settings, "psk") : generic ? genericCredential : read(account, "password"),
+    chitandaTransport: read(settings, "transport"),
+    chitandaServerID: read(settings, "server_id"),
+    chitandaPath: read(settings, "path"),
     method: read(account, "method"),
     encryption: protocol === "vmess" ? read(account, "security") || "auto" : read(account, "encryption") || "none",
     flow: read(account, "flow"),
@@ -1492,6 +1580,92 @@ function buildOutboundFromEditor(fields: OutboundEditorFields, draft: string): X
     else delete settings.mtu;
     parsed.settings = settings;
     delete parsed.streamSettings;
+    return parsed;
+  }
+
+  if (protocol === "chitanda") {
+    if (!fields.address.trim()) throw new Error("目标地址不能为空");
+    const parsedPort = Number(fields.port);
+    if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) throw new Error("目标端口必须在 1 到 65535 之间");
+    if (new TextEncoder().encode(fields.password).length < 32) throw new Error("Chitanda PSK 长度至少需要 32 字节");
+    settings.server = joinOutboundEndpoint(fields.address, fields.port);
+    settings.psk = fields.password;
+    if (fields.chitandaTransport.trim()) settings.transport = fields.chitandaTransport.trim();
+    else delete settings.transport;
+    if (fields.chitandaServerID.trim()) settings.server_id = fields.chitandaServerID.trim();
+    else delete settings.server_id;
+    if (fields.chitandaPath.trim()) settings.path = fields.chitandaPath.trim();
+    else delete settings.path;
+    // Drop shapes from other protocol families so a protocol switch does
+    // not leave a stale servers[]/vnext[]/address behind.
+    delete settings.servers;
+    delete settings.vnext;
+    delete settings.address;
+    delete settings.port;
+    parsed.settings = settings;
+    // streamSettings (TLS for h2/h3/auto) is preserved as-is; the basics
+    // form does not model it, advanced JSON remains the place to edit it.
+    return parsed;
+  }
+  if (!xrayModeledOutboundProtocols.includes(protocol)) {
+    // Generic protocol (anytls/hysteria/snell/custom): write the endpoint
+    // and credential back to the exact settings shape they were read from
+    // and preserve every other field, instead of rebuilding the outbound
+    // as if it were a socks-style one.
+    const address = fields.address.trim();
+    const parsedPort = Number(fields.port);
+    const writeEndpoint = (shape: string) => {
+      if (!address) return;
+      if (shape === "server" || shape === "endpoint") {
+        if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) throw new Error("目标端口必须在 1 到 65535 之间");
+        settings[shape] = joinOutboundEndpoint(address, fields.port);
+      } else if (shape === "serverPort" || shape === "endpointPort") {
+        settings[shape === "serverPort" ? "server" : "endpoint"] = address;
+        if (Number.isInteger(parsedPort) && parsedPort > 0) settings.port = parsedPort;
+        else delete settings.port;
+      } else if (shape === "servers" || shape === "vnext") {
+        const list = Array.isArray(settings[shape]) ? settings[shape].filter((item): item is XrayResource => Boolean(item && typeof item === "object" && !Array.isArray(item))) : [];
+        const first: XrayResource = { ...(list[0] ?? {}), address };
+        if (Number.isInteger(parsedPort) && parsedPort > 0) first.port = parsedPort;
+        settings[shape] = [first, ...list.slice(1)];
+      } else {
+        settings.address = address;
+        if (Number.isInteger(parsedPort) && parsedPort > 0) settings.port = parsedPort;
+        else delete settings.port;
+      }
+    };
+    if (protocolChanged || !fields.endpointShape) {
+      // Creating or switching to this protocol: use the direct shape with
+      // the credential key this protocol family expects.
+      if (address) writeEndpoint("address");
+      const credentialKey = protocol === "hysteria" || protocol === "hysteria2" || protocol === "hy2" ? "auth"
+        : protocol === "snell" ? "psk" : "password";
+      if (fields.password) settings[credentialKey] = fields.password;
+      if (protocol === "hysteria" && settings.version === undefined) settings.version = 2;
+    } else {
+      writeEndpoint(fields.endpointShape);
+      if (fields.credentialPath) {
+        const [scope, key] = fields.credentialPath.split(".");
+        const applyCredential = (holder: XrayResource) => {
+          if (fields.password) holder[key] = fields.password;
+          else delete holder[key];
+        };
+        if (scope === "settings") applyCredential(settings);
+        else if (scope === "servers" || scope === "users") {
+          const listKey = scope === "servers" ? "servers" : "vnext";
+          const list = Array.isArray(settings[listKey]) ? settings[listKey].filter((item): item is XrayResource => Boolean(item && typeof item === "object" && !Array.isArray(item))) : [];
+          const first: XrayResource = { ...(list[0] ?? {}) };
+          if (scope === "users") {
+            const users = Array.isArray(first.users) ? first.users.filter((item): item is XrayResource => Boolean(item && typeof item === "object" && !Array.isArray(item))) : [];
+            const firstUser: XrayResource = { ...(users[0] ?? {}) };
+            applyCredential(firstUser);
+            first.users = [firstUser, ...users.slice(1)];
+          } else applyCredential(first);
+          settings[listKey] = [first, ...list.slice(1)];
+        }
+      }
+    }
+    parsed.settings = settings;
     return parsed;
   }
 
@@ -1638,6 +1812,7 @@ function outboundTargetSummary(resource: XrayResource): string {
     const peer = peers[0] && typeof peers[0] === "object" ? peers[0] as XrayResource : {};
     return String(peer.endpoint || "WireGuard peer");
   }
+  if (typeof settings.server === "string" && settings.server.trim()) return settings.server.trim();
   const direct = settings.address !== undefined && settings.address !== null;
   const target = direct ? settings : protocol === "vless" || protocol === "vmess" ? outboundFirstVnext(resource) : outboundFirstServer(resource);
   const address = String(target.address || "未配置地址");
@@ -1649,7 +1824,7 @@ function outboundTransportSummary(resource: XrayResource): { network: string; se
   const settings = outboundNestedObject(resource, "settings");
   const stream = outboundNestedObject(resource, "streamSettings");
   return {
-    network: String(protocol === "dns" ? settings.network || "tcp" : stream.network || "tcp").toUpperCase(),
+    network: String(protocol === "dns" ? settings.network || "tcp" : protocol === "chitanda" ? settings.transport || stream.network || "tcp" : stream.network || "tcp").toUpperCase(),
     security: String(stream.security || "none").toUpperCase(),
   };
 }
@@ -4889,7 +5064,7 @@ function XrayResourcesWorkbench({ serverId, serverDomain = "", serverIPv4 = "", 
     setWireGuardDraft(newWireGuardInboundDraft());
     setWireGuardCreated(null);
     setTag(secureCreate ? "vless-reality" : xrayResourceTag(value));
-    setProtocol(secureCreate ? "vless" : xrayResourceProtocol(value));
+    setProtocol(secureCreate ? "vless" : kind === "outbound" ? xrayResourceProtocol(value).toLowerCase() : xrayResourceProtocol(value));
     setListen(secureCreate ? "0.0.0.0" : typeof value.listen === "string" ? value.listen : "");
     setPort(secureCreate ? "443" : typeof value.port === "number" || typeof value.port === "string" ? String(value.port) : "");
     setJsonDraft(JSON.stringify(value, null, 2));
@@ -5027,6 +5202,61 @@ function XrayResourcesWorkbench({ serverId, serverDomain = "", serverIPv4 = "", 
           ? "none"
           : current.encryption,
     }));
+  };
+
+  // Advanced JSON is authoritative for shapes the basics form does not
+  // model, so whenever it parses, re-derive the basics fields from it.
+  // That is what makes a JSON-written outbound (any protocol) show up
+  // recognized when switching back to 基础设置.
+  const syncOutboundFromJSON = (text: string) => {
+    try {
+      const candidate = JSON.parse(text) as unknown;
+      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return;
+      const resource = cleanXrayResource(candidate as XrayResource);
+      setTag(xrayResourceTag(resource));
+      setProtocol(xrayResourceProtocol(resource).toLowerCase());
+      setOutboundFields(outboundEditorFieldsFrom(resource));
+    } catch {
+      // Incomplete JSON while typing: keep the last recognized fields.
+    }
+  };
+  const selectOutboundTab = (tab: OutboundEditorTab) => {
+    if (tab === outboundEditorTab) return;
+    if (tab === "basics") {
+      syncOutboundFromJSON(jsonDraft);
+    } else {
+      try {
+        setJsonDraft(JSON.stringify(buildOutboundFromEditor({ ...outboundFields, tag, protocol }, jsonDraft), null, 2));
+      } catch {
+        // Basics are incomplete; show the JSON as-is rather than blocking.
+      }
+    }
+    setOutboundEditorTab(tab);
+  };
+  const syncInboundFromJSON = (text: string) => {
+    // Field-level diff against the previous draft: only values that
+    // actually changed inside the JSON overwrite the top fields, so an
+    // edit made in the top fields is not clobbered by stale JSON.
+    try {
+      const candidate = JSON.parse(text) as unknown;
+      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return;
+      const resource = cleanXrayResource(candidate as XrayResource);
+      let previous: XrayResource = {};
+      try {
+        const parsedPrevious = JSON.parse(jsonDraft) as unknown;
+        if (parsedPrevious && typeof parsedPrevious === "object" && !Array.isArray(parsedPrevious)) previous = cleanXrayResource(parsedPrevious as XrayResource);
+      } catch { /* previous draft was incomplete */ }
+      if (xrayResourceTag(resource) !== xrayResourceTag(previous)) setTag(xrayResourceTag(resource));
+      if (xrayResourceProtocol(resource) !== xrayResourceProtocol(previous)) setProtocol(xrayResourceProtocol(resource));
+      const listen = typeof resource.listen === "string" ? resource.listen : "";
+      const previousListen = typeof previous.listen === "string" ? previous.listen : "";
+      if (listen !== previousListen) setListen(listen);
+      const port = typeof resource.port === "number" || typeof resource.port === "string" ? String(resource.port) : "";
+      const previousPort = typeof previous.port === "number" || typeof previous.port === "string" ? String(previous.port) : "";
+      if (port !== previousPort) setPort(port);
+    } catch {
+      // Incomplete JSON while typing: keep the last recognized fields.
+    }
   };
 
   const securePreview = useMemo(() => {
@@ -5323,10 +5553,10 @@ function XrayResourcesWorkbench({ serverId, serverDomain = "", serverIPv4 = "", 
           </>}
           <details className="secure-inbound-preview"><summary>查看生成的 Xray JSON</summary>{securePreview ? <textarea className="service-code-editor xray-resource-json" aria-label="生成的入站 JSON" readOnly value={securePreview} /> : <small>字段与密钥完整后显示最终配置</small>}</details>
         </> : kind === "outbound" ? <>
-          <div className="xray-editor-tabs" role="tablist" aria-label="出站编辑模式"><button type="button" role="tab" aria-selected={outboundEditorTab === "basics"} className={outboundEditorTab === "basics" ? "is-active" : ""} onClick={() => setOutboundEditorTab("basics")}>基础设置</button><button type="button" role="tab" aria-selected={outboundEditorTab === "json"} className={outboundEditorTab === "json" ? "is-active" : ""} onClick={() => setOutboundEditorTab("json")}>JSON</button></div>
-          <div className="form-grid two"><Field label="Tag"><input required aria-label="出站 Tag" value={tag} onChange={(event) => { setTag(event.target.value); setOutboundField("tag", event.target.value); }} placeholder="unique-tag" /></Field><Field label="协议"><select aria-label="出站协议" value={protocol} onChange={(event) => selectOutboundProtocol(event.target.value)}><option value="">选择协议</option>{xrayOutboundProtocols.map((value) => <option key={value} value={value}>{value}</option>)}</select></Field></div>
+          <div className="xray-editor-tabs" role="tablist" aria-label="出站编辑模式"><button type="button" role="tab" aria-selected={outboundEditorTab === "basics"} className={outboundEditorTab === "basics" ? "is-active" : ""} onClick={() => selectOutboundTab("basics")}>基础设置</button><button type="button" role="tab" aria-selected={outboundEditorTab === "json"} className={outboundEditorTab === "json" ? "is-active" : ""} onClick={() => selectOutboundTab("json")}>JSON</button></div>
+          <div className="form-grid two"><Field label="Tag"><input required aria-label="出站 Tag" value={tag} onChange={(event) => { setTag(event.target.value); setOutboundField("tag", event.target.value); }} placeholder="unique-tag" /></Field><Field label="协议"><select aria-label="出站协议" value={protocol} onChange={(event) => selectOutboundProtocol(event.target.value)}><option value="">选择协议</option>{protocol && !(xrayOutboundProtocols as readonly string[]).includes(protocol) ? <option value={protocol}>{protocol}（当前配置）</option> : null}{xrayOutboundProtocols.map((value) => <option key={value} value={value}>{value}</option>)}</select></Field></div>
           {outboundEditorTab === "basics" ? <>
-            <div className="form-grid two"><Field label="Send through" hint="可选，本地出站地址"><input aria-label="出站 Send through" value={outboundFields.sendThrough} onChange={(event) => setOutboundField("sendThrough", event.target.value)} placeholder="local IP" /></Field>{["freedom", "blackhole", "dns", "loopback", "wireguard"].includes(protocol) ? <Field label={protocol === "loopback" ? "Inbound tag" : "说明"} hint={protocol === "loopback" ? "将流量回送到指定入站" : protocol === "wireguard" ? "连接目标请在下方 Peer endpoint 填写" : "此协议无需远端地址"}><input aria-label={protocol === "loopback" ? "Loopback 入站 Tag" : "出站说明"} value={protocol === "loopback" ? outboundFields.address : ""} onChange={(event) => protocol === "loopback" && setOutboundField("address", event.target.value)} placeholder={protocol === "loopback" ? "inbound-tag" : "由协议决定"} disabled={protocol !== "loopback"} /></Field> : <Field label="目标地址"><input required aria-label="出站目标地址" value={outboundFields.address} onChange={(event) => setOutboundField("address", event.target.value)} placeholder="server.example.com" /></Field>}</div>
+            <div className="form-grid two"><Field label="Send through" hint="可选，本地出站地址"><input aria-label="出站 Send through" value={outboundFields.sendThrough} onChange={(event) => setOutboundField("sendThrough", event.target.value)} placeholder="local IP" /></Field>{["freedom", "blackhole", "dns", "loopback", "wireguard"].includes(protocol) ? <Field label={protocol === "loopback" ? "Inbound tag" : "说明"} hint={protocol === "loopback" ? "将流量回送到指定入站" : protocol === "wireguard" ? "连接目标请在下方 Peer endpoint 填写" : "此协议无需远端地址"}><input aria-label={protocol === "loopback" ? "Loopback 入站 Tag" : "出站说明"} value={protocol === "loopback" ? outboundFields.address : ""} onChange={(event) => protocol === "loopback" && setOutboundField("address", event.target.value)} placeholder={protocol === "loopback" ? "inbound-tag" : "由协议决定"} disabled={protocol !== "loopback"} /></Field> : <Field label="目标地址"><input required={["socks", "http", "shadowsocks", "vless", "vmess", "trojan", "chitanda"].includes(protocol) || Boolean(outboundFields.endpointShape)} aria-label="出站目标地址" value={outboundFields.address} onChange={(event) => setOutboundField("address", event.target.value)} placeholder="server.example.com" /></Field>}</div>
             {["freedom"].includes(protocol) ? <Field label="Freedom 域名策略"><select aria-label="Freedom 域名策略（出站）" value={outboundFields.domainStrategy} onChange={(event) => setOutboundField("domainStrategy", event.target.value)}><option>AsIs</option><option>UseIP</option><option>UseIPv4</option><option>UseIPv6</option><option>ForceIPv4</option><option>ForceIPv6</option></select></Field> : null}
             {["blackhole"].includes(protocol) ? <Field label="响应类型"><select aria-label="Blackhole 响应类型" value={outboundFields.responseType} onChange={(event) => setOutboundField("responseType", event.target.value)}><option value="none">无</option><option value="http">HTTP 403</option></select></Field> : null}
             {["dns"].includes(protocol) ? <div className="form-grid three"><Field label="DNS 地址"><input aria-label="DNS 出站地址" value={outboundFields.address} onChange={(event) => setOutboundField("address", event.target.value)} placeholder="1.1.1.1" /></Field><Field label="端口"><input type="number" min="1" max="65535" aria-label="DNS 出站端口" value={outboundFields.port} onChange={(event) => setOutboundField("port", event.target.value)} placeholder="53" /></Field><Field label="网络"><select aria-label="DNS 出站网络" value={outboundFields.network} onChange={(event) => setOutboundField("network", event.target.value)}><option value="tcp">TCP</option><option value="udp">UDP</option></select></Field></div> : null}
@@ -5343,12 +5573,14 @@ function XrayResourcesWorkbench({ serverId, serverDomain = "", serverIPv4 = "", 
             {outboundFields.security === "tls" || outboundFields.security === "reality" ? <div className="form-grid two"><Field label="Server name / SNI"><input aria-label="出站 Server name" value={outboundFields.serverName} onChange={(event) => setOutboundField("serverName", event.target.value)} placeholder={outboundFields.address || "example.com"} /></Field><Field label="Fingerprint"><><input list={`xray-fingerprints-${serverId}`} aria-label="出站 Fingerprint" value={outboundFields.fingerprint} onChange={(event) => setOutboundField("fingerprint", event.target.value)} /><datalist id={`xray-fingerprints-${serverId}`}>{xrayFingerprints.filter((fingerprint) => outboundFields.security !== "reality" || fingerprint !== "unsafe").map((fingerprint) => <option key={fingerprint} value={fingerprint} />)}</datalist></></Field></div> : null}
             {outboundFields.security === "reality" ? <div className="form-grid three"><Field label="Public key" hint="43 位 X25519 公钥"><input required aria-label="出站 Reality Public key" value={outboundFields.publicKey} onChange={(event) => setOutboundField("publicKey", event.target.value)} /></Field><Field label="Short ID" hint="可留空；填写时为偶数长度十六进制"><input aria-label="出站 Reality Short ID" value={outboundFields.shortId} onChange={(event) => setOutboundField("shortId", event.target.value)} /></Field><Field label="Spider X"><input aria-label="出站 Reality Spider X" value={outboundFields.spiderX} onChange={(event) => setOutboundField("spiderX", event.target.value)} /></Field></div> : null}
             {protocol === "wireguard" ? <><div className="form-grid two"><Field label="Secret key" hint="64 位十六进制或 32 字节 Base64 密钥"><input type="password" required aria-label="WireGuard Secret key" value={outboundFields.secretKey} onChange={(event) => setOutboundField("secretKey", event.target.value)} /></Field><Field label="隧道地址" hint="多个地址用逗号分隔"><input aria-label="WireGuard 隧道地址" value={outboundFields.tunnelAddress} onChange={(event) => setOutboundField("tunnelAddress", event.target.value)} placeholder="10.0.0.2/32" /></Field></div><div className="form-grid two"><Field label="Peer public key" hint="保留原有预共享密钥与其他 Peer"><input required aria-label="WireGuard Peer public key" value={outboundFields.peerPublicKey} onChange={(event) => setOutboundField("peerPublicKey", event.target.value)} /></Field><Field label="Peer endpoint" hint="IPv6 使用 [address]:port"><input required aria-label="WireGuard Peer endpoint" value={outboundFields.peerEndpoint} onChange={(event) => setOutboundField("peerEndpoint", event.target.value)} placeholder="host:51820" /></Field></div><div className="form-grid three"><Field label="Allowed IPs"><input aria-label="WireGuard Allowed IPs" value={outboundFields.allowedIPs} onChange={(event) => setOutboundField("allowedIPs", event.target.value)} /></Field><Field label="Keepalive"><input type="number" min="0" max="4294967295" aria-label="WireGuard Keepalive" value={outboundFields.keepAlive} onChange={(event) => setOutboundField("keepAlive", event.target.value)} /></Field><Field label="MTU"><input type="number" min="576" max="9000" aria-label="WireGuard 出站 MTU" value={outboundFields.mtu} onChange={(event) => setOutboundField("mtu", event.target.value)} /></Field></div></> : null}
+            {protocol === "chitanda" ? <><div className="form-grid two"><Field label="端口"><input type="number" min="1" max="65535" required aria-label="出站目标端口" value={outboundFields.port} onChange={(event) => setOutboundField("port", event.target.value)} placeholder="28443" /></Field><Field label="传输模式"><select aria-label="Chitanda 传输模式" value={outboundFields.chitandaTransport} onChange={(event) => setOutboundField("chitandaTransport", event.target.value)}><option value="">未设置（核心默认）</option>{outboundFields.chitandaTransport && !xrayChitandaTransports.includes(outboundFields.chitandaTransport) ? <option value={outboundFields.chitandaTransport}>{outboundFields.chitandaTransport}（当前配置）</option> : null}{xrayChitandaTransports.map((value) => <option key={value} value={value}>{value}</option>)}</select></Field></div><Field label="PSK" hint="至少 32 字节，与对端入站一致"><input type="password" required aria-label="Chitanda PSK" value={outboundFields.password} onChange={(event) => setOutboundField("password", event.target.value)} /></Field><div className="form-grid two"><Field label="Server ID" hint="可选，与对端 server_id 一致"><input aria-label="Chitanda Server ID" value={outboundFields.chitandaServerID} onChange={(event) => setOutboundField("chitandaServerID", event.target.value)} placeholder="hk" /></Field><Field label="Path" hint="可选，h2/h3/auto 使用"><input aria-label="Chitanda Path" value={outboundFields.chitandaPath} onChange={(event) => setOutboundField("chitandaPath", event.target.value)} placeholder="/api/v1/sync" /></Field></div></> : null}
+            {protocol && !xrayModeledOutboundProtocols.includes(protocol) ? <><div className="form-grid two"><Field label="端口"><input type="number" min="1" max="65535" required={Boolean(outboundFields.endpointShape)} aria-label="出站目标端口" value={outboundFields.port} onChange={(event) => setOutboundField("port", event.target.value)} placeholder="443" /></Field><Field label="密码 / 认证" hint="按原配置的字段写回，其余字段在高级 JSON 中编辑并原样保留"><input type="password" aria-label="出站密码" value={outboundFields.password} onChange={(event) => setOutboundField("password", event.target.value)} /></Field></div></> : null}
           </> : null}
           <details className="xray-advanced-disclosure" open={outboundEditorTab === "json"}><summary>高级 JSON（可选）</summary><Field label="高级 JSON" hint="用于保留协议尚未覆盖的 Xray 字段；基础字段保存时会覆盖同名字段。"><textarea className="service-code-editor xray-resource-json" aria-label="出站高级 JSON" spellCheck={false} value={jsonDraft} onChange={(event) => { setJsonDraft(event.target.value); setOutboundEditorTab("json"); }} /></Field></details>
         </> : <>
           <div className="form-grid two"><Field label="Tag"><input required aria-label={`${label} Tag`} value={tag} onChange={(event) => setTag(event.target.value)} placeholder="vless-in" /></Field><Field label="协议"><select aria-label={`${label}协议`} value={protocol} onChange={(event) => setProtocol(event.target.value)}>{protocol && !protocols.includes(protocol) ? <option value={protocol}>{protocol}</option> : null}{protocols.map((value) => <option key={value} value={value}>{value}</option>)}</select></Field></div>
           <div className="form-grid two"><Field label="监听地址"><input aria-label="入站监听地址" value={listen} onChange={(event) => setListen(event.target.value)} placeholder="0.0.0.0" /></Field><div className="port-field-group"><Field label="监听端口"><input type="number" min="1" max="65535" required aria-label="入站监听端口" value={port} onChange={(event) => setPort(event.target.value)} /></Field>{kind === "inbound" ? <PortCheckHint state={inboundPortCheck} /> : null}</div></div>
-          <Field label="高级 JSON" hint="可配置完整 Xray 入站字段；必须是单个对象。"><textarea className="service-code-editor xray-resource-json" aria-label={`${label}高级 JSON`} spellCheck={false} value={jsonDraft} onChange={(event) => setJsonDraft(event.target.value)} /></Field>
+          <Field label="高级 JSON" hint="可配置完整 Xray 入站字段；必须是单个对象。"><textarea className="service-code-editor xray-resource-json" aria-label={`${label}高级 JSON`} spellCheck={false} value={jsonDraft} onChange={(event) => { setJsonDraft(event.target.value); if (kind === "inbound") syncInboundFromJSON(event.target.value); }} /></Field>
         </>}
         <div className="dialog-actions"><Button type="button" variant="secondary" onClick={closeEditor} disabled={working}>取消</Button><Button type="submit" disabled={working || (kind === "inbound" && isPortCheckBlocking(inboundPortCheck)) || (creationPreset === "reality" && keyWorking !== "") || (creationPreset === "wireguard" && wireGuardKeyWorking) || (creationPreset === "trojan" && trojanDraft.combination === "tcp-reality" && trojanKeyWorking)}>{working ? <Spinner label="正在保存" /> : <><Check size={16} />{editor.mode === "edit" ? "保存并重建" : `创建${label}`}</>}</Button></div>
       </form>}

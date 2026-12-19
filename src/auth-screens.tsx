@@ -432,7 +432,7 @@ export function PublicProbeScreen({
     if (typeof document !== "undefined" && document.documentElement.dataset.theme === "light") {
       return "light";
     }
-    const saved = typeof localStorage !== "undefined" ? localStorage.getItem("arcway-theme") : null;
+    const saved = typeof localStorage !== "undefined" ? localStorage.getItem("relaydock-theme") : null;
     return saved === "light" ? "light" : "dark";
   });
 
@@ -453,7 +453,7 @@ export function PublicProbeScreen({
       document.documentElement.style.colorScheme = next;
     }
     if (typeof localStorage !== "undefined") {
-      localStorage.setItem("arcway-theme", next);
+      localStorage.setItem("relaydock-theme", next);
     }
   };
 
@@ -984,13 +984,13 @@ function Turnstile({ siteKey, onToken }: { siteKey: string; onToken: (token: str
     if (window.turnstile) {
       render();
     } else {
-      const existing = document.querySelector<HTMLScriptElement>("script[data-arcway-turnstile]");
+      const existing = document.querySelector<HTMLScriptElement>("script[data-relaydock-turnstile]");
       script = existing ?? document.createElement("script");
       if (!existing) {
         script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
         script.async = true;
         script.defer = true;
-        script.dataset.arcwayTurnstile = "true";
+        script.dataset.relaydockTurnstile = "true";
         document.head.appendChild(script);
       }
       script.addEventListener("load", render, { once: true });
@@ -1006,7 +1006,7 @@ function Turnstile({ siteKey, onToken }: { siteKey: string; onToken: (token: str
     };
   }, [attempt, siteKey, onToken]);
   const retry = () => {
-    if (!window.turnstile) document.querySelector<HTMLScriptElement>("script[data-arcway-turnstile]")?.remove();
+    if (!window.turnstile) document.querySelector<HTMLScriptElement>("script[data-relaydock-turnstile]")?.remove();
     setAttempt((value) => value + 1);
   };
   return <div className="turnstile-field"><div className="turnstile-slot" ref={ref} />{loadError ? <ErrorState message={loadError} onRetry={retry} /> : null}</div>;

@@ -1811,7 +1811,7 @@ export function TemplatesWorkbenchPage({ notify = noNotify }: ContentPageProps) 
 }
 
 function VisualTemplateDialog({ editFilename, canEdit = true, onClose, onComplete }: { editFilename?: string; canEdit?: boolean; onClose: () => void; onComplete: () => void }) {
-  const storageKey = "arcway:visual-template-draft:v1";
+  const storageKey = "relaydock:visual-template-draft:v1";
   const restoredRef = useRef(false);
   const [draft, setDraft] = useState<VisualTemplateDraft>(() => {
     if (editFilename) return { ...defaultVisualDraft(), filename: editFilename };

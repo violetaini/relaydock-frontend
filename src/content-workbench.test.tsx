@@ -210,7 +210,7 @@ describe("content workbench templates", () => {
   });
 
   it("restores a valid visual template draft from local storage", async () => {
-    window.localStorage.setItem("arcway:visual-template-draft:v1", JSON.stringify({
+    window.localStorage.setItem("relaydock:visual-template-draft:v1", JSON.stringify({
       version: 1,
       filename: "recovered.yaml",
       dnsMode: "off",
@@ -260,7 +260,7 @@ describe("content workbench templates", () => {
   });
 
   it("clearly rejects a restored draft whose Provider no longer exists", async () => {
-    window.localStorage.setItem("arcway:visual-template-draft:v1", JSON.stringify({
+    window.localStorage.setItem("relaydock:visual-template-draft:v1", JSON.stringify({
       version: 1,
       filename: "provider.yaml",
       dnsMode: "off",

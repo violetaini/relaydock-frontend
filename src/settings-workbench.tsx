@@ -1446,7 +1446,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         throw new Error("无法连接后端，请检查网络或服务状态");
       }
       if (!response.ok) {
-        if (response.status === 401) window.dispatchEvent(new CustomEvent("arcway:unauthorized"));
+        if (response.status === 401) window.dispatchEvent(new CustomEvent("relaydock:unauthorized"));
         throw await updateResponseError(response);
       }
       if (!response.body) throw new Error("浏览器无法读取流式更新进度，请改用命令行更新");

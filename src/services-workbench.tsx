@@ -1843,7 +1843,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StatusFilter>(() => focusServer === "offline" || focusServer === "xray" ? focusServer : "all");
-  const [view, setView] = useState<ViewMode>(() => localStorage.getItem("arcway-services-view") === "list" ? "list" : "cards");
+  const [view, setView] = useState<ViewMode>(() => localStorage.getItem("relaydock-services-view") === "list" ? "list" : "cards");
   const [selected, setSelected] = useState<number[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [sharedOpen, setSharedOpen] = useState(false);
@@ -2120,7 +2120,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
 
   const changeView = (next: ViewMode) => {
     setView(next);
-    localStorage.setItem("arcway-services-view", next);
+    localStorage.setItem("relaydock-services-view", next);
   };
 
   const revealCredentials = async (server: ManagedServer) => {

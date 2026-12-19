@@ -246,7 +246,7 @@ export function UserPortal({
   const [copiedFormat, setCopiedFormat] = useState<string | null>(null);
 
   const [theme, setTheme] = useState<ThemeMode>(() =>
-    normalizeThemeMode(typeof window !== "undefined" ? localStorage.getItem("arcway-theme") : null)
+    normalizeThemeMode(typeof window !== "undefined" ? localStorage.getItem("relaydock-theme") : null)
   );
 
   const notify = useCallback((message: string, tone: "success" | "error" = "success") => {
@@ -292,7 +292,7 @@ export function UserPortal({
   const toggleTheme = () => {
     const next = nextThemeMode(theme);
     setTheme(next);
-    localStorage.setItem("arcway-theme", next);
+    localStorage.setItem("relaydock-theme", next);
     document.documentElement.setAttribute("data-theme", next === "dark" ? "dark" : "light");
   };
 

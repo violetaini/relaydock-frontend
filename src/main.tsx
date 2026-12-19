@@ -15,10 +15,10 @@ type BootState = "loading" | "setup" | "login" | "ready" | "error";
 // Keep the unauthenticated status page as responsive as Komari's default
 // live stream without changing the dashboard or Agent reporting cadence.
 const publicProbeRefreshIntervalMs = 1_000;
-const preloadRecoveryKey = "arcway-preload-recovery-at";
+const preloadRecoveryKey = "relaydock-preload-recovery-at";
 const preloadRecoveryWindowMs = 60_000;
-const PROBE_CACHE_KEY = "arcway-public-probe-cache";
-const BRANDING_CACHE_KEY = "arcway-branding-cache";
+const PROBE_CACHE_KEY = "relaydock-public-probe-cache";
+const BRANDING_CACHE_KEY = "relaydock-branding-cache";
 
 function loadCachedBranding(): Branding {
   if (typeof window !== "undefined") {
@@ -27,7 +27,7 @@ function loadCachedBranding(): Branding {
       if (saved) {
         return normalizeBranding(JSON.parse(saved));
       }
-      const savedFont = localStorage.getItem("arcway-font-preset");
+      const savedFont = localStorage.getItem("relaydock-font-preset");
       if (savedFont) {
         return { ...DEFAULT_BRANDING, font_preset: savedFont };
       }
@@ -277,7 +277,7 @@ export function App() {
       setBranding(nextBranding);
       try {
         localStorage.setItem(BRANDING_CACHE_KEY, JSON.stringify(nextBranding));
-        localStorage.setItem("arcway-font-preset", nextBranding.font_preset || "default");
+        localStorage.setItem("relaydock-font-preset", nextBranding.font_preset || "default");
       } catch {}
       setWallpaper(wallpaperResponse.login_wallpaper?.trim() ?? "");
       setBrandingReady(true);
@@ -436,8 +436,8 @@ export function App() {
       location.hash = "/login";
       setState("login");
     };
-    window.addEventListener("arcway:unauthorized", unauthorized);
-    return () => window.removeEventListener("arcway:unauthorized", unauthorized);
+    window.addEventListener("relaydock:unauthorized", unauthorized);
+    return () => window.removeEventListener("relaydock:unauthorized", unauthorized);
   }, [state]);
 
   const onLogin = (session: Session) => {

@@ -236,9 +236,9 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
   const [isPending, startTransition] = useTransition();
   const [switchingTarget, setSwitchingTarget] = useState<PageKey | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => normalizeThemeMode(localStorage.getItem("arcway-theme")));
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => normalizeThemeMode(localStorage.getItem("relaydock-theme")));
   const [theme, setTheme] = useState<Theme>(() => document.documentElement.dataset.theme === "dark" ? "dark" : "light");
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => localStorage.getItem("arcway-layout") === "side" ? "side" : "top");
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => localStorage.getItem("relaydock-layout") === "side" ? "side" : "top");
   const [toast, setToast] = useState<ToastState | null>(null);
   const [userPages, setUserPages] = useState<string[] | null>(profile.is_admin ? [] : null);
   const [permissionsError, setPermissionsError] = useState("");
@@ -263,10 +263,10 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
         .catch(() => {});
     };
     syncMonitoringNav();
-    window.addEventListener("arcway:plugins-changed", syncMonitoringNav);
+    window.addEventListener("relaydock:plugins-changed", syncMonitoringNav);
     return () => {
       cancelled = true;
-      window.removeEventListener("arcway:plugins-changed", syncMonitoringNav);
+      window.removeEventListener("relaydock:plugins-changed", syncMonitoringNav);
     };
   }, [profile.is_admin]);
   const publicProbeURL = useMemo(() => {
@@ -292,8 +292,8 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
       const detail = (event as CustomEvent<Partial<Profile>>).detail;
       if (detail) setIdentity((current) => ({ ...current, ...detail }));
     };
-    window.addEventListener("arcway:profile-updated", updateIdentity);
-    return () => window.removeEventListener("arcway:profile-updated", updateIdentity);
+    window.addEventListener("relaydock:profile-updated", updateIdentity);
+    return () => window.removeEventListener("relaydock:profile-updated", updateIdentity);
   }, []);
 
   useEffect(() => {
@@ -414,7 +414,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
   const toggleTheme = () => {
     const next = nextThemeMode(themeMode);
     setThemeMode(next);
-    localStorage.setItem("arcway-theme", next);
+    localStorage.setItem("relaydock-theme", next);
   };
 
   const themeLabel = themeMode === "light"
@@ -427,7 +427,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
   const toggleLayout = () => {
     const next = layoutMode === "top" ? "side" : "top";
     setLayoutMode(next);
-    localStorage.setItem("arcway-layout", next);
+    localStorage.setItem("relaydock-layout", next);
   };
 
   const notify = (message: string, tone: ToastState["tone"] = "success") => setToast({ message, tone });

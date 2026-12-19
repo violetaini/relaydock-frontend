@@ -1,4 +1,48 @@
-const TOKEN_KEY = "arcway-session-token";
+const TOKEN_KEY = "relaydock-session-token";
+
+// One-time migration of pre-rename (arcway-*) browser storage keys.
+// Copies each legacy value to its relaydock-* key (unless already set)
+// and removes the legacy key, so upgrades keep the session and prefs.
+const LEGACY_STORAGE_KEYS = [
+  "session-token",
+  "theme",
+  "layout",
+  "font-preset",
+  "tw-flag-style",
+  "services-view",
+  "nodes-view-mode",
+  "public-probe-cache",
+  "preload-recovery-at",
+  "branding-cache",
+];
+
+export function migrateLegacyStorageKeys(): void {
+  if (typeof window === "undefined") return;
+  for (const store of [window.localStorage, window.sessionStorage]) {
+    try {
+      for (const suffix of LEGACY_STORAGE_KEYS) {
+        const legacy = store.getItem(`arcway-${suffix}`);
+        if (legacy !== null) {
+          if (store.getItem(`relaydock-${suffix}`) === null) {
+            store.setItem(`relaydock-${suffix}`, legacy);
+          }
+          store.removeItem(`arcway-${suffix}`);
+        }
+      }
+      const legacyDraft = store.getItem("arcway:visual-template-draft:v1");
+      if (legacyDraft !== null) {
+        if (store.getItem("relaydock:visual-template-draft:v1") === null) {
+          store.setItem("relaydock:visual-template-draft:v1", legacyDraft);
+        }
+        store.removeItem("arcway:visual-template-draft:v1");
+      }
+    } catch {
+      // Storage unavailable (private mode etc.); nothing to migrate.
+    }
+  }
+}
+
+migrateLegacyStorageKeys();
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
 export class ApiError extends Error {
@@ -137,7 +181,7 @@ export async function request<T>(path: string, init: RequestInit = {}, options: 
         ? body
         : body?.error ?? body?.message ?? `请求失败 (${response.status})`;
       if (response.status === 401 && !options.suppressUnauthorizedEvent) {
-        window.dispatchEvent(new CustomEvent("arcway:unauthorized"));
+        window.dispatchEvent(new CustomEvent("relaydock:unauthorized"));
       }
       throw new ApiError(message, response.status);
     }
@@ -158,7 +202,7 @@ export async function requestStream(path: string, init: RequestInit = {}, option
         ? payload
         : payload?.error ?? payload?.message ?? `请求失败 (${response.status})`;
       if (response.status === 401 && !options.suppressUnauthorizedEvent) {
-        window.dispatchEvent(new CustomEvent("arcway:unauthorized"));
+        window.dispatchEvent(new CustomEvent("relaydock:unauthorized"));
       }
       throw new ApiError(message || `请求失败 (${response.status})`, response.status);
     }

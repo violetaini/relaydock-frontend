@@ -1,11 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, getToken, openDashboardSocket, setToken } from "./api";
+import { api, getToken, migrateLegacyStorageKeys, openDashboardSocket, setToken } from "./api";
 
 describe("api client", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it("migrates legacy arcway storage keys", () => {
+    localStorage.setItem("arcway-session-token", "legacy-token");
+    localStorage.setItem("arcway-theme", "dark");
+    localStorage.setItem("relaydock-theme", "light");
+    migrateLegacyStorageKeys();
+    expect(getToken()).toBe("legacy-token");
+    expect(localStorage.getItem("arcway-session-token")).toBeNull();
+    expect(localStorage.getItem("relaydock-theme")).toBe("light");
+    expect(localStorage.getItem("arcway-theme")).toBeNull();
   });
 
   it("stores and clears the session token", () => {
@@ -17,8 +28,8 @@ describe("api client", () => {
 
   it("uses session storage when remember-me is disabled", () => {
     setToken("session-only", false);
-    expect(sessionStorage.getItem("arcway-session-token")).toBe("session-only");
-    expect(localStorage.getItem("arcway-session-token")).toBeNull();
+    expect(sessionStorage.getItem("relaydock-session-token")).toBe("session-only");
+    expect(localStorage.getItem("relaydock-session-token")).toBeNull();
     expect(getToken()).toBe("session-only");
   });
 
@@ -47,7 +58,7 @@ describe("api client", () => {
 
   it("does not expire the session when an authenticated challenge rejects its input", async () => {
     const unauthorized = vi.fn();
-    window.addEventListener("arcway:unauthorized", unauthorized);
+    window.addEventListener("relaydock:unauthorized", unauthorized);
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "invalid 2FA code" }), {
       status: 401,
       headers: { "content-type": "application/json" },
@@ -56,7 +67,7 @@ describe("api client", () => {
     await expect(api.post("/api/user/2fa/verify-setup", { code: "000000" }, { suppressUnauthorizedEvent: true }))
       .rejects.toEqual(expect.objectContaining({ status: 401, message: "invalid 2FA code" }));
     expect(unauthorized).not.toHaveBeenCalled();
-    window.removeEventListener("arcway:unauthorized", unauthorized);
+    window.removeEventListener("relaydock:unauthorized", unauthorized);
   });
 
   it("reports dashboard socket connectivity, reconnects with backoff and stops after cleanup", async () => {

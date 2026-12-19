@@ -10,7 +10,7 @@ vi.hoisted(() => {
 
 afterEach(() => {
   cleanup();
-  document.querySelectorAll("script[data-arcway-turnstile]").forEach((script) => script.remove());
+  document.querySelectorAll("script[data-relaydock-turnstile]").forEach((script) => script.remove());
   delete window.turnstile;
   vi.restoreAllMocks();
 });
@@ -47,7 +47,7 @@ describe("login screen resilience", () => {
     const login = await screen.findByRole("button", { name: "登录" });
     expect(login).toBeDisabled();
     const script = await waitFor(() => {
-      const candidate = document.querySelector<HTMLScriptElement>("script[data-arcway-turnstile]");
+      const candidate = document.querySelector<HTMLScriptElement>("script[data-relaydock-turnstile]");
       expect(candidate).not.toBeNull();
       return candidate;
     });

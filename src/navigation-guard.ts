@@ -1,4 +1,4 @@
-export const NAVIGATION_REQUEST_EVENT = "arcway:navigation-request";
+export const NAVIGATION_REQUEST_EVENT = "relaydock:navigation-request";
 
 export interface NavigationRequestDetail {
   proceed: () => void;

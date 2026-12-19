@@ -22,7 +22,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function encryptedBackup(name = "arcway.zip.enc", magic = "RLDKBKP1") {
+function encryptedBackup(name = "relaydock.zip.enc", magic = "RLDKBKP1") {
   const bytes = new Uint8Array(64);
   bytes.set(new TextEncoder().encode(magic));
   return new File([bytes], name, { type: "application/octet-stream" });
@@ -46,7 +46,7 @@ function installDownloadMocks(body = "download") {
 
 describe("backup operations", () => {
   it("downloads an encrypted backup with the passphrase and session headers", async () => {
-    window.localStorage.setItem("arcway-session-token", "admin-token");
+    window.localStorage.setItem("relaydock-session-token", "admin-token");
     const { click, fetchMock } = installDownloadMocks();
     const notify = vi.fn();
     render(<BackupPanel notify={notify} />);
@@ -86,7 +86,7 @@ describe("backup operations", () => {
     expect(path).toBe("/api/admin/backup/restore");
     expect(init).toEqual(expect.objectContaining({ method: "POST", body: expect.any(FormData) }));
     const form = init.body as FormData;
-    expect((form.get("backup") as File).name).toBe("arcway.zip.enc");
+    expect((form.get("backup") as File).name).toBe("relaydock.zip.enc");
     expect(form.get("passphrase")).toBe("strong-passphrase");
     expect(notify).toHaveBeenCalledWith("恢复成功");
   });
@@ -131,7 +131,7 @@ describe("main controller debug logs", () => {
   });
 
   it("stops capture before downloading the one-time server file", async () => {
-    window.localStorage.setItem("arcway-session-token", "user-token");
+    window.localStorage.setItem("relaydock-session-token", "user-token");
     installDownloadMocks("debug log");
     vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
       if (path === "/api/user/debug/status") return { enabled: true, log_path: "data/logs/log_admin.txt" } as T;

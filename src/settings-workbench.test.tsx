@@ -635,7 +635,7 @@ describe("settings workbench", () => {
       },
       "/api/admin/update/status": { current_version: "0.6.0" },
     });
-    localStorage.setItem("arcway-session-token", "admin-session");
+    localStorage.setItem("relaydock-session-token", "admin-session");
     const encoder = new TextEncoder();
     const reader = {
       read: vi.fn()

@@ -934,7 +934,7 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
   const [error, setError] = useState("");
   const [viewMode, setViewMode] = useState<"nodes" | "servers">(() => {
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("arcway-nodes-view-mode");
+      const saved = localStorage.getItem("relaydock-nodes-view-mode");
       if (saved === "servers" || saved === "nodes") return saved;
     }
     return "nodes";
@@ -1271,7 +1271,7 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
     setViewMode(mode);
     setSelectedServerName(null);
     if (typeof window !== "undefined") {
-      localStorage.setItem("arcway-nodes-view-mode", mode);
+      localStorage.setItem("relaydock-nodes-view-mode", mode);
     }
   };
 

@@ -95,7 +95,7 @@ export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, mo
       }
       setPlugins((current) => current?.map((entry) => entry.id === plugin.id ? updated : entry) ?? null);
       setConfirmUninstall("");
-      window.dispatchEvent(new CustomEvent("arcway:plugins-changed", { detail: { id: plugin.id, action } }));
+      window.dispatchEvent(new CustomEvent("relaydock:plugins-changed", { detail: { id: plugin.id, action } }));
       if (action === "uninstall") refresh();
     } catch {
       setSaveError({ id: plugin.id, message: messages.failure });

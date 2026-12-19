@@ -187,9 +187,9 @@ function ProfilePanel({ notify, refreshKey }: { notify: Notify; refreshKey: numb
         setDraft((prev) => ({ ...prev, avatar_url: res.avatar_url }));
         if (res.profile) {
           setProfile(res.profile);
-          window.dispatchEvent(new CustomEvent("arcway:profile-updated", { detail: res.profile }));
+          window.dispatchEvent(new CustomEvent("relaydock:profile-updated", { detail: res.profile }));
         } else {
-          window.dispatchEvent(new CustomEvent("arcway:profile-updated", { detail: { avatar_url: res.avatar_url } }));
+          window.dispatchEvent(new CustomEvent("relaydock:profile-updated", { detail: { avatar_url: res.avatar_url } }));
         }
         setPendingAvatarFile(null);
         notify("自定义头像已上传");
@@ -230,9 +230,9 @@ function ProfilePanel({ notify, refreshKey }: { notify: Notify; refreshKey: numb
       setDraft((prev) => ({ ...prev, avatar_url: "" }));
       if (res?.profile) {
         setProfile(res.profile);
-        window.dispatchEvent(new CustomEvent("arcway:profile-updated", { detail: res.profile }));
+        window.dispatchEvent(new CustomEvent("relaydock:profile-updated", { detail: res.profile }));
       } else {
-        window.dispatchEvent(new CustomEvent("arcway:profile-updated", { detail: { avatar_url: "" } }));
+        window.dispatchEvent(new CustomEvent("relaydock:profile-updated", { detail: { avatar_url: "" } }));
       }
       notify("已恢复默认头像");
     } catch (reason) {
@@ -263,7 +263,7 @@ function ProfilePanel({ notify, refreshKey }: { notify: Notify; refreshKey: numb
         nickname: response.profile.nickname ?? "",
         avatar_url: response.profile.avatar_url ?? "",
       });
-      window.dispatchEvent(new CustomEvent("arcway:profile-updated", { detail: response.profile }));
+      window.dispatchEvent(new CustomEvent("relaydock:profile-updated", { detail: response.profile }));
       notify("个人资料已更新");
     } catch (reason) {
       const message = messageOf(reason, "个人资料更新失败");

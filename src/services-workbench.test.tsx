@@ -334,7 +334,7 @@ describe("service management workbench", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "列表视图" }));
     expect(screen.getByRole("table")).toBeInTheDocument();
-    expect(localStorage.getItem("arcway-services-view")).toBe("list");
+    expect(localStorage.getItem("relaydock-services-view")).toBe("list");
   });
 
   it("keeps the rotating address, WS, Xray and Agent controls in one card row", async () => {

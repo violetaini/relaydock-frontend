@@ -69,8 +69,8 @@ export function applyBrandingDocument(value: Partial<Branding> | null | undefine
   const twFlagStyle = branding.tw_flag_style === "olympic" ? "olympic" : "default";
   document.documentElement.dataset.twFlagStyle = twFlagStyle;
   try {
-    localStorage.setItem("arcway-font-preset", fontPreset);
-    localStorage.setItem("arcway-tw-flag-style", twFlagStyle);
+    localStorage.setItem("relaydock-font-preset", fontPreset);
+    localStorage.setItem("relaydock-tw-flag-style", twFlagStyle);
   } catch {}
 
   let favicon = document.querySelector<HTMLLinkElement>("#app-favicon");

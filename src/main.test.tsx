@@ -296,14 +296,14 @@ describe("lazy release recovery", () => {
 describe("session logout", () => {
   it("clears both local stores before the server logout request settles", () => {
     setToken("persistent-session", true);
-    sessionStorage.setItem("arcway-session-token", "stale-session-copy");
+    sessionStorage.setItem("relaydock-session-token", "stale-session-copy");
     const pending = new Promise<never>(() => undefined);
     const post = vi.spyOn(api, "post").mockReturnValue(pending);
 
     expect(revokeCurrentSession()).toBe(pending);
     expect(post).toHaveBeenCalledWith("/api/logout", undefined, { suppressUnauthorizedEvent: true, timeoutMs: 5_000 });
     expect(getToken()).toBe("");
-    expect(localStorage.getItem("arcway-session-token")).toBeNull();
-    expect(sessionStorage.getItem("arcway-session-token")).toBeNull();
+    expect(localStorage.getItem("relaydock-session-token")).toBeNull();
+    expect(sessionStorage.getItem("relaydock-session-token")).toBeNull();
   });
 });

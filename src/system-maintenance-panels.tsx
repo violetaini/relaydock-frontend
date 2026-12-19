@@ -58,7 +58,7 @@ async function downloadAuthenticated(
     throw new Error("无法连接控制端，请检查网络或服务状态");
   }
   if (!response.ok) {
-    if (response.status === 401) window.dispatchEvent(new CustomEvent("arcway:unauthorized"));
+    if (response.status === 401) window.dispatchEvent(new CustomEvent("relaydock:unauthorized"));
     throw await responseFailure(response, `下载失败 (${response.status})`);
   }
   const blob = await response.blob();
@@ -119,7 +119,7 @@ export function BackupPanel({ notify }: { notify: Notify }) {
     if (downloadPassphrase !== downloadConfirm) return setDownloadError("两次输入的备份加密密码不一致");
     setDownloadWorking(true);
     try {
-      const filename = await downloadAuthenticated("/api/admin/backup/download", "arcway-backup.zip.enc", { "X-Backup-Passphrase": downloadPassphrase }, "POST");
+      const filename = await downloadAuthenticated("/api/admin/backup/download", "relaydock-backup.zip.enc", { "X-Backup-Passphrase": downloadPassphrase }, "POST");
       notify(`加密备份已下载：${filename}`);
       setDownloadPassphrase("");
       setDownloadConfirm("");
@@ -431,7 +431,7 @@ export function DebugLogsPanel({ notify }: { notify: Notify }) {
 
   const downloadLog = async (path: string) => {
     try {
-      const filename = await downloadAuthenticated(path, "arcway-debug-log.txt");
+      const filename = await downloadAuthenticated(path, "relaydock-debug-log.txt");
       setDownloadURL("");
       notify(`日志已下载：${filename}；服务端副本将自动清理`);
     } catch (reason) {

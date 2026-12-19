@@ -250,7 +250,7 @@ function isCorruptedPingTarget(task: MonitoringPingTask): boolean {
   if (task.type === "icmp" || task.type === "tcp") {
     return /^[a-z]+:\/\//i.test(target) || /^https?$/i.test(target);
   }
-  return false;
+  return /^https?:\/\/https?$/i.test(target);
 }
 
 function validateAndNormalizePingTarget(type: PingTaskType, raw: string): { target?: string; error?: string } {
@@ -263,7 +263,7 @@ function validateAndNormalizePingTarget(type: PingTaskType, raw: string): { targ
     const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
     try {
       const parsed = new URL(withScheme);
-      if (!parsed.hostname || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
+      if (!parsed.hostname || /^https?$/i.test(parsed.hostname) || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
         return { error: "请输入合法的 HTTP / HTTPS 地址，例如 https://1.1.1.1" };
       }
       if (parsed.port) {

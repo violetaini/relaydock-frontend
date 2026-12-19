@@ -307,11 +307,12 @@ describe("administrator tunnel composition", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: `编辑 ${editableTunnel.name}` }));
     const dialog = screen.getByRole("dialog", { name: "编辑隧道模板" });
+    const saveBtn = within(dialog).getByRole("button", { name: "保存修改" });
+    expect(saveBtn).toBeDisabled();
     fireEvent.change(within(dialog).getByRole("spinbutton", { name: /端口范围起点/ }), { target: { value: "1" } });
     fireEvent.change(within(dialog).getByRole("spinbutton", { name: /端口范围终点/ }), { target: { value: "65535" } });
 
     expect(within(dialog).getByRole("button", { name: "预检路线" })).not.toBeDisabled();
-    const saveBtn = within(dialog).getByRole("button", { name: "保存修改" });
     expect(saveBtn).not.toBeDisabled();
     fireEvent.click(saveBtn);
 

@@ -1253,7 +1253,8 @@ function RouteLine({ hops, bidirectional = false }: { hops: Array<{ name: string
 
 function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templateGroup?: TunnelTemplateGroup; servers: RemoteServer[]; onClose: () => void; onComplete: () => Promise<void> }) {
   const eligible = servers.filter((server) => !server.is_federated && server.xray_mode !== "probe");
-  const [draft, setDraft] = useState<TemplateDraft>(() => templateGroup ? templateDraftFrom(templateGroup) : defaultTemplateDraft());
+  const initialDraft = useMemo(() => templateGroup ? templateDraftFrom(templateGroup) : defaultTemplateDraft(), [templateGroup]);
+  const [draft, setDraft] = useState<TemplateDraft>(() => initialDraft);
   const [nextServer, setNextServer] = useState(String(eligible[0]?.id || ""));
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
   const [error, setError] = useState("");
@@ -1269,6 +1270,18 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
 
   const validHops = isBidirectional ? hasMinBidirectionalServers : draft.serverIDs.length >= 1;
   const valid = draft.name.trim().length > 0 && validHops && draft.serverIDs.length <= 8 && validPorts && Number(draft.multiplier) > 0;
+  const isDirty = !templateGroup || (
+    draft.name.trim() !== initialDraft.name.trim() ||
+    draft.description.trim() !== initialDraft.description.trim() ||
+    draft.directionMode !== initialDraft.directionMode ||
+    draft.billingMode !== initialDraft.billingMode ||
+    Math.round(Number(draft.multiplier) * 1000) !== Math.round(Number(initialDraft.multiplier) * 1000) ||
+    (Math.max(0, Number(draft.maxForwards) || 0)) !== (Math.max(0, Number(initialDraft.maxForwards) || 0)) ||
+    Number(draft.portStart) !== Number(initialDraft.portStart) ||
+    Number(draft.portEnd) !== Number(initialDraft.portEnd) ||
+    draft.serverIDs.length !== initialDraft.serverIDs.length ||
+    draft.serverIDs.some((id, index) => id !== initialDraft.serverIDs[index])
+  );
 
   const payload = (reverse = false, template?: TunnelTemplate) => ({
     name: draft.name.trim(),
@@ -1329,7 +1342,7 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!valid) return;
+    if (!valid || (templateGroup && !isDirty)) return;
     if (!templateGroup && (!preflight || preflight.success === false || preflight.ready === false)) return;
     setWorking(templateGroup ? "update" : "create"); setError("");
     try {
@@ -1380,7 +1393,7 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
       <div className="fm-form-grid"><Field label="端口范围起点" hint="仅限制可选端口，不会预占整段范围（1–65535）"><input type="number" min="1" max="65535" value={draft.portStart} onChange={(event) => update("portStart", event.target.value)} /></Field><Field label="端口范围终点" hint="未被实际转发使用的端口仍可用于节点"><input type="number" min="1" max="65535" value={draft.portEnd} onChange={(event) => update("portEnd", event.target.value)} /></Field></div>
       {!validPorts ? <div className="fm-preflight is-bad"><ShieldCheck size={18} /><span><strong>端口范围无效</strong><small>起点和终点须为 1–65535 的整数，且起点不能大于终点</small></span></div> : null}
       {preflight ? <div className={`fm-preflight ${preflight.success === false || preflight.ready === false ? "is-bad" : "is-good"}`}><ShieldCheck size={18} /><span><strong>{preflight.success === false || preflight.ready === false ? "预检未通过" : "路线预检通过"}</strong><small>{preflight.message || "服务器、TCP/UDP 能力与端口范围均可用"}</small>{preflight.warnings?.map((warning) => <small key={warning}>{warning}</small>)}</span></div> : null}
-      <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={Boolean(working)}>取消</Button><Button type="button" variant="secondary" disabled={!valid || Boolean(working)} onClick={() => void runPreflight()}>{working === "preflight" ? <Spinner label="正在预检" /> : <><Zap size={16} />预检路线</>}</Button><Button type="submit" disabled={!valid || Boolean(working) || (!templateGroup && (!preflight || preflight.success === false || preflight.ready === false)) || (Boolean(preflight) && (preflight?.success === false || preflight?.ready === false))}>{working === "create" || working === "update" ? <Spinner label="正在保存" /> : templateGroup ? <><Check size={16} />保存修改</> : <><Check size={16} />创建隧道</>}</Button></div>
+      <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={Boolean(working)}>取消</Button><Button type="button" variant="secondary" disabled={!valid || Boolean(working)} onClick={() => void runPreflight()}>{working === "preflight" ? <Spinner label="正在预检" /> : <><Zap size={16} />预检路线</>}</Button><Button type="submit" disabled={!valid || (Boolean(templateGroup) && !isDirty) || Boolean(working) || (!templateGroup && (!preflight || preflight.success === false || preflight.ready === false)) || (Boolean(preflight) && (preflight?.success === false || preflight?.ready === false))}>{working === "create" || working === "update" ? <Spinner label="正在保存" /> : templateGroup ? <><Check size={16} />保存修改</> : <><Check size={16} />创建隧道</>}</Button></div>
     </form>
   </Dialog>;
 }

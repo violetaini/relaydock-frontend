@@ -2835,6 +2835,7 @@ export function NodeEditor({ node, forwardTarget, availableNodes = [], available
     const target = targetCandidates.find(item => item.id === id);
     if (!target) return;
     const inherited = readConfig(target);
+    delete inherited["x-relaydock-managed-users"];
     delete inherited["x-arcway-managed-users"];
     setForm(current => {
       const previous = targetCandidates.find(item => item.id === targetID);

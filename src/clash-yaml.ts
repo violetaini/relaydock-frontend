@@ -57,7 +57,7 @@ const OMIT_TCP_NETWORK_TYPES = new Set([
   "snell",
 ]);
 
-const INTERNAL_KEYS = new Set(["x-arcway-managed-users"]);
+const INTERNAL_KEYS = new Set(["x-relaydock-managed-users", "x-arcway-managed-users"]);
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);

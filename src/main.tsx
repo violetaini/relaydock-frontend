@@ -162,6 +162,7 @@ export function App() {
     return !isLoginReturn() && new URLSearchParams(location.search).get("probe") === "1";
   });
   const [state, setState] = useState<BootState>("loading");
+  const [setupTokenRequired, setSetupTokenRequired] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState("");
   const [wallpaper, setWallpaper] = useState("");
@@ -232,8 +233,9 @@ export function App() {
     }
     setError("");
     try {
-      const setup = await api.get<{ needs_setup: boolean }>("/api/setup/status");
+      const setup = await api.get<{ needs_setup: boolean; setup_token_required?: boolean }>("/api/setup/status");
       if (setup.needs_setup) {
+        setSetupTokenRequired(Boolean(setup.setup_token_required));
         setState("setup");
         return;
       }
@@ -476,7 +478,7 @@ export function App() {
   } else if (state === "error") {
     content = <main className="boot-screen boot-error"><BrandMark className="brand-mark-large" size={32} /><ErrorState message={error} /><Button onClick={() => void bootstrap()}>重新连接</Button></main>;
   } else if (state === "setup") {
-    content = <SetupScreen onComplete={() => setState("login")} />;
+    content = <SetupScreen tokenRequired={setupTokenRequired} onComplete={() => setState("login")} />;
   } else if (probePreview && probe.enabled) {
     content = <PublicProbeScreen probe={probe} wallpaper={wallpaper} onLogin={leaveProbePreview} loginLabel="返回控制台" />;
   } else if (state === "login" && probe.enabled && !loginRequested) {

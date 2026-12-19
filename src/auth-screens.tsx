@@ -81,7 +81,7 @@ function AuthVisual({ mode }: { mode: "setup" | "login" }) {
   );
 }
 
-export function SetupScreen({ onComplete }: { onComplete: () => void }) {
+export function SetupScreen({ onComplete, tokenRequired = false }: { onComplete: () => void; tokenRequired?: boolean }) {
   const branding = useBranding();
   const projectName = branding.name?.trim() || BRAND_NAME;
   const [submitting, setSubmitting] = useState(false);
@@ -93,6 +93,7 @@ export function SetupScreen({ onComplete }: { onComplete: () => void }) {
     nickname: "管理员",
     email: "",
     domain: location.origin,
+    setupToken: "",
   });
 
   const submit = async (event: FormEvent) => {
@@ -114,6 +115,7 @@ export function SetupScreen({ onComplete }: { onComplete: () => void }) {
         nickname: form.nickname.trim(),
         email: form.email.trim(),
         domain: "",
+        setup_token: form.setupToken.trim(),
       });
       onComplete();
     } catch (reason) {
@@ -132,6 +134,7 @@ export function SetupScreen({ onComplete }: { onComplete: () => void }) {
           <span className="auth-step">初始化</span>
           <h2>创建首位管理员</h2>
           <p className="auth-subtitle">完成后即可接入服务器和节点。</p>
+          {tokenRequired ? <p className="auth-subtitle">请输入安装脚本输出的一次性初始化令牌（也可在服务器数据目录 setup-token 文件查看）。</p> : null}
           {error ? <ErrorState message={error} /> : null}
           <form onSubmit={submit} className="form-stack">
             <div className="form-grid">
@@ -139,6 +142,7 @@ export function SetupScreen({ onComplete }: { onComplete: () => void }) {
               <Field label="显示名称"><input required value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} /></Field>
             </div>
             <Field label="邮箱"><input type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="admin@example.com" /></Field>
+            {tokenRequired ? <Field label="初始化令牌"><input required autoComplete="off" value={form.setupToken} onChange={(e) => setForm({ ...form, setupToken: e.target.value })} placeholder="安装脚本输出的一次性令牌" /></Field> : null}
             <Field label="登录密码"><input required type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
             <Field label="确认密码"><input required type="password" autoComplete="new-password" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} /></Field>
             <Button type="submit" disabled={submitting}>{submitting ? <Spinner label="正在创建" /> : <><ShieldCheck size={17} />创建管理员<ArrowRight size={17} /></>}</Button>

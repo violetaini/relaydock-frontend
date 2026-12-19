@@ -290,6 +290,38 @@ describe("administrator tunnel composition", () => {
     expect(createBody).not.toHaveProperty("allow_custom_public_target");
   });
 
+  it("allows editing tunnel port range starting from 1 and submits the new range", async () => {
+    const editableTunnel = { ...tunnel, port_range_start: 1024, port_range_end: 65535, version: 1 };
+    const put = vi.spyOn(api, "put").mockResolvedValue({ success: true, tunnel: { ...editableTunnel, port_range_start: 1, port_range_end: 65535 } });
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/tunnel-templates") return { tunnels: [editableTunnel] } as T;
+      if (path === "/api/admin/remote-servers") return { servers: [
+        { id: 11, name: "东京入口", status: "online", ws_connected: true, is_federated: false },
+        { id: 12, name: "洛杉矶出口", status: "online", ws_connected: true, is_federated: false },
+      ] } as T;
+      if (path === "/api/admin/users") return { users: [] } as T;
+      if (path === "/api/admin/forwards") return { forwards: [] } as T;
+      return {} as T;
+    });
+    render(<ForwardingManagement isAdmin notify={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: `编辑 ${editableTunnel.name}` }));
+    const dialog = screen.getByRole("dialog", { name: "编辑隧道模板" });
+    fireEvent.change(within(dialog).getByRole("spinbutton", { name: /端口范围起点/ }), { target: { value: "1" } });
+    fireEvent.change(within(dialog).getByRole("spinbutton", { name: /端口范围终点/ }), { target: { value: "65535" } });
+
+    expect(within(dialog).getByRole("button", { name: "预检路线" })).not.toBeDisabled();
+    const saveBtn = within(dialog).getByRole("button", { name: "保存修改" });
+    expect(saveBtn).not.toBeDisabled();
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => expect(put).toHaveBeenCalledWith(
+      `/api/admin/tunnel-templates/${editableTunnel.public_id}`,
+      expect.objectContaining({ port_range_start: 1, port_range_end: 65535 }),
+      { idempotencyKey: expect.any(String) },
+    ));
+  });
+
   it("submits a per-forward speed limit while keeping connection limits disabled", async () => {
     vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
       if (path === "/api/admin/tunnel-templates") return { templates: [tunnel] } as T;

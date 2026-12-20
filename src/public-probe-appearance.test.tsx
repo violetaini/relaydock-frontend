@@ -245,3 +245,57 @@ it("public probe renders billing pills and opens unified-currency asset statisti
   fireEvent.click(screen.getByRole("button", { name: "关闭节点详情" }));
   expect(screen.queryByRole("dialog", { name: "DDPS JP 详情" })).not.toBeInTheDocument();
 });
+
+it("keeps probe home cards free of cramped streaming badges and shows streaming in modal & detail dialog with flags", async () => {
+  const servers = [
+    {
+      name: "DDPS JP",
+      online: true,
+      country_code: "JP",
+      os_name: "debian",
+      streaming: [
+        { service: "bilibili", status: "unlocked", region: "日本" },
+        { service: "netflix", status: "unlocked", region: "JP" },
+        { service: "disney", status: "unlocked", region: "" },
+        { service: "chatgpt", status: "blocked", region: "HK" },
+      ],
+    },
+    {
+      name: "Oracle SJC",
+      online: true,
+      country_code: "US",
+      os_name: "ubuntu",
+      streaming: [
+        { service: "netflix", status: "unlocked", region: "US" },
+        { service: "bilibili", status: "unlocked", region: "美国" },
+      ],
+    },
+  ];
+  const normalized = normalizePublicProbeState({ ...probe, servers });
+  expect(normalized).not.toBeNull();
+  render(page(DEFAULT_BRANDING, normalized!));
+
+  // Home cards must NOT contain cramped inline streaming strips
+  const jpCard = screen.getByText("DDPS JP").closest("article")!;
+  expect(jpCard.querySelector(".public-probe-streaming")).toBeNull();
+
+  // Top-bar Clapperboard button opens the full-fleet streaming matrix modal
+  const streamBtn = screen.getByRole("button", { name: "流媒体解锁" });
+  fireEvent.click(streamBtn);
+  const matrixDialog = await screen.findByRole("dialog", { name: "流媒体解锁" });
+  expect(matrixDialog).toBeInTheDocument();
+  expect(matrixDialog).toHaveTextContent("DDPS JP");
+  expect(matrixDialog).toHaveTextContent("Oracle SJC");
+  expect(matrixDialog).toHaveTextContent("3/4");
+  expect(matrixDialog.querySelectorAll(".probe-stream-pill.is-unlocked .country-flag-svg").length).toBeGreaterThanOrEqual(5);
+
+  fireEvent.click(screen.getByRole("button", { name: "关闭流媒体解锁" }));
+  expect(screen.queryByRole("dialog", { name: "流媒体解锁" })).not.toBeInTheDocument();
+
+  // Clicking the `i` quick-detail button displays the streaming unlock section with flags
+  fireEvent.click(screen.getByRole("button", { name: "查看 DDPS JP 详情" }));
+  const detailDialog = await screen.findByRole("dialog", { name: "DDPS JP 详情" });
+  expect(detailDialog).toHaveTextContent("流媒体解锁");
+  expect(detailDialog).toHaveTextContent("已解锁 3 / 4");
+  expect(detailDialog.querySelectorAll(".probe-stream-tile.is-unlocked .country-flag-svg").length).toBe(3);
+});

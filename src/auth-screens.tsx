@@ -10,6 +10,7 @@ import {
   ChevronRight,
   CircleDollarSign,
   CircleUserIcon,
+  Clapperboard,
   DollarSign,
   Cpu,
   ExternalLink,
@@ -46,7 +47,7 @@ import { api, ApiError, setToken } from "./api";
 import { BRAND_NAME, BrandMark, brandLogoURL, useBranding } from "./brand";
 import { useAppearanceBackground } from "./appearance-background";
 import { CountryFlag, normalizeCountryCode } from "./country-flag";
-import { StreamingServiceIcon } from "./streaming-icons";
+import { ProbeStreamingGrid, ProbeStreamingModal } from "./probe-streaming-modal";
 import { MonitoringChartLoading, MonitoringDetailPage, preloadMonitoringDetail } from "./monitoring-detail-entry";
 import { GitHubIcon, GoogleIcon, OIDCIcon } from "./oauth-icons";
 import { OSIcon } from "./os-icon";
@@ -521,6 +522,7 @@ export function PublicProbeScreen({
       cpu_model: s.cpu_model,
       cpu_cores: s.cpu_cores,
       uptime_sec: s.uptime_sec,
+      streaming: s.streaming,
     };
   }, [detailNode, probe.show_name, servers]);
 
@@ -543,6 +545,7 @@ export function PublicProbeScreen({
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [toolsOpen, setToolsOpen] = useState(false);
   const [financeOpen, setFinanceOpen] = useState(false);
+  const [streamingOpen, setStreamingOpen] = useState(false);
   const [quickDetail, setQuickDetail] = useState<{ server: PublicProbeServer; index: number } | null>(null);
   const headerControls = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -627,6 +630,10 @@ export function PublicProbeScreen({
   }, [detailNode, servers]);
 
   const hasAnyBilling = useMemo(() => servers.some((s) => hasServerBillingInfo(s)), [servers]);
+  const hasAnyStreaming = useMemo(
+    () => servers.some((s) => Boolean(s.streaming && s.streaming.length > 0)),
+    [servers],
+  );
   const billingRates = useProbeExchangeRates(hasAnyBilling);
   const fleetBilling = useMemo(
     () => (hasAnyBilling ? summarizeFleetBilling(servers, billingRates.targetCurrency, billingRates.rateSnapshot.rates) : null),
@@ -763,6 +770,22 @@ export function PublicProbeScreen({
                 <List size={18} />
                 <span>列表视图</span>
               </button>
+              {hasAnyStreaming ? (
+                <button
+                  type="button"
+                  className={`public-probe-icon-btn${streamingOpen ? " is-active" : ""}`}
+                  aria-label="流媒体解锁"
+                  aria-expanded={streamingOpen}
+                  title="流媒体解锁矩阵"
+                  onClick={() => {
+                    setFinanceOpen(false);
+                    setStreamingOpen((open) => !open);
+                  }}
+                >
+                  <Clapperboard size={18} />
+                  <span>流媒体解锁</span>
+                </button>
+              ) : null}
               {hasAnyBilling ? (
                 <button
                   type="button"
@@ -771,7 +794,10 @@ export function PublicProbeScreen({
                   aria-label="资产统计"
                   aria-expanded={financeOpen}
                   title="资产统计（统一货币剩余价值）"
-                  onClick={() => setFinanceOpen((open) => !open)}
+                  onClick={() => {
+                    setStreamingOpen(false);
+                    setFinanceOpen((open) => !open);
+                  }}
                 >
                   <CircleDollarSign size={18} />
                   <span>资产统计</span>
@@ -1115,20 +1141,6 @@ export function PublicProbeScreen({
                     </div>
                   </header>
 
-                  {server.streaming && server.streaming.length > 0 ? (
-                    <div className="public-probe-streaming" aria-label="流媒体解锁">
-                      {server.streaming.map((item) => (
-                        <span
-                          key={item.service}
-                          className={`public-probe-streaming-badge is-${item.status}`}
-                          title={`${item.service}${item.region ? ` · ${item.region}` : ""} · ${item.status === "unlocked" ? "解锁" : item.status === "blocked" ? "封锁" : "不可用"}`}
-                        >
-                          <StreamingServiceIcon service={item.service} size={14} />
-                          {item.region ? <span>{item.region}</span> : null}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
                   <div className={`public-probe-metrics public-probe-metrics-${Math.min(4, Math.max(1, visibleMetrics))}`}>
                     {showCPU && cpuPercent !== undefined ? (
                       <ProbeMetric
@@ -1337,7 +1349,9 @@ export function PublicProbeScreen({
                       cpu_model: detailTarget.cpu_model,
                       cpu_cores: detailTarget.cpu_cores,
                       uptime_sec: detailTarget.uptime_sec,
+                      streaming: detailTarget.streaming,
                     }}
+                    streaming={detailTarget.streaming}
                     isPublic
                     theme={theme}
                     embedded
@@ -1345,35 +1359,51 @@ export function PublicProbeScreen({
                   />
                 </Suspense>
               ) : (
-                <section className="monitoring-surface monitoring-overview" aria-label="详细信息">
-                  <h2>详细信息</h2>
-                  <dl>
-                    {detailTarget.cpu_model || detailTarget.cpu_cores ? (
-                      <div>
-                        <dt>CPU</dt>
-                        <dd>{detailTarget.cpu_model ? `${detailTarget.cpu_model}${detailTarget.cpu_cores ? ` (x${Math.round(detailTarget.cpu_cores)})` : ""}` : `${Math.round(detailTarget.cpu_cores || 0)} Cores`}</dd>
-                      </div>
-                    ) : null}
-                    {detailTarget.host_arch ? <div><dt>架构</dt><dd>{detailTarget.host_arch}</dd></div> : null}
-                    {detailTarget.os_version || detailTarget.os_name ? <div><dt>操作系统</dt><dd>{detailTarget.os_version || detailTarget.os_name}</dd></div> : null}
-                    {detailTarget.mem_total ? <div><dt>内存</dt><dd>{formatBytes(detailTarget.mem_used)} / {formatBytes(detailTarget.mem_total)}</dd></div> : null}
-                    {detailTarget.disk_total ? <div><dt>磁盘</dt><dd>{formatBytes(detailTarget.disk_used)} / {formatBytes(detailTarget.disk_total)}</dd></div> : null}
-                    {detailTarget.upload_speed !== undefined || detailTarget.download_speed !== undefined ? (
-                      <div><dt>实时网络</dt><dd>↑ {formatBytes(detailTarget.upload_speed, true)} | ↓ {formatBytes(detailTarget.download_speed, true)}</dd></div>
-                    ) : null}
-                    {detailTarget.traffic_used !== undefined ? (
-                      <div><dt>总流量</dt><dd>{formatBytes(detailTarget.traffic_used)}{detailTarget.traffic_limit ? ` / ${formatBytes(detailTarget.traffic_limit)}` : " (不限额)"}</dd></div>
-                    ) : null}
-                    {detailTarget.loadavg ? <div><dt>负载</dt><dd>{detailTarget.loadavg.split(/\s+/).slice(0, 3).join(" | ")}</dd></div> : null}
-                    {detailTarget.uptime_sec && detailTarget.uptime_sec > 0 ? (
-                      <div><dt>运行时间</dt><dd>{Math.floor(detailTarget.uptime_sec / 86400)} 天 {Math.floor((detailTarget.uptime_sec % 86400) / 3600)} 小时</dd></div>
-                    ) : null}
-                  </dl>
-                </section>
+                <>
+                  <section className="monitoring-surface monitoring-overview" aria-label="详细信息">
+                    <h2>详细信息</h2>
+                    <dl>
+                      {detailTarget.cpu_model || detailTarget.cpu_cores ? (
+                        <div>
+                          <dt>CPU</dt>
+                          <dd>{detailTarget.cpu_model ? `${detailTarget.cpu_model}${detailTarget.cpu_cores ? ` (x${Math.round(detailTarget.cpu_cores)})` : ""}` : `${Math.round(detailTarget.cpu_cores || 0)} Cores`}</dd>
+                        </div>
+                      ) : null}
+                      {detailTarget.host_arch ? <div><dt>架构</dt><dd>{detailTarget.host_arch}</dd></div> : null}
+                      {detailTarget.os_version || detailTarget.os_name ? <div><dt>操作系统</dt><dd>{detailTarget.os_version || detailTarget.os_name}</dd></div> : null}
+                      {detailTarget.mem_total ? <div><dt>内存</dt><dd>{formatBytes(detailTarget.mem_used)} / {formatBytes(detailTarget.mem_total)}</dd></div> : null}
+                      {detailTarget.disk_total ? <div><dt>磁盘</dt><dd>{formatBytes(detailTarget.disk_used)} / {formatBytes(detailTarget.disk_total)}</dd></div> : null}
+                      {detailTarget.upload_speed !== undefined || detailTarget.download_speed !== undefined ? (
+                        <div><dt>实时网络</dt><dd>↑ {formatBytes(detailTarget.upload_speed, true)} | ↓ {formatBytes(detailTarget.download_speed, true)}</dd></div>
+                      ) : null}
+                      {detailTarget.traffic_used !== undefined ? (
+                        <div><dt>总流量</dt><dd>{formatBytes(detailTarget.traffic_used)}{detailTarget.traffic_limit ? ` / ${formatBytes(detailTarget.traffic_limit)}` : " (不限额)"}</dd></div>
+                      ) : null}
+                      {detailTarget.loadavg ? <div><dt>负载</dt><dd>{detailTarget.loadavg.split(/\s+/).slice(0, 3).join(" | ")}</dd></div> : null}
+                      {detailTarget.uptime_sec && detailTarget.uptime_sec > 0 ? (
+                        <div><dt>运行时间</dt><dd>{Math.floor(detailTarget.uptime_sec / 86400)} 天 {Math.floor((detailTarget.uptime_sec % 86400) / 3600)} 小时</dd></div>
+                      ) : null}
+                    </dl>
+                  </section>
+                  {detailTarget.streaming && detailTarget.streaming.length > 0 ? (
+                    <ProbeStreamingGrid
+                      streaming={detailTarget.streaming}
+                      fallbackCountryCode={detailTarget.country_code}
+                      variant="panel"
+                    />
+                  ) : null}
+                </>
               )}
             </div>
           </div>
         </div>
+      ) : null}
+      {streamingOpen && hasAnyStreaming ? (
+        <ProbeStreamingModal
+          servers={servers}
+          showName={Boolean(probe.show_name)}
+          onClose={() => setStreamingOpen(false)}
+        />
       ) : null}
       {probe.show_welcome !== false ? <ProbeWelcomeCard title={displayTitle} logoUrl={logoUrl} /> : null}
       {probe.hitokoto_enabled !== false ? <ProbeHitokotoBar apiUrl={probe.hitokoto_api || "https://v1.hitokoto.cn/"} /> : null}

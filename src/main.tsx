@@ -279,7 +279,7 @@ export function App() {
       setBranding(nextBranding);
       try {
         localStorage.setItem(BRANDING_CACHE_KEY, JSON.stringify(nextBranding));
-        localStorage.setItem("relaydock-font-preset", nextBranding.font_preset || "default");
+        localStorage.setItem("relaydock-font-preset", nextBranding.font_preset || "classic-serif");
       } catch {}
       setWallpaper(wallpaperResponse.login_wallpaper?.trim() ?? "");
       setBrandingReady(true);

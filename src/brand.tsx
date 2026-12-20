@@ -19,6 +19,7 @@ export interface Branding {
 
 export const DEFAULT_BRANDING: Branding = {
   login_theme:"glass",
+  font_preset:"classic-serif",
   login_background_urls: [DEFAULT_LOGIN_BACKGROUND_URL],
   name: BRAND_NAME,
   logo: "",
@@ -33,7 +34,7 @@ export function normalizeBranding(value: Partial<Branding> | null | undefined): 
   const favicon = typeof value?.favicon === "string" ? value.favicon.trim() : "";
   return { name: name || BRAND_NAME, logo, favicon,
  login_background_mode:value?.login_background_mode||"fixed",login_background_urls:Array.isArray(value?.login_background_urls)?value.login_background_urls.filter(v=>typeof v==="string"):[DEFAULT_LOGIN_BACKGROUND_URL],
- login_theme:value?.login_theme==="default"?"default":"glass",font_preset:value?.font_preset==="classic-serif"?"classic-serif":"default",tw_flag_style:value?.tw_flag_style==="olympic"?"olympic":"default",
+ login_theme:value?.login_theme==="default"?"default":"glass",font_preset:value?.font_preset==="default"?"default":"classic-serif",tw_flag_style:value?.tw_flag_style==="olympic"?"olympic":"default",
  login_title:typeof value?.login_title==="string"?value.login_title:"",login_subtitle:typeof value?.login_subtitle==="string"?value.login_subtitle:"",login_kicker:typeof value?.login_kicker==="string"?value.login_kicker:"",auto_sso:value?.auto_sso===true };
 }
 
@@ -64,7 +65,7 @@ export function applyBrandingDocument(value: Partial<Branding> | null | undefine
   if (typeof document === "undefined") return;
   const branding = normalizeBranding(value);
   document.title = `${branding.name} Console`;
-  const fontPreset = branding.font_preset || "default";
+  const fontPreset = branding.font_preset === "default" ? "default" : "classic-serif";
   document.documentElement.dataset.fontPreset = fontPreset;
   const twFlagStyle = branding.tw_flag_style === "olympic" ? "olympic" : "default";
   document.documentElement.dataset.twFlagStyle = twFlagStyle;

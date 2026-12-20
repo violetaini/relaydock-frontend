@@ -1559,7 +1559,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         </SettingSection>
         <SettingSection icon={<ImageUp size={19} />} title="项目品牌" description="名称、Logo 与浏览器图标；未设置时沿用 RelayDock 默认标识">
           <Field label="登录页面风格"><select value={branding.login_theme || "glass"} onChange={e=>setBranding({...branding,login_theme:e.target.value})}><option value="glass">玻璃卡片（默认）</option><option value="default">经典双栏</option></select></Field>
-          <Field label="界面字体"><select value={branding.font_preset || "default"} onChange={e=>setBranding({...branding,font_preset:e.target.value})}><option value="default">默认</option><option value="classic-serif">华文楷体 / Times New Roman（系统字体）</option></select></Field>
+          <Field label="界面字体"><select value={branding.font_preset || "classic-serif"} onChange={e=>setBranding({...branding,font_preset:e.target.value})}><option value="classic-serif">华文楷体 / Times New Roman（默认）</option><option value="default">系统无衬线字体</option></select></Field>
           <Field label="登录页标题"><input maxLength={160} value={branding.login_title || ""} onChange={e=>setBranding({...branding,login_title:e.target.value})} /></Field>
           <Field label="登录页副标题"><input maxLength={160} value={branding.login_subtitle || ""} onChange={e=>setBranding({...branding,login_subtitle:e.target.value})} /></Field>
           <Field label="登录页顶部文字"><input maxLength={160} value={branding.login_kicker || ""} onChange={e=>setBranding({...branding,login_kicker:e.target.value})} /></Field>

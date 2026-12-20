@@ -3,6 +3,7 @@ import { Activity, ArrowLeft, ArrowRight, CalendarDays, Clock3, Cpu, Gauge, Hard
 import { ApiError, api } from "./api";
 import { CountryFlag } from "./country-flag";
 import { MonitoringChartLoading } from "./monitoring-detail-entry";
+import { ProbeStreamingGrid, type ProbeStreamingEntry } from "./probe-streaming-modal";
 import { formatBytes } from "./ui";
 
 type Node = { key: string; name: string };
@@ -30,6 +31,7 @@ export type MonitoringNodeDetail = {
   uptime_sec?: number;
   last_report?: string;
   agent_started?: string;
+  streaming?: ProbeStreamingEntry[];
 };
 type PingTaskMeta = {
   key: string;
@@ -53,7 +55,7 @@ type History = {
   visible: Record<string, boolean>;
   node: MonitoringNodeDetail;
 };
-type ChartMode = "performance" | "latency";
+type ChartMode = "performance" | "latency" | "streaming";
 type TimeWindow = "15m" | "1h" | "4h" | "24h" | "7d" | "custom";
 type ChartResult = { path: string; history: History | null; status: "ready" | "unavailable" | "error" };
 
@@ -190,6 +192,7 @@ export function MonitoringDetailPage({
   theme,
   embedded = false,
   initialMode = "performance",
+  streaming,
 }: {
   nodeKey: string;
   backHref: string;
@@ -199,6 +202,7 @@ export function MonitoringDetailPage({
   theme?: string;
   embedded?: boolean;
   initialMode?: ChartMode;
+  streaming?: ProbeStreamingEntry[];
 }) {
   const endpoint = isPublic ? "/api/public/probe-monitoring" : "/api/admin/plugins/monitoring";
   const [range, setRange] = useState<TimeWindow>("15m");
@@ -217,7 +221,7 @@ export function MonitoringDetailPage({
   const [frameRevision, setFrameRevision] = useState(0);
   const [separateCharts, setSeparateCharts] = useState(true);
   const [documentTheme, setDocumentTheme] = useState(() => document.documentElement.dataset.theme);
-  const [styleTheme, setStyleTheme] = useState(() => document.documentElement.dataset.styleTheme || "");
+  const [fontPreset, setFontPreset] = useState(() => document.documentElement.dataset.fontPreset || "classic-serif");
   const iframe = useRef<HTMLIFrameElement>(null);
   const sentHistory = useRef(false);
   const historyCache = useRef(new Map<string, { history: History; receivedAt: number }>());
@@ -231,13 +235,15 @@ export function MonitoringDetailPage({
   const status = result?.path === historyPath ? result.status : "loading";
   const history = result?.path === historyPath ? result.history : null;
   const node = status === "unavailable" ? null : summary ?? initialNode;
+  const streamingList = streaming && streaming.length > 0 ? streaming : initialNode?.streaming ?? [];
+  const hasStreaming = streamingList.length > 0;
 
   useEffect(() => {
     const observer = new MutationObserver(() => {
       if (!theme) setDocumentTheme(document.documentElement.dataset.theme);
-      setStyleTheme(document.documentElement.dataset.styleTheme || "");
+      setFontPreset(document.documentElement.dataset.fontPreset || "classic-serif");
     });
-    observer.observe(document.documentElement, { attributeFilter: ["data-theme", "data-style-theme"] });
+    observer.observe(document.documentElement, { attributeFilter: ["data-theme", "data-font-preset"] });
     return () => observer.disconnect();
   }, [theme]);
 
@@ -307,7 +313,7 @@ export function MonitoringDetailPage({
   }, []);
 
   useEffect(() => {
-    if (!frameLoaded || !history) return;
+    if (!frameLoaded || !history || mode === "streaming") return;
     const data = {
       points: history.points,
       ping_tasks: history.ping_tasks,
@@ -325,9 +331,9 @@ export function MonitoringDetailPage({
       mode,
       theme: theme ?? documentTheme,
       glass: isPublic,
-      font: styleTheme === "flat" ? "serif" : "sans",
+      font: fontPreset === "default" ? "sans" : "serif",
     }, "*");
-  }, [frameLoaded, history, mode, theme, documentTheme, isPublic, styleTheme]);
+  }, [frameLoaded, history, mode, theme, documentTheme, isPublic, fontPreset]);
 
   useEffect(() => {
     if (!history || frameState !== "loading") return;
@@ -407,19 +413,24 @@ export function MonitoringDetailPage({
     </p> : null}
     {status !== "unavailable" ? (
       <div className="monitoring-toolbar-bar">
-        {separateCharts ? <div className="monitoring-surface monitoring-segment" role="group" aria-label="图表类型">
-          <button type="button" aria-pressed={mode === "performance"} onClick={() => setMode("performance")}>负载</button>
-          <button type="button" aria-pressed={mode === "latency"} onClick={() => setMode("latency")}>延迟</button>
+        {separateCharts || hasStreaming ? <div className="monitoring-surface monitoring-segment" role="group" aria-label="图表类型">
+          {separateCharts ? <>
+            <button type="button" aria-pressed={mode === "performance"} onClick={() => setMode("performance")}>负载</button>
+            <button type="button" aria-pressed={mode === "latency"} onClick={() => setMode("latency")}>延迟</button>
+          </> : null}
+          {hasStreaming ? <button type="button" aria-pressed={mode === "streaming"} onClick={() => setMode("streaming")}>解锁</button> : null}
         </div> : null}
-        <div className="monitoring-surface monitoring-toolbar-controls">
-          <div className="monitoring-segment monitoring-ranges" role="group" aria-label="时间范围">
-            {windows.map(({ value, label }) => <button key={value} type="button"
-              aria-pressed={customOpen ? value === "custom" : range === value} onClick={() => selectRange(value)}>{label}</button>)}
+        {mode !== "streaming" ? (
+          <div className="monitoring-surface monitoring-toolbar-controls">
+            <div className="monitoring-segment monitoring-ranges" role="group" aria-label="时间范围">
+              {windows.map(({ value, label }) => <button key={value} type="button"
+                aria-pressed={customOpen ? value === "custom" : range === value} onClick={() => selectRange(value)}>{label}</button>)}
+            </div>
+            <button type="button" className="monitoring-refresh" title="刷新图表" aria-label="刷新图表"
+              onClick={refreshHistory}><RefreshCw size={14} /></button>
           </div>
-          <button type="button" className="monitoring-refresh" title="刷新图表" aria-label="刷新图表"
-            onClick={refreshHistory}><RefreshCw size={14} /></button>
-        </div>
-        {customOpen ? <form className="monitoring-surface monitoring-custom" onSubmit={applyCustom}>
+        ) : null}
+        {customOpen && mode !== "streaming" ? <form className="monitoring-surface monitoring-custom" onSubmit={applyCustom}>
           <strong className="monitoring-custom-heading"><CalendarDays size={15} aria-hidden="true" />自定义时间</strong>
           <label>开始时间<input type="datetime-local" value={customStart} required onChange={(e) => setCustomStart(e.target.value)} /></label>
           <label>结束时间<input type="datetime-local" value={customEnd} required onChange={(e) => setCustomEnd(e.target.value)} /></label>
@@ -428,10 +439,17 @@ export function MonitoringDetailPage({
         </form> : null}
       </div>
     ) : null}
-    {frameState === "error" && status === "ready" ? <p className="monitoring-surface monitoring-message" role="alert">
+    {mode === "streaming" && hasStreaming ? (
+      <ProbeStreamingGrid
+        streaming={streamingList}
+        fallbackCountryCode={node?.country_code || initialNode?.country_code}
+        variant="panel"
+      />
+    ) : null}
+    {mode !== "streaming" && frameState === "error" && status === "ready" ? <p className="monitoring-surface monitoring-message" role="alert">
       图表组件加载失败。 <button type="button" onClick={retryRenderer}>重新加载图表</button>
     </p> : null}
-    <section className="monitoring-chart-stage" aria-label="历史图表" aria-busy={chartLoading} hidden={chartUnavailable}>
+    <section className="monitoring-chart-stage" aria-label="历史图表" aria-busy={chartLoading} hidden={chartUnavailable || mode === "streaming"}>
       <iframe
         key={frameRevision}
         title="延迟与性能历史图表"

@@ -303,13 +303,13 @@ describe("settings workbench", () => {
       name: "Northstar",
       logo: "/assets/northstar-logo.svg",
       favicon: "https://assets.example/northstar.ico",
-      login_background_mode:"fixed",login_background_urls:["https://api.timelessq.com/bing/random"],login_theme:"glass",login_title:"",login_subtitle:"",login_kicker:"",auto_sso:false,font_preset:"default",tw_flag_style:"default",
+      login_background_mode:"fixed",login_background_urls:["https://api.timelessq.com/bing/random"],login_theme:"glass",login_title:"",login_subtitle:"",login_kicker:"",auto_sso:false,font_preset:"classic-serif",tw_flag_style:"default",
     }));
     expect(onBrandingChange).toHaveBeenCalledWith({
       name: "Northstar",
       logo: "/assets/northstar-logo.svg",
       favicon: "https://assets.example/northstar.ico",
-      login_background_mode:"fixed",login_background_urls:["https://api.timelessq.com/bing/random"],login_theme:"glass",login_title:"",login_subtitle:"",login_kicker:"",auto_sso:false,font_preset:"default",tw_flag_style:"default",
+      login_background_mode:"fixed",login_background_urls:["https://api.timelessq.com/bing/random"],login_theme:"glass",login_title:"",login_subtitle:"",login_kicker:"",auto_sso:false,font_preset:"classic-serif",tw_flag_style:"default",
     });
   });
 
@@ -335,7 +335,7 @@ describe("settings workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "保存基础设置" }));
 
     await waitFor(() => expect(screen.getByText(/采集间隔保存失败/)).toBeInTheDocument());
-    expect(onBrandingChange).toHaveBeenCalledWith({ name: "Northstar", logo: "", favicon: "",login_background_mode:"fixed",login_background_urls:["https://api.timelessq.com/bing/random"],login_theme:"glass",login_title:"",login_subtitle:"",login_kicker:"",auto_sso:false,font_preset:"default",tw_flag_style:"default" });
+    expect(onBrandingChange).toHaveBeenCalledWith({ name: "Northstar", logo: "", favicon: "",login_background_mode:"fixed",login_background_urls:["https://api.timelessq.com/bing/random"],login_theme:"glass",login_title:"",login_subtitle:"",login_kicker:"",auto_sso:false,font_preset:"classic-serif",tw_flag_style:"default" });
     expect(document.documentElement.dataset.styleTheme).toBe("pixel");
   });
 

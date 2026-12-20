@@ -26,6 +26,9 @@ import {
   LockKeyhole,
   LogIn,
   Menu,
+  Monitor,
+  MapPin,
+  Clock,
   MemoryStick,
   Moon,
   Sun,
@@ -209,6 +212,9 @@ export interface PublicProbeState {
   show_traffic?: boolean;
   show_speed?: boolean;
   show_monitoring?: boolean;
+  show_welcome?: boolean;
+  hitokoto_enabled?: boolean;
+  hitokoto_api?: string;
   servers?: PublicProbeServer[];
 }
 
@@ -295,6 +301,9 @@ export function normalizePublicProbeState(value: unknown): PublicProbeState | nu
     show_traffic: booleanValue(source.show_traffic),
     show_speed: booleanValue(source.show_speed),
     show_monitoring: booleanValue(source.show_monitoring),
+    show_welcome: booleanValue(source.show_welcome),
+    hitokoto_enabled: booleanValue(source.hitokoto_enabled),
+    hitokoto_api: typeof source.hitokoto_api === "string" && /^https?:\/\//.test(source.hitokoto_api) ? source.hitokoto_api : undefined,
     servers,
   };
 }
@@ -372,6 +381,80 @@ function ProbeMetric({
       ) : null}
       {detail ? <small className="public-probe-metric-detail">{detail}</small> : null}
     </div>
+  );
+}
+
+function visitorOSBrowser() {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  const os = /Windows/.test(ua) ? "Windows" : /Android/.test(ua) ? "Android" : /iPhone|iPad|iPod/.test(ua) ? "iOS" : /Mac OS X/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "未知系统";
+  const browser = /Edg\//.test(ua) ? "Edge 浏览器" : /Chrome\//.test(ua) ? "Chrome 浏览器" : /Firefox\//.test(ua) ? "Firefox 浏览器" : /Safari\//.test(ua) ? "Safari 浏览器" : "未知浏览器";
+  return { os, browser };
+}
+
+function ProbeWelcomeCard({ title, logoUrl }: { title: string; logoUrl?: string }) {
+  const [visible, setVisible] = useState(false);
+  const [visitor, setVisitor] = useState<{ ip?: string; region?: string; city?: string; country?: string; isp?: string } | null>(null);
+  const [ipHidden, setIpHidden] = useState(false);
+  const [ispHidden, setIspHidden] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/public/probe-visitor")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => { if (!cancelled && data && typeof data.ip === "string") setVisitor(data); })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setTimeout(() => setVisible(true), 100); });
+    return () => { cancelled = true; };
+  }, []);
+  const { os, browser } = visitorOSBrowser();
+  const dateText = new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" });
+  const message = visitor?.region && visitor?.city
+    ? `欢迎来自 ${visitor.region}, ${visitor.city} 的朋友！`
+    : visitor?.country ? `欢迎来自 ${visitor.country} 的朋友！` : "欢迎你，朋友！";
+  return (
+    <aside className={`public-probe-welcome${visible ? " show" : ""}`} aria-label="访客欢迎">
+      <div className="public-probe-welcome-head">
+        {logoUrl ? <img src={logoUrl} alt="" /> : null}
+        <strong>欢迎访问{title}</strong>
+        <button type="button" aria-label="关闭欢迎卡" onClick={() => setVisible(false)}><X size={16} /></button>
+      </div>
+      <div className="public-probe-welcome-body">
+        <p>{message}</p>
+        <p><Monitor size={14} />{os}</p>
+        <p><Globe size={14} />{browser}</p>
+        {visitor?.ip ? <p className="is-clickable" onClick={() => setIpHidden(!ipHidden)}><MapPin size={14} /><span className={ipHidden ? "is-spoiler" : ""}>{visitor.ip}</span></p> : null}
+        {visitor?.isp ? <p className="is-clickable" onClick={() => setIspHidden(!ispHidden)}><ShieldCheck size={14} /><span className={ispHidden ? "is-spoiler" : ""}>{visitor.isp}</span></p> : null}
+        <p><Clock size={14} />{dateText}</p>
+      </div>
+    </aside>
+  );
+}
+
+function ProbeHitokotoBar({ apiUrl }: { apiUrl: string }) {
+  const [text, setText] = useState("");
+  const [from, setFrom] = useState("");
+  const load = () => {
+    fetch(apiUrl)
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const raw = await res.text();
+        try { return JSON.parse(raw); } catch { return { hitokoto: raw.trim() }; }
+      })
+      .then((data) => {
+        if (!data) return;
+        const hitokoto = typeof data.hitokoto === "string" ? data.hitokoto : typeof data.text === "string" ? data.text : "";
+        if (hitokoto) {
+          setText(hitokoto);
+          setFrom(typeof data.from === "string" ? data.from : typeof data.from_who === "string" ? data.from_who : "");
+        }
+      })
+      .catch(() => {});
+  };
+  useEffect(load, [apiUrl]);
+  if (!text) return null;
+  return (
+    <button type="button" className="public-probe-hitokoto" title="点击换一句" onClick={load}>
+      {text}{from ? <span> —— {from}</span> : null}
+    </button>
   );
 }
 
@@ -1266,6 +1349,8 @@ export function PublicProbeScreen({
           </div>
         </div>
       ) : null}
+      {probe.show_welcome !== false ? <ProbeWelcomeCard title={displayTitle} logoUrl={logoUrl} /> : null}
+      {probe.hitokoto_enabled !== false ? <ProbeHitokotoBar apiUrl={probe.hitokoto_api || "https://v1.hitokoto.cn/"} /> : null}
     </main>
   );
 }

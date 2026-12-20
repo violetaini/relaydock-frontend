@@ -1494,6 +1494,63 @@ td { min-height: 62px; }
   padding: 24px 0 64px;
 }
 
+/* Visitor welcome card + hitokoto bar (参照 PurCarte-Plus WelcomeBubble) */
+.public-probe-welcome {
+  position: fixed;
+  left: 5px;
+  bottom: 64px;
+  z-index: 1050;
+  max-width: 320px;
+  min-width: 220px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface, #1c1f26) 78%, transparent);
+  backdrop-filter: blur(14px);
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 28%);
+  transform: translate3d(0, 150%, 0);
+  opacity: 0;
+  transition: transform .6s cubic-bezier(.175, .885, .32, 1.275), opacity .6s;
+  pointer-events: none;
+}
+.public-probe-welcome.show { transform: translate3d(0, 0, 0); opacity: 1; pointer-events: auto; }
+.public-probe-welcome-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 15px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+.public-probe-welcome-head img { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
+.public-probe-welcome-head strong { flex: 1; font-size: 1.05rem; }
+.public-probe-welcome-head button { background: none; border: 0; color: inherit; cursor: pointer; padding: 0; transition: transform .3s; }
+.public-probe-welcome-head button:hover { transform: rotate(90deg); }
+.public-probe-welcome-body { padding: 15px; }
+.public-probe-welcome-body p { margin: 0 0 8px; font-size: .85rem; line-height: 1.5; display: flex; align-items: center; gap: 8px; }
+.public-probe-welcome-body p:last-child { margin-bottom: 0; }
+.public-probe-welcome-body p.is-clickable { cursor: pointer; }
+.public-probe-welcome-body .is-spoiler { filter: blur(5px); }
+.public-probe-hitokoto {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 1040;
+  max-width: min(92vw, 1100px);
+  padding: 9px 22px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface, #1c1f26) 72%, transparent);
+  backdrop-filter: blur(14px);
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.public-probe-hitokoto span { opacity: .75; }
+@media (max-width: 720px) {
+  .public-probe-welcome { display: none; }
+}
+
 /* Summary Grid Cards */
 .public-probe-summary {
   display: grid;

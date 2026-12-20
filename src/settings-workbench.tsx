@@ -138,6 +138,9 @@ interface ProbeDisguiseSettings {
   metric_disk: boolean;
   metric_traffic: boolean;
   metric_speed: boolean;
+  show_welcome: boolean;
+  hitokoto_enabled: boolean;
+  hitokoto_api: string;
 }
 
 type BrandingAsset = "logo" | "favicon";
@@ -604,6 +607,9 @@ const defaultProbeDisguise: ProbeDisguiseSettings = {
   metric_disk: true,
   metric_traffic: true,
   metric_speed: true,
+  show_welcome: true,
+  hitokoto_enabled: true,
+  hitokoto_api: "",
 };
 
 function normalizeProbeDisguise(value: Partial<ProbeDisguiseSettings>): ProbeDisguiseSettings {
@@ -1615,7 +1621,10 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
             <Toggle checked={probe.metric_disk} onChange={(metric_disk) => setProbe({ ...probe, metric_disk })} label="公开显示磁盘" />
             <Toggle checked={probe.metric_traffic} onChange={(metric_traffic) => setProbe({ ...probe, metric_traffic })} label="公开显示流量" />
             <Toggle checked={probe.metric_speed} onChange={(metric_speed) => setProbe({ ...probe, metric_speed })} label="公开显示实时速率" />
+            <Toggle checked={probe.show_welcome} onChange={(show_welcome) => setProbe({ ...probe, show_welcome })} label="显示访客欢迎卡" />
+            <Toggle checked={probe.hitokoto_enabled} onChange={(hitokoto_enabled) => setProbe({ ...probe, hitokoto_enabled })} label="显示一言底栏" />
           </div>
+          <Field label="一言接口" hint="留空使用一言官方接口 https://v1.hitokoto.cn/"><input value={probe.hitokoto_api} onChange={(e) => setProbe({ ...probe, hitokoto_api: e.target.value })} placeholder="https://v1.hitokoto.cn/" /></Field>
           <div className="field probe-server-field">
             <span className="field-label">服务器</span>
             <div className="probe-server-summary">

@@ -46,6 +46,7 @@ import { api, ApiError, setToken } from "./api";
 import { BRAND_NAME, BrandMark, brandLogoURL, useBranding } from "./brand";
 import { useAppearanceBackground } from "./appearance-background";
 import { CountryFlag, normalizeCountryCode } from "./country-flag";
+import { StreamingServiceIcon } from "./streaming-icons";
 import { MonitoringChartLoading, MonitoringDetailPage, preloadMonitoringDetail } from "./monitoring-detail-entry";
 import { GitHubIcon, GoogleIcon, OIDCIcon } from "./oauth-icons";
 import { OSIcon } from "./os-icon";
@@ -191,6 +192,7 @@ export interface PublicProbeServer {
   billing_cycle?: number;
   expired_at?: string;
   auto_renewal?: boolean;
+  streaming?: { service: string; status: string; region?: string }[];
 }
 
 export interface PublicProbeState {
@@ -270,6 +272,16 @@ function publicProbeServer(value: unknown): PublicProbeServer | null {
     billing_cycle: finiteNumber(source.billing_cycle),
     expired_at: boundedText(source.expired_at, 32),
     auto_renewal: booleanValue(source.auto_renewal),
+    streaming: Array.isArray(source.streaming)
+      ? source.streaming.flatMap((item) => {
+          if (!item || typeof item !== "object") return [];
+          const entry = item as Record<string, unknown>;
+          const service = boundedText(entry.service, 24);
+          const status = boundedText(entry.status, 16);
+          if (!service || !status) return [];
+          return [{ service, status, region: boundedText(entry.region, 16) }];
+        })
+      : undefined,
   };
 }
 
@@ -1103,6 +1115,20 @@ export function PublicProbeScreen({
                     </div>
                   </header>
 
+                  {server.streaming && server.streaming.length > 0 ? (
+                    <div className="public-probe-streaming" aria-label="流媒体解锁">
+                      {server.streaming.map((item) => (
+                        <span
+                          key={item.service}
+                          className={`public-probe-streaming-badge is-${item.status}`}
+                          title={`${item.service}${item.region ? ` · ${item.region}` : ""} · ${item.status === "unlocked" ? "解锁" : item.status === "blocked" ? "封锁" : "不可用"}`}
+                        >
+                          <StreamingServiceIcon service={item.service} size={14} />
+                          {item.region ? <span>{item.region}</span> : null}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                   <div className={`public-probe-metrics public-probe-metrics-${Math.min(4, Math.max(1, visibleMetrics))}`}>
                     {showCPU && cpuPercent !== undefined ? (
                       <ProbeMetric

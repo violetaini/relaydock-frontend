@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Clapperboard, RefreshCw, Save, X } from "lucide-react";
 import { api } from "./api";
-import { Badge, Button, EmptyState, ErrorState, Field, Spinner, Surface, Toggle } from "./ui";
+import { Badge, Button, EmptyState, ErrorState, Spinner, Surface, Toggle } from "./ui";
+import { CountryFlag } from "./country-flag";
+import { StreamingServiceIcon } from "./streaming-icons";
 import "./streaming-panel.css";
 
 export interface StreamingConfig {
@@ -25,7 +27,7 @@ export interface StreamingResult {
 interface StreamingResponse {
   config: StreamingConfig;
   services: string[];
-  servers: { id: number; name: string }[];
+  servers: { id: number; name: string; country_code?: string }[];
   latest: StreamingResult[];
 }
 
@@ -142,62 +144,41 @@ export function StreamingPanel() {
 
   return (
     <div className="streaming-panel">
-      <Surface className="streaming-config">
-        <div className="streaming-config-head">
-          <Clapperboard size={18} />
-          <div>
-            <strong>流媒体解锁监测</strong>
-            <p>每台节点定时检测各平台解锁状态与地区（IPv4 / IPv6 分开）。首次开启后 Agent 会立即跑一轮。</p>
-          </div>
-          <Toggle
-            checked={config.enabled}
-            onChange={(enabled) => setConfig({ ...config, enabled })}
-            label="启用流媒体监测"
-          />
-        </div>
-        <div className="streaming-config-grid">
-          <Field label="检测间隔（分钟）" hint="15 分钟 – 24 小时，太密容易触发平台风控">
+      <Surface className="streaming-toolbar">
+        <div className="streaming-toolbar-row">
+          <span className="streaming-toolbar-title"><Clapperboard size={16} />流媒体解锁监测</span>
+          <Toggle checked={config.enabled} onChange={(enabled) => setConfig({ ...config, enabled })} label="启用" />
+          <label className="streaming-interval">
+            间隔
             <input
-              type="number"
-              min={15}
-              max={1440}
+              type="number" min={15} max={1440}
               value={Math.round(config.interval_sec / 60)}
-              onChange={(event) =>
-                setConfig({ ...config, interval_sec: Math.max(15, Number(event.target.value) || 60) * 60 })
-              }
+              onChange={(event) => setConfig({ ...config, interval_sec: Math.max(15, Number(event.target.value) || 60) * 60 })}
             />
-          </Field>
-          <Field label="公开探针页显示" hint="在公开页服务器卡片上显示解锁徽章">
-            <Toggle
-              checked={config.public}
-              onChange={(value) => setConfig({ ...config, public: value })}
-              label="公开显示"
-            />
-          </Field>
+            分钟
+          </label>
+          <Toggle checked={config.public} onChange={(value) => setConfig({ ...config, public: value })} label="公开页显示" />
+          <span className="streaming-toolbar-spacer" />
+          <Button variant="secondary" onClick={() => void load()} disabled={loading}>
+            <RefreshCw size={15} />刷新
+          </Button>
+          <Button onClick={() => void save()} disabled={saving}>
+            <Save size={15} />{saving ? "保存中…" : "保存并下发"}
+          </Button>
         </div>
         <div className="streaming-services">
           {data.services.map((service) => (
             <button
-              key={service}
-              type="button"
+              key={service} type="button" title={streamingServiceNames[service] ?? service}
               className={`streaming-service-chip${config.services.includes(service) ? " is-on" : ""}`}
               onClick={() => toggleService(service)}
             >
-              {streamingServiceNames[service] ?? service}
+              <StreamingServiceIcon service={service} size={16} />
+              <span>{streamingServiceNames[service] ?? service}</span>
             </button>
           ))}
         </div>
         {error ? <p className="streaming-error">{error}</p> : null}
-        <div className="streaming-actions">
-          <Button variant="secondary" onClick={() => void load()} disabled={loading}>
-            <RefreshCw size={15} />
-            刷新结果
-          </Button>
-          <Button onClick={() => void save()} disabled={saving}>
-            <Save size={15} />
-            {saving ? "保存中…" : "保存并下发"}
-          </Button>
-        </div>
       </Surface>
 
       <Surface className="streaming-matrix-card">
@@ -214,14 +195,16 @@ export function StreamingPanel() {
                 <tr>
                   <th>服务器</th>
                   {config.services.map((service) => (
-                    <th key={service}>{streamingServiceNames[service] ?? service}</th>
+                    <th key={service} title={streamingServiceNames[service] ?? service}>
+                      <span className="streaming-th-icon"><StreamingServiceIcon service={service} size={20} /></span>
+                    </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {data.servers.map((server) => (
                   <tr key={server.id}>
-                    <td className="streaming-server-name">{server.name}</td>
+                    <td className="streaming-server-name"><CountryFlag countryCode={server.country_code} />{server.name}</td>
                     {config.services.map((service) => (
                       <td key={service}>
                         <div className="streaming-stack-pair">

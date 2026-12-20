@@ -1,0 +1,26 @@
+.streaming-panel { display: grid; gap: 16px; }
+.streaming-config { padding: 18px; display: grid; gap: 14px; }
+.streaming-config-head { display: flex; align-items: flex-start; gap: 12px; }
+.streaming-config-head > div { flex: 1; }
+.streaming-config-head p { margin: 4px 0 0; opacity: 0.72; font-size: 13px; }
+.streaming-config-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.streaming-services { display: flex; flex-wrap: wrap; gap: 8px; }
+.streaming-service-chip {
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  background: transparent; color: inherit; border-radius: 999px;
+  padding: 6px 14px; font-size: 13px; cursor: pointer; opacity: 0.55;
+}
+.streaming-service-chip.is-on { opacity: 1; border-color: var(--accent, #6c8cff); background: color-mix(in srgb, var(--accent, #6c8cff) 14%, transparent); }
+.streaming-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.streaming-error { color: #e5484d; font-size: 13px; margin: 0; }
+.streaming-matrix-card { padding: 6px 18px 14px; }
+.streaming-matrix-wrap { overflow-x: auto; }
+.streaming-matrix { width: 100%; border-collapse: collapse; font-size: 13px; }
+.streaming-matrix th, .streaming-matrix td { padding: 10px 8px; text-align: left; border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent); white-space: nowrap; }
+.streaming-server-name { font-weight: 600; }
+.streaming-stack-pair { display: grid; gap: 3px; }
+.streaming-cell { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.streaming-cell.is-unlocked { color: #30a46c; }
+.streaming-cell.is-blocked { color: #e5484d; }
+.streaming-cell.is-error, .streaming-cell.is-empty { opacity: 0.5; }
+.streaming-legend { font-size: 12px; opacity: 0.72; margin: 12px 0 0; }

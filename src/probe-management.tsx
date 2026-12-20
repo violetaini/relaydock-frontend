@@ -41,6 +41,8 @@ import {
   formatBytes,
 } from "./ui";
 import "./probe-management.css";
+import { StreamingPanel } from "./streaming-panel";
+import { Clapperboard } from "lucide-react";
 
 type PingTaskType = "icmp" | "tcp" | "http";
 
@@ -116,7 +118,7 @@ function formatRetentionDuration(minutes: number) {
   return [days && `${days} 天`, hours && `${hours} 小时`, remainder && `${remainder} 分钟`].filter(Boolean).join(" ");
 }
 
-type MainTab = "ping" | "retention";
+type MainTab = "ping" | "streaming" | "retention";
 type PingViewMode = "task" | "server";
 
 const probePageSizes = [10, 15, 25, 50, 100];
@@ -696,6 +698,16 @@ export function ProbeManagementPage({
         <button
           type="button"
           role="tab"
+          aria-selected={tab === "streaming"}
+          className={`probe-mgmt-tab${tab === "streaming" ? " is-active" : ""}`}
+          onClick={() => setTab("streaming")}
+        >
+          <Clapperboard size={15} />
+          <span>流媒体</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === "retention"}
           className={`probe-mgmt-tab${tab === "retention" ? " is-active" : ""}`}
           onClick={() => setTab("retention")}
@@ -705,7 +717,9 @@ export function ProbeManagementPage({
         </button>
       </div>
 
-      {tab === "ping" ? (() => {
+      {tab === "streaming" ? (
+        <StreamingPanel />
+      ) : tab === "ping" ? (() => {
         const q = listSearch.trim().toLowerCase();
         const visibleTasks = q
           ? tasks.filter((task) => {

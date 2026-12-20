@@ -1498,7 +1498,7 @@ td { min-height: 62px; }
 .public-probe-welcome {
   position: fixed;
   left: 5px;
-  bottom: 64px;
+  bottom: 14px;
   z-index: 1050;
   max-width: 320px;
   min-width: 220px;

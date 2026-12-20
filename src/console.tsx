@@ -245,7 +245,8 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
   const [permissionsRevision, setPermissionsRevision] = useState(0);
   const [controlState, setControlState] = useState<ControlState>("checking");
   const [identity, setIdentity] = useState(profile);
-  const [monitoringEnabled, setMonitoringEnabled] = useState(false);
+  // 探针管理入口取决于监控插件是否启用；用上次结果做初始值，避免异步查询回来后菜单突然插入跳动。
+  const [monitoringEnabled, setMonitoringEnabled] = useState(() => profile.is_admin && localStorage.getItem("relaydock-monitoring-enabled") === "1");
 
   useEffect(() => {
     if (!profile.is_admin) {
@@ -258,6 +259,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
         .then((res) => {
           if (cancelled) return;
           const active = Boolean(res.plugins?.some((p) => p.id === "monitoring" && p.installed && p.enabled));
+          localStorage.setItem("relaydock-monitoring-enabled", active ? "1" : "0");
           setMonitoringEnabled(active);
         })
         .catch(() => {});

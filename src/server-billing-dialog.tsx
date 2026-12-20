@@ -202,60 +202,67 @@ export function ServerBillingDialog({
         </Field>
 
         <Field label="货币符号">
-          <div className="billing-currency-grid" role="group" aria-label="快捷选择货币">
-            {KOMARI_CURRENCY_OPTIONS.map((option) => {
-              const active = currency.trim() === option.symbol;
-              return (
-                <button
-                  key={option.code}
-                  type="button"
-                  className={`billing-currency-pill${active ? " is-active" : ""}`}
-                  onClick={() => setCurrency(option.symbol)}
-                  title={`${option.symbol} ${option.label}`}
-                >
-                  <strong>{option.symbol}</strong>
-                  <span>{option.label}</span>
-                </button>
-              );
-            })}
+          <div className="billing-currency-inline-row">
+            <div className="billing-currency-grid" role="group" aria-label="快捷选择货币">
+              {KOMARI_CURRENCY_OPTIONS.map((option) => {
+                const active = currency.trim() === option.symbol;
+                return (
+                  <button
+                    key={option.code}
+                    type="button"
+                    className={`billing-currency-pill${active ? " is-active" : ""}`}
+                    onClick={() => setCurrency(option.symbol)}
+                    title={`${option.symbol} ${option.label}`}
+                  >
+                    <strong>{option.symbol}</strong>
+                    <span>{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="text"
+              maxLength={8}
+              aria-label="自定义货币符号"
+              value={currency}
+              onChange={(event) => setCurrency(event.target.value)}
+              placeholder="自定义"
+              className="billing-currency-input"
+              title="自定义货币符号"
+            />
           </div>
-          <input
-            type="text"
-            maxLength={8}
-            aria-label="自定义货币符号"
-            value={currency}
-            onChange={(event) => setCurrency(event.target.value)}
-            placeholder="自定义符号，如 $ / ¥ / €"
-            className="billing-currency-input"
-          />
         </Field>
 
         <Field label="计费周期（天）" hint="0 表示一次性买断；常用自然周期会自动按月/年续期">
-          <div className="billing-cycle-presets" role="group" aria-label="常用计费周期">
-            {BILLING_CYCLE_PRESETS.map((preset) => {
-              const active = parsedCycle === preset.days;
-              return (
-                <button
-                  key={preset.days}
-                  type="button"
-                  className={`billing-chip-btn${active ? " is-active" : ""}`}
-                  onClick={() => setCycleInput(String(preset.days))}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
+          <div className="billing-cycle-inline-row">
+            <div className="billing-cycle-presets" role="group" aria-label="常用计费周期">
+              {BILLING_CYCLE_PRESETS.map((preset) => {
+                const active = parsedCycle === preset.days;
+                return (
+                  <button
+                    key={preset.days}
+                    type="button"
+                    className={`billing-chip-btn${active ? " is-active" : ""}`}
+                    onClick={() => setCycleInput(String(preset.days))}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="number"
+              min="0"
+              max="36500"
+              step="1"
+              aria-label="计费周期天数"
+              value={cycleInput}
+              onChange={(event) => setCycleInput(event.target.value)}
+              placeholder="365"
+              className="billing-cycle-input"
+              title="计费周期天数"
+            />
           </div>
-          <input
-            type="number"
-            min="0"
-            max="36500"
-            step="1"
-            aria-label="计费周期天数"
-            value={cycleInput}
-            onChange={(event) => setCycleInput(event.target.value)}
-            placeholder="365"
-          />
         </Field>
 
         <Field label="到期时间">

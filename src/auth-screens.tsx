@@ -8,14 +8,18 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  CircleDollarSign,
   CircleUserIcon,
   DollarSign,
   Cpu,
+  ExternalLink,
   Gauge,
   Globe,
   Grid2X2,
   Grid3X3,
   HardDrive,
+  HelpCircle,
+  Info,
   KeyRound,
   Languages,
   List,
@@ -32,6 +36,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { api, ApiError, setToken } from "./api";
@@ -41,6 +46,8 @@ import { CountryFlag, normalizeCountryCode } from "./country-flag";
 import { MonitoringChartLoading, MonitoringDetailPage, preloadMonitoringDetail } from "./monitoring-detail-entry";
 import { GitHubIcon, GoogleIcon, OIDCIcon } from "./oauth-icons";
 import { OSIcon } from "./os-icon";
+import { ProbeBillingModal, useProbeExchangeRates } from "./probe-billing-modal";
+import { evaluateServerBilling, formatCurrencyAmount, hasServerBillingInfo, normalizeDateInput, summarizeFleetBilling } from "./server-billing";
 import type { Session } from "./types";
 import { Button, ErrorState, Field, Spinner, formatBytes } from "./ui";
 
@@ -176,6 +183,11 @@ export interface PublicProbeServer {
   cpu_cores?: number;
   uptime_sec?: number;
   online?: boolean;
+  price?: number;
+  currency?: string;
+  billing_cycle?: number;
+  expired_at?: string;
+  auto_renewal?: boolean;
 }
 
 export interface PublicProbeState {
@@ -247,6 +259,11 @@ function publicProbeServer(value: unknown): PublicProbeServer | null {
     cpu_model: boundedText(source.cpu_model, 96),
     cpu_cores: finiteNumber(source.cpu_cores),
     uptime_sec: finiteNumber(source.uptime_sec),
+    price: finiteNumber(source.price),
+    currency: boundedText(source.currency, 8),
+    billing_cycle: finiteNumber(source.billing_cycle),
+    expired_at: boundedText(source.expired_at, 32),
+    auto_renewal: booleanValue(source.auto_renewal),
   };
 }
 
@@ -309,6 +326,7 @@ function loadAverageDetail(value: string | undefined) {
 function ProbeMetric({
   icon,
   label,
+  labelMeta,
   value,
   progress,
   unlimited = false,
@@ -317,6 +335,7 @@ function ProbeMetric({
 }: {
   icon: ReactNode;
   label: string;
+  labelMeta?: string;
   value: string;
   progress?: number;
   unlimited?: boolean;
@@ -332,7 +351,10 @@ function ProbeMetric({
     <div className={`public-probe-metric tone-${tone} ${statusClass}`}>
       <div className="public-probe-metric-heading">
         <span className="public-probe-metric-icon">{icon}</span>
-        <small className="public-probe-metric-label">{label}</small>
+        <span className="public-probe-metric-label-group">
+          <small className="public-probe-metric-label">{label}</small>
+          {labelMeta ? <span className="public-probe-metric-meta">{labelMeta}</span> : null}
+        </span>
         <strong className="public-probe-metric-value">{value}</strong>
       </div>
       {progress !== undefined || unlimited ? (
@@ -425,6 +447,8 @@ export function PublicProbeScreen({
   };
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [financeOpen, setFinanceOpen] = useState(false);
+  const [quickDetail, setQuickDetail] = useState<{ server: PublicProbeServer; index: number } | null>(null);
   const headerControls = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -448,6 +472,20 @@ export function PublicProbeScreen({
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [toolsOpen]);
+
+  useEffect(() => {
+    if (!quickDetail) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setQuickDetail(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [quickDetail]);
 
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
@@ -492,6 +530,20 @@ export function PublicProbeScreen({
     }
     return totals;
   }, [detailNode, servers]);
+
+  const hasAnyBilling = useMemo(() => servers.some((s) => hasServerBillingInfo(s)), [servers]);
+  const billingRates = useProbeExchangeRates(hasAnyBilling);
+  const fleetBilling = useMemo(
+    () => (hasAnyBilling ? summarizeFleetBilling(servers, billingRates.targetCurrency, billingRates.rateSnapshot.rates) : null),
+    [billingRates.rateSnapshot.rates, billingRates.targetCurrency, hasAnyBilling, servers],
+  );
+  const detailTarget = quickDetail ? servers[quickDetail.index] ?? quickDetail.server : null;
+  const detailDisplayName = quickDetail && detailTarget
+    ? (probe.show_name && detailTarget.name ? detailTarget.name : `服务器 #${quickDetail.index + 1}`)
+    : "";
+  const detailCanInspect = Boolean(detailTarget && probe.show_monitoring && detailTarget.monitoring_key);
+  const detailBilling = detailTarget ? evaluateServerBilling(detailTarget, billingRates.targetCurrency, billingRates.rateSnapshot.rates) : null;
+  const detailExpiryDate = detailTarget ? normalizeDateInput(detailTarget.expired_at) : "";
 
   const filteredServers = useMemo(() => {
     if (detailNode) return [];
@@ -616,6 +668,20 @@ export function PublicProbeScreen({
                 <List size={18} />
                 <span>列表视图</span>
               </button>
+              {hasAnyBilling ? (
+                <button
+                  type="button"
+                  data-finance-trigger="true"
+                  className={`public-probe-icon-btn${financeOpen ? " is-active" : ""}`}
+                  aria-label="资产统计"
+                  aria-expanded={financeOpen}
+                  title="资产统计（统一货币剩余价值）"
+                  onClick={() => setFinanceOpen((open) => !open)}
+                >
+                  <CircleDollarSign size={18} />
+                  <span>资产统计</span>
+                </button>
+              ) : null}
               </> : null}
               <button
                 type="button"
@@ -650,6 +716,19 @@ export function PublicProbeScreen({
                 </button>
               ) : null}
             </div>
+            {financeOpen ? (
+              <ProbeBillingModal
+                servers={servers}
+                showName={Boolean(probe.show_name)}
+                targetCurrency={billingRates.targetCurrency}
+                onCurrencyChange={billingRates.setTargetCurrency}
+                rateSnapshot={billingRates.rateSnapshot}
+                refreshing={billingRates.refreshing}
+                rateError={billingRates.rateError}
+                onRefreshRates={() => billingRates.loadRates(true)}
+                onClose={() => setFinanceOpen(false)}
+              />
+            ) : null}
           </div>
         </div>
       </header>
@@ -665,7 +744,7 @@ export function PublicProbeScreen({
             theme={theme}
           />
         </Suspense> : <>
-        <div className="public-probe-summary" aria-label="服务器总览">
+        <div className={`public-probe-summary${hasAnyBilling && fleetBilling ? " has-billing" : ""}`} aria-label="服务器总览">
           <div className="public-probe-summary-cell public-probe-summary-card">
             <div className="public-probe-summary-icon is-online">
               <Activity size={18} />
@@ -714,6 +793,58 @@ export function PublicProbeScreen({
                 <span className="public-probe-summary-chip is-traffic">全网历史流量</span>
               </div>
             </div>
+          ) : null}
+          {hasAnyBilling && fleetBilling ? (
+            <button
+              type="button"
+              data-finance-trigger="true"
+              className="public-probe-summary-cell public-probe-summary-card is-interactive"
+              onClick={() => setFinanceOpen((open) => !open)}
+              title="点击查看资产统计明细"
+            >
+              <div className="public-probe-summary-icon is-asset">
+                <CircleDollarSign size={18} />
+              </div>
+              <div className="public-probe-summary-body">
+                <small className="public-probe-summary-label-help">
+                  资产价值
+                  <HelpCircle size={12} aria-hidden="true" />
+                </small>
+                <div className="public-probe-asset-lines">
+                  <span>
+                    <em>总</em>
+                    <strong>{formatCurrencyAmount(fleetBilling.totalValue, billingRates.targetCurrency, true)}</strong>
+                  </span>
+                  <span className="is-remaining">
+                    <em>剩</em>
+                    <strong>{formatCurrencyAmount(fleetBilling.totalRemainingValue, billingRates.targetCurrency, true)}</strong>
+                  </span>
+                </div>
+              </div>
+            </button>
+          ) : null}
+          {hasAnyBilling && fleetBilling ? (
+            <button
+              type="button"
+              data-finance-trigger="true"
+              className="public-probe-summary-cell public-probe-summary-card is-interactive"
+              onClick={() => setFinanceOpen((open) => !open)}
+              title="点击查看月均支出与资产统计明细"
+            >
+              <div className="public-probe-summary-icon is-expense">
+                <TrendingUp size={18} />
+              </div>
+              <div className="public-probe-summary-body">
+                <small className="public-probe-summary-label-help">
+                  月均支出
+                  <HelpCircle size={12} aria-hidden="true" />
+                </small>
+                <strong>{formatCurrencyAmount(fleetBilling.monthlyExpense, billingRates.targetCurrency, true)}</strong>
+                <span className="public-probe-summary-chip is-expense">
+                  年均约 {formatCurrencyAmount(fleetBilling.yearlyExpense, billingRates.targetCurrency, true)}
+                </span>
+              </div>
+            </button>
           ) : null}
         </div>
 
@@ -782,7 +913,7 @@ export function PublicProbeScreen({
         </div>
 
         {filteredServers.length ? (
-          <div className={`public-probe-grid ${layout === "list" ? "is-list" : ""}`}>
+          <div className={`public-probe-grid ${layout === "list" ? "is-list" : ""}${hasAnyBilling ? " has-billing" : ""}`}>
             {filteredServers.map((server, index) => {
               const used = Number.isFinite(server.traffic_used) ? Math.max(0, server.traffic_used!) : 0;
               const limit = Number.isFinite(server.traffic_limit) ? Math.max(0, server.traffic_limit!) : 0;
@@ -800,7 +931,8 @@ export function PublicProbeScreen({
                 (showMemory && memoryPercent !== undefined) || (showDisk && diskPercent !== undefined);
               const sourceIndex = serverPositions.get(server) ?? index;
               const displayName = probe.show_name && server.name ? server.name : `服务器 #${sourceIndex + 1}`;
-              const countryTag = server.country_code ? server.country_code.toUpperCase() : undefined;
+              const cpuCoresLabel = server.cpu_cores && server.cpu_cores > 0 ? `${Math.round(server.cpu_cores)} 核` : undefined;
+              const billingCalc = evaluateServerBilling(server);
 
               const canInspect = Boolean(probe.show_monitoring && server.monitoring_key);
               const detailHref = canInspect ? buildProbeURL(server.monitoring_key!) : "";
@@ -826,23 +958,65 @@ export function PublicProbeScreen({
                     />
                   ) : null}
                   <header className="public-probe-item-heading">
-                    <div className="public-probe-header-left">
-                      <span className="public-probe-country" title={server.country_code || "地区未知"}>
-                        <CountryFlag countryCode={server.country_code} fallbackSize={16} />
-                      </span>
-                      {countryTag ? <span className="public-probe-country-tag">{countryTag}</span> : null}
-                      <OSIcon osName={server.os_name} osVersion={server.os_version} size={16} className="public-probe-os-icon" />
-                      <div className="public-probe-title-group">
-                        <strong className="public-probe-node-name" title={displayName}>{displayName}</strong>
-                        {!server.online && hasPreviousSample ? <span className="public-probe-last-sample">最后一次采样</span> : null}
+                    <div className="public-probe-header-main">
+                      <div className="public-probe-header-top">
+                        <div className="public-probe-header-left">
+                          <span className="public-probe-country" title={server.country_code ? server.country_code.toUpperCase() : "地区未知"}>
+                            <CountryFlag countryCode={server.country_code} fallbackSize={20} />
+                          </span>
+                          <OSIcon osName={server.os_name} osVersion={server.os_version} size={20} className="public-probe-os-icon" />
+                          <div className="public-probe-title-group">
+                            <strong className="public-probe-node-name" title={displayName}>{displayName}</strong>
+                            {!server.online && hasPreviousSample ? <span className="public-probe-last-sample">最后一次采样</span> : null}
+                          </div>
+                        </div>
+                        <div className="public-probe-header-right">
+                          <span className={`public-probe-status-pill ${server.online ? "is-online" : "is-offline"}`}>
+                            <i className="public-probe-pulse-dot" />
+                            <span>{server.online ? "在线" : "离线"}</span>
+                          </span>
+                          <button
+                            type="button"
+                            className="public-probe-info-btn"
+                            aria-label={`查看 ${displayName} 详情`}
+                            title="查看节点详情与延迟图表"
+                            onPointerEnter={canInspect ? preloadMonitoringDetail : undefined}
+                            onFocus={canInspect ? preloadMonitoringDetail : undefined}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              setQuickDetail({ server, index: sourceIndex });
+                            }}
+                          >
+                            <Info size={16} aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                    <div className="public-probe-header-right">
-                      <span className={`public-probe-status-pill ${server.online ? "is-online" : "is-offline"}`}>
-                        <i className="public-probe-pulse-dot" />
-                        <span>{server.online ? "在线" : "离线"}</span>
-                      </span>
-                      {canInspect ? <ChevronRight size={14} className="public-probe-card-arrow" aria-hidden="true" /> : null}
+                      {billingCalc.isVisible ? (
+                        <button
+                          type="button"
+                          data-finance-trigger="true"
+                          className="public-probe-billing-tags"
+                          aria-label={`查看 ${displayName} 资产统计`}
+                          title="点击查看资产统计与剩余价值"
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setFinanceOpen(true);
+                          }}
+                        >
+                          {billingCalc.priceTag ? (
+                            <span className={`public-probe-billing-pill ${billingCalc.isFree ? "is-free" : "is-price"}`}>
+                              {billingCalc.priceTag}
+                            </span>
+                          ) : null}
+                          {billingCalc.expiryLabel ? (
+                            <span className={`public-probe-billing-pill is-tone-${billingCalc.expiryTone}`}>
+                              {billingCalc.expiryLabel}
+                            </span>
+                          ) : null}
+                        </button>
+                      ) : null}
                     </div>
                   </header>
 
@@ -851,6 +1025,7 @@ export function PublicProbeScreen({
                       <ProbeMetric
                         icon={<Cpu size={14} />}
                         label="CPU"
+                        labelMeta={cpuCoresLabel}
                         value={formatPercent(cpuPercent)}
                         progress={cpuPercent}
                         detail={loadAverageDetail(server.loadavg)}
@@ -945,6 +1120,152 @@ export function PublicProbeScreen({
         )}
         </>}
       </section>
+      {quickDetail && detailTarget ? (
+        <div
+          className="probe-quick-detail-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setQuickDetail(null);
+          }}
+        >
+          <div
+            className="probe-quick-detail-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${detailDisplayName} 详情`}
+          >
+            <header className="probe-quick-detail-header">
+              <div className="probe-quick-detail-title">
+                <CountryFlag countryCode={detailTarget.country_code} fallbackSize={20} />
+                <h2>{detailDisplayName} 详情</h2>
+                <span className={`public-probe-status-pill ${detailTarget.online ? "is-online" : "is-offline"}`}>
+                  <i className="public-probe-pulse-dot" />
+                  <span>{detailTarget.online ? "在线" : "离线"}</span>
+                </span>
+              </div>
+              <div className="probe-quick-detail-actions">
+                {detailCanInspect && detailTarget.monitoring_key ? (
+                  <a
+                    className="probe-quick-detail-link"
+                    href={buildProbeURL(detailTarget.monitoring_key)}
+                    title="打开独立监控页面"
+                    onClick={(event) => {
+                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                      event.preventDefault();
+                      const key = detailTarget.monitoring_key!;
+                      setQuickDetail(null);
+                      navigateDetail(key);
+                    }}
+                  >
+                    <ExternalLink size={14} />
+                    <span>独立页</span>
+                  </a>
+                ) : null}
+                <button
+                  type="button"
+                  className="probe-quick-detail-close"
+                  aria-label="关闭节点详情"
+                  title="关闭"
+                  onClick={() => setQuickDetail(null)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </header>
+
+            {detailBilling?.isVisible ? (
+              <div className="probe-quick-detail-billing">
+                {detailBilling.priceTag ? (
+                  <span className={`public-probe-billing-pill ${detailBilling.isFree ? "is-free" : "is-price"}`}>
+                    {detailBilling.priceTag}
+                  </span>
+                ) : null}
+                {detailBilling.expiryLabel ? (
+                  <span className={`public-probe-billing-pill is-tone-${detailBilling.expiryTone}`}>
+                    {detailBilling.expiryLabel}
+                  </span>
+                ) : null}
+                {detailExpiryDate && !detailBilling.isLongTerm ? (
+                  <span className="probe-quick-detail-billing-meta">到期 {detailExpiryDate}</span>
+                ) : null}
+                {detailTarget.auto_renewal ? (
+                  <span className="probe-quick-detail-billing-meta">自动续费</span>
+                ) : null}
+                {detailBilling.isPaid && detailBilling.displayValue > 0 ? (
+                  <span className="probe-quick-detail-billing-meta is-val">
+                    剩余约 {formatCurrencyAmount(detailBilling.displayValue, billingRates.targetCurrency, true)}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="probe-quick-detail-body">
+              {detailCanInspect && detailTarget.monitoring_key ? (
+                <Suspense fallback={<MonitoringChartLoading latency />}>
+                  <MonitoringDetailPage
+                    key={`modal-${detailTarget.monitoring_key}`}
+                    nodeKey={detailTarget.monitoring_key}
+                    backHref={buildProbeURL("")}
+                    initialNode={{
+                      name: detailDisplayName,
+                      online: Boolean(detailTarget.online),
+                      country_code: detailTarget.country_code,
+                      cpu_pct: detailTarget.cpu_pct,
+                      loadavg: detailTarget.loadavg,
+                      mem_used: detailTarget.mem_used,
+                      mem_total: detailTarget.mem_total,
+                      mem_pct: detailTarget.mem_pct,
+                      disk_used: detailTarget.disk_used,
+                      disk_total: detailTarget.disk_total,
+                      disk_pct: detailTarget.disk_pct,
+                      upload_speed: detailTarget.upload_speed,
+                      download_speed: detailTarget.download_speed,
+                      traffic_used: detailTarget.traffic_used,
+                      traffic_limit: detailTarget.traffic_limit,
+                      os_name: detailTarget.os_name,
+                      os_version: detailTarget.os_version,
+                      host_arch: detailTarget.host_arch,
+                      cpu_model: detailTarget.cpu_model,
+                      cpu_cores: detailTarget.cpu_cores,
+                      uptime_sec: detailTarget.uptime_sec,
+                    }}
+                    isPublic
+                    theme={theme}
+                    embedded
+                    initialMode="latency"
+                  />
+                </Suspense>
+              ) : (
+                <section className="monitoring-surface monitoring-overview" aria-label="详细信息">
+                  <h2>详细信息</h2>
+                  <dl>
+                    {detailTarget.cpu_model || detailTarget.cpu_cores ? (
+                      <div>
+                        <dt>CPU</dt>
+                        <dd>{detailTarget.cpu_model ? `${detailTarget.cpu_model}${detailTarget.cpu_cores ? ` (x${Math.round(detailTarget.cpu_cores)})` : ""}` : `${Math.round(detailTarget.cpu_cores || 0)} Cores`}</dd>
+                      </div>
+                    ) : null}
+                    {detailTarget.host_arch ? <div><dt>架构</dt><dd>{detailTarget.host_arch}</dd></div> : null}
+                    {detailTarget.os_version || detailTarget.os_name ? <div><dt>操作系统</dt><dd>{detailTarget.os_version || detailTarget.os_name}</dd></div> : null}
+                    {detailTarget.mem_total ? <div><dt>内存</dt><dd>{formatBytes(detailTarget.mem_used)} / {formatBytes(detailTarget.mem_total)}</dd></div> : null}
+                    {detailTarget.disk_total ? <div><dt>磁盘</dt><dd>{formatBytes(detailTarget.disk_used)} / {formatBytes(detailTarget.disk_total)}</dd></div> : null}
+                    {detailTarget.upload_speed !== undefined || detailTarget.download_speed !== undefined ? (
+                      <div><dt>实时网络</dt><dd>↑ {formatBytes(detailTarget.upload_speed, true)} | ↓ {formatBytes(detailTarget.download_speed, true)}</dd></div>
+                    ) : null}
+                    {detailTarget.traffic_used !== undefined ? (
+                      <div><dt>总流量</dt><dd>{formatBytes(detailTarget.traffic_used)}{detailTarget.traffic_limit ? ` / ${formatBytes(detailTarget.traffic_limit)}` : " (不限额)"}</dd></div>
+                    ) : null}
+                    {detailTarget.loadavg ? <div><dt>负载</dt><dd>{detailTarget.loadavg.split(/\s+/).slice(0, 3).join(" | ")}</dd></div> : null}
+                    {detailTarget.uptime_sec && detailTarget.uptime_sec > 0 ? (
+                      <div><dt>运行时间</dt><dd>{Math.floor(detailTarget.uptime_sec / 86400)} 天 {Math.floor((detailTarget.uptime_sec % 86400) / 3600)} 小时</dd></div>
+                    ) : null}
+                  </dl>
+                </section>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

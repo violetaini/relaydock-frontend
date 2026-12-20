@@ -188,6 +188,8 @@ export function MonitoringDetailPage({
   initialNode = null,
   isPublic = false,
   theme,
+  embedded = false,
+  initialMode = "performance",
 }: {
   nodeKey: string;
   backHref: string;
@@ -195,10 +197,12 @@ export function MonitoringDetailPage({
   initialNode?: MonitoringNodeDetail | null;
   isPublic?: boolean;
   theme?: string;
+  embedded?: boolean;
+  initialMode?: ChartMode;
 }) {
   const endpoint = isPublic ? "/api/public/probe-monitoring" : "/api/admin/plugins/monitoring";
   const [range, setRange] = useState<TimeWindow>("15m");
-  const [mode, setMode] = useState<ChartMode>("performance");
+  const [mode, setMode] = useState<ChartMode>(initialMode);
   const [customOpen, setCustomOpen] = useState(false);
   const [customStart, setCustomStart] = useState(() => localDateInput(new Date(Date.now() - 3600_000)));
   const [customEnd, setCustomEnd] = useState(() => localDateInput(new Date()));
@@ -370,29 +374,31 @@ export function MonitoringDetailPage({
   const chartPresented = !chartUnavailable && frameState === "ready";
   const chartLoading = !chartUnavailable && (status === "loading" || !chartPresented);
 
-  return <div className="monitoring-detail">
-    <header className="monitoring-surface monitoring-node-header">
-      <a
-        className="monitoring-back"
-        href={backHref}
-        aria-label="返回节点列表"
-        title="返回节点列表"
-        onClick={(event) => {
-          if (!onBack || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-          event.preventDefault();
-          onBack();
-        }}
-      >
-        <ArrowLeft size={17} />
-      </a>
-      <div className="monitoring-node-title">
-        {node?.country_code ? <CountryFlag countryCode={node.country_code} fallbackSize={20} /> : <Server size={19} aria-hidden="true" />}
-        <h1 title={node?.name}>{node?.name || "节点监控"}</h1>
-        {node ? <span className={"monitoring-status " + (node.online ? "is-online" : "is-offline")}>
-          <i />{node.online ? "在线" : "离线"}
-        </span> : null}
-      </div>
-    </header>
+  return <div className={`monitoring-detail${embedded ? " is-embedded" : ""}`}>
+    {!embedded ? (
+      <header className="monitoring-surface monitoring-node-header">
+        <a
+          className="monitoring-back"
+          href={backHref}
+          aria-label="返回节点列表"
+          title="返回节点列表"
+          onClick={(event) => {
+            if (!onBack || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+            event.preventDefault();
+            onBack();
+          }}
+        >
+          <ArrowLeft size={17} />
+        </a>
+        <div className="monitoring-node-title">
+          {node?.country_code ? <CountryFlag countryCode={node.country_code} fallbackSize={20} /> : <Server size={19} aria-hidden="true" />}
+          <h1 title={node?.name}>{node?.name || "节点监控"}</h1>
+          {node ? <span className={"monitoring-status " + (node.online ? "is-online" : "is-offline")}>
+            <i />{node.online ? "在线" : "离线"}
+          </span> : null}
+        </div>
+      </header>
+    ) : null}
 
     {node ? <MonitorOverview node={node} /> : null}
     {status === "unavailable" ? <p className="monitoring-surface monitoring-message" role="status">此节点的监控详情当前不可用。</p> : null}

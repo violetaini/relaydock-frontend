@@ -30,6 +30,7 @@ import {
   Play,
   Plus,
   Radio,
+  Receipt,
   RefreshCw,
   RotateCcw,
   RotateCw,
@@ -63,6 +64,8 @@ import {
   normalizeGitHubProxyInput,
 } from "./install-command-options";
 import { NAVIGATION_REQUEST_EVENT, type NavigationRequestDetail } from "./navigation-guard";
+import { ServerBillingDialog } from "./server-billing-dialog";
+import { evaluateServerBilling, formatCurrencyAmount, normalizeDateInput } from "./server-billing";
 import type { NginxMode, RealtimeMessage, RemoteServer, ServerListResponse, SharedServerToken } from "./types";
 import { isPortableServer } from "./types";
 import {
@@ -1849,6 +1852,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
   const [sharedOpen, setSharedOpen] = useState(false);
   const [editing, setEditing] = useState<ManagedServer | null>(null);
   const [editingTrafficDisplay, setEditingTrafficDisplay] = useState<ManagedServer | null>(null);
+  const [editingBilling, setEditingBilling] = useState<ManagedServer | null>(null);
   const [details, setDetails] = useState<{ server: ManagedServer; initialTab: OperationTab } | null>(null);
   const [credentials, setCredentials] = useState<Credentials | null>(null);
   const [credentialsLoading, setCredentialsLoading] = useState<number | null>(null);
@@ -2334,13 +2338,14 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
             onXrayAction={(action) => requestXrayAction(server, action)}
             onAgentUpgrade={() => requestAgentUpgrade([server])}
             onEdit={() => setEditing(server)}
+            onEditBilling={() => setEditingBilling(server)}
             onEditTrafficDisplay={() => setEditingTrafficDisplay(server)}
             onCredentials={() => void revealCredentials(server)}
             onDelete={() => openDeleteServer(server)}
           />)}
         </div>
       ) : (
-        <ServerTable servers={visible} serviceStatuses={serviceStatuses} agentVersions={agentVersions} webSSHAvailable={webSSHAvailable} webSSHEnabled={webSSHEnabled} selected={selected} credentialsLoading={credentialsLoading} quickWorking={quickWorking} upgrade={upgrade} onSelect={setSelected} onOpen={(server, initialTab = "overview") => setDetails({ server, initialTab })} onXrayAction={requestXrayAction} onAgentUpgrade={(server) => requestAgentUpgrade([server])} onEdit={setEditing} onEditTrafficDisplay={setEditingTrafficDisplay} onCredentials={(server) => void revealCredentials(server)} onDelete={openDeleteServer} />
+        <ServerTable servers={visible} serviceStatuses={serviceStatuses} agentVersions={agentVersions} webSSHAvailable={webSSHAvailable} webSSHEnabled={webSSHEnabled} selected={selected} credentialsLoading={credentialsLoading} quickWorking={quickWorking} upgrade={upgrade} onSelect={setSelected} onOpen={(server, initialTab = "overview") => setDetails({ server, initialTab })} onXrayAction={requestXrayAction} onAgentUpgrade={(server) => requestAgentUpgrade([server])} onEdit={setEditing} onEditBilling={setEditingBilling} onEditTrafficDisplay={setEditingTrafficDisplay} onCredentials={(server) => void revealCredentials(server)} onDelete={openDeleteServer} />
       )}
 
       {createOpen ? <CreateServerDialog onClose={() => setCreateOpen(false)} onCreated={async (result, initialPlatform) => { setCreateOpen(false); await load(); if (result.server) setCredentials({ server: result.server, token: result.server.token ?? "", pullToken: result.server.pull_token ?? "", agentToken: result.server.agent_token ?? "", command: result.install_command ?? "", portableCommands: result.install_commands, initialPlatform }); notify("服务器已创建"); }} /> : null}
@@ -2357,7 +2362,8 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
         setEditingTrafficDisplay(null);
         notify("流量展示额度已保存");
       }} /> : null}
-      {details && detailsServer ? <ServerOperationsDialog key={`${details.server.id}-${details.initialTab}`} server={detailsServer} initialTab={details.initialTab} notify={notify} onClose={() => setDetails(null)} onChanged={refreshDetails} onUpgrade={(version) => requestAgentUpgrade([detailsServer], version)} /> : null}
+      {editingBilling ? <ServerBillingDialog server={editingBilling} onClose={() => setEditingBilling(null)} onSaved={async () => { notify("账单设置已保存"); await load(true); }} /> : null}
+      {details && detailsServer ? <ServerOperationsDialog key={`${details.server.id}-${details.initialTab}`} server={detailsServer} initialTab={details.initialTab} notify={notify} onClose={() => setDetails(null)} onChanged={refreshDetails} onEditBilling={(target) => setEditingBilling(target)} onUpgrade={(version) => requestAgentUpgrade([detailsServer], version)} /> : null}
       {credentials ? <CredentialsDialog value={credentials} notify={notify} onClose={() => setCredentials(null)} onServerChanged={() => void load(true)} /> : null}
       {deleting ? <DeleteServerDialog server={deleting} working={deleteWorking} error={deleteError} refreshVersion={deleteRefreshVersion} notify={notify} onCancel={closeDeleteServer} onConfirm={(shared, force, permanent) => void deleteServer(shared, force, permanent)} /> : null}
       {recycleBinOpen ? <ServerRecycleBinDialog activeServers={servers} notify={notify} onClose={() => setRecycleBinOpen(false)} onChanged={() => void load(true)} onOpenCredentials={(restored) => { setRecycleBinOpen(false); setCredentials(restored); }} /> : null}
@@ -2819,7 +2825,7 @@ function ServiceHostMetric({ icon, label, value, detail, tone = "blue" }: { icon
   </div>;
 }
 
-function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = false, webSSHEnabled = false, checked, credentialsLoading, xrayWorking, agentWorking, style, onCheck, onOpen, onXrayAction, onAgentUpgrade, onEdit, onEditTrafficDisplay, onCredentials, onDelete }: {
+function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = false, webSSHEnabled = false, checked, credentialsLoading, xrayWorking, agentWorking, style, onCheck, onOpen, onXrayAction, onAgentUpgrade, onEdit, onEditBilling, onEditTrafficDisplay, onCredentials, onDelete }: {
   server: ManagedServer;
   serviceStatus?: CachedServiceStatus;
   agentVersion?: CachedAgentVersion;
@@ -2835,6 +2841,7 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
   onXrayAction: (action: XrayQuickAction) => void;
   onAgentUpgrade: () => void;
   onEdit: () => void;
+  onEditBilling: () => void;
   onEditTrafficDisplay: () => void;
   onCredentials: () => void;
   onDelete: () => void;
@@ -2922,6 +2929,7 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
           ) : null}
         </div>
         <IconButton label={`编辑 ${server.name}`} onClick={onEdit}><Pencil size={15} /><span className="service-card-icon-label">编辑</span></IconButton>
+        {!server.is_federated ? <IconButton label={`账单 ${server.name}`} onClick={onEditBilling}><Receipt size={15} /><span className="service-card-icon-label">账单</span></IconButton> : null}
         {!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={onCredentials} disabled={credentialsLoading}>{credentialsLoading ? <RefreshCw className="service-spin" size={15} /> : <KeyRound size={15} />}<span className="service-card-icon-label">凭据</span></IconButton> : null}
         <IconButton className="service-card-delete-button" label={`删除 ${server.name}`} onClick={onDelete}><Trash2 size={15} /><span className="service-card-icon-label">删除</span></IconButton>
       </div>
@@ -2929,7 +2937,7 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
   );
 }
 
-function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable = false, webSSHEnabled = false, selected, credentialsLoading, quickWorking, upgrade, onSelect, onOpen, onXrayAction, onAgentUpgrade, onEdit, onEditTrafficDisplay, onCredentials, onDelete }: {
+function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable = false, webSSHEnabled = false, selected, credentialsLoading, quickWorking, upgrade, onSelect, onOpen, onXrayAction, onAgentUpgrade, onEdit, onEditBilling, onEditTrafficDisplay, onCredentials, onDelete }: {
   servers: ManagedServer[];
   serviceStatuses: Record<number, CachedServiceStatus>;
   agentVersions: Record<number, CachedAgentVersion>;
@@ -2944,6 +2952,7 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
   onXrayAction: (server: ManagedServer, action: XrayQuickAction) => void;
   onAgentUpgrade: (server: ManagedServer) => void;
   onEdit: (server: ManagedServer) => void;
+  onEditBilling: (server: ManagedServer) => void;
   onEditTrafficDisplay: (server: ManagedServer) => void;
   onCredentials: (server: ManagedServer) => void;
   onDelete: (server: ManagedServer) => void;
@@ -2964,7 +2973,7 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
         <td><span className="speed-pair"><small><ArrowUpFromLine size={13} />{formatBytes(server.current_upload_speed, true)}</small><small><ArrowDownToLine size={13} />{formatBytes(server.current_download_speed, true)}</small></span></td>
         <td><strong>{formatBytes(server.traffic_used)}</strong>{server.traffic_limit > 0 ? <small className="cell-note">{`展示额度 ${formatBytes(server.traffic_limit)}`}</small> : null}{!server.is_federated ? <button className="service-traffic-edit" type="button" aria-label={`设置 ${server.name} 流量展示额度`} onClick={() => onEditTrafficDisplay(server)}><Pencil size={13} />设置</button> : null}</td>
         <td><div className="service-version-stack">{server.xray_mode === "probe" ? <Badge tone="info">纯探针</Badge> : <XrayQuickControl compact server={server} status={serviceStatuses[server.id]} working={quickWorking?.serverId === server.id} onAction={(action) => onXrayAction(server, action)} />}<AgentVersionButton compact server={server} version={agentVersions[server.id]} working={Boolean(upgrade?.running && upgrade.targets.some((target) => target.server.id === server.id))} onUpgrade={() => onAgentUpgrade(server)} /></div></td>
-        <td><div className="service-row-actions">{webSSHAvailable && !server.is_federated ? <IconButton className={`service-row-ssh-button${connected && webSSHEnabled ? " is-ready" : ""}`} label={`进入 ${server.name} SSH`} onMouseEnter={() => void preloadWebSSHPanel()} onFocus={() => void preloadWebSSHPanel()} onClick={() => onOpen(server, "webssh")}><TerminalSquare size={16} /></IconButton> : null}<IconButton label={`管理 ${server.name}`} onClick={() => onOpen(server, "overview")}><Settings2 size={16} /></IconButton><IconButton label={`编辑 ${server.name}`} onClick={() => onEdit(server)}><Pencil size={16} /></IconButton>{!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={() => onCredentials(server)} disabled={credentialsLoading === server.id}>{credentialsLoading === server.id ? <RefreshCw className="service-spin" size={16} /> : <KeyRound size={16} />}</IconButton> : null}<IconButton label={`删除 ${server.name}`} onClick={() => onDelete(server)}><Trash2 size={16} /></IconButton></div></td>
+        <td><div className="service-row-actions">{webSSHAvailable && !server.is_federated ? <IconButton className={`service-row-ssh-button${connected && webSSHEnabled ? " is-ready" : ""}`} label={`进入 ${server.name} SSH`} onMouseEnter={() => void preloadWebSSHPanel()} onFocus={() => void preloadWebSSHPanel()} onClick={() => onOpen(server, "webssh")}><TerminalSquare size={16} /></IconButton> : null}<IconButton label={`管理 ${server.name}`} onClick={() => onOpen(server, "overview")}><Settings2 size={16} /></IconButton><IconButton label={`编辑 ${server.name}`} onClick={() => onEdit(server)}><Pencil size={16} /></IconButton>{!server.is_federated ? <IconButton label={`账单 ${server.name}`} onClick={() => onEditBilling(server)}><Receipt size={16} /></IconButton> : null}{!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={() => onCredentials(server)} disabled={credentialsLoading === server.id}>{credentialsLoading === server.id ? <RefreshCw className="service-spin" size={16} /> : <KeyRound size={16} />}</IconButton> : null}<IconButton label={`删除 ${server.name}`} onClick={() => onDelete(server)}><Trash2 size={16} /></IconButton></div></td>
       </tr>;
     })}</tbody></table></div></Surface>
   );
@@ -4282,7 +4291,40 @@ function AgentAutoUpdateControl({ server, notify, onChanged }: { server: Managed
   );
 }
 
-function ProbeOverview({ server, version, notify, onRefresh, onUpgrade }: { server: ManagedServer; version?: AgentVersionResponse | null; notify: Notify; onRefresh: () => Promise<void>; onUpgrade?: (version: AgentVersionResponse) => void }) {
+function BillingOverviewPanel({ server, onEdit }: { server: ManagedServer; onEdit: () => void }) {
+  const calc = evaluateServerBilling(server, "CNY");
+  const dateText = normalizeDateInput(server.expired_at);
+  return (
+    <Surface className="service-billing-panel">
+      <div className="service-billing-panel-head">
+        <span className="service-billing-panel-title">
+          <Receipt size={16} />
+          <span>
+            <strong>账单与续费</strong>
+            <small>{calc.isVisible ? "已同步至公开探针页面" : "未设置账单，探针前台将隐藏价格标签"}</small>
+          </span>
+        </span>
+        <Button type="button" variant="secondary" onClick={onEdit}>
+          <Pencil size={14} />
+          编辑账单
+        </Button>
+      </div>
+      {calc.isVisible ? (
+        <div className="service-billing-panel-body">
+          {calc.priceTag ? <span className={`billing-pill ${calc.isFree ? "is-free" : "is-price"}`}>{calc.priceTag}</span> : null}
+          {calc.expiryLabel ? <span className={`billing-pill is-tone-${calc.expiryTone}`}>{calc.expiryLabel}</span> : null}
+          {dateText && !calc.isLongTerm ? <span className="service-billing-meta">到期 {dateText}</span> : null}
+          {server.auto_renewal ? <span className="billing-pill is-renew"><RefreshCw size={10} />自动续费</span> : null}
+          {calc.isPaid && calc.remainingValue > 0 ? (
+            <span className="service-billing-meta">剩余价值约 {formatCurrencyAmount(calc.remainingValue, "CNY")}</span>
+          ) : null}
+        </div>
+      ) : null}
+    </Surface>
+  );
+}
+
+function ProbeOverview({ server, version, notify, onRefresh, onEditBilling, onUpgrade }: { server: ManagedServer; version?: AgentVersionResponse | null; notify: Notify; onRefresh: () => Promise<void>; onEditBilling?: () => void; onUpgrade?: (version: AgentVersionResponse) => void }) {
   const connected = isConnected(server);
   const agentUpgradeAvailable = Boolean(version?.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
   const agentVersionCurrent = Boolean(version && !version.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
@@ -4299,13 +4341,14 @@ function ProbeOverview({ server, version, notify, onRefresh, onUpgrade }: { serv
       <div><dt>下行速度</dt><dd>{formatBytes(server.current_download_speed, true)}</dd></div>
       <div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}</dd></div>
     </dl></Surface>
+    {!server.is_federated && onEditBilling ? <BillingOverviewPanel server={server} onEdit={onEditBilling} /> : null}
     {!server.is_federated ? <AgentAutoUpdateControl server={server} notify={notify} onChanged={onRefresh} /> : null}
     {!server.is_federated ? <ProbeSwitchControl server={server} notify={notify} onChanged={onRefresh} /> : null}
     <div className="dialog-actions"><Button variant="secondary" onClick={() => void onRefresh()}><RefreshCw size={16} />刷新状态</Button>{!server.is_federated && version && onUpgrade ? <Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version.latest)}` : agentVersionCurrent ? "当前已是最新版" : version.latest_error || "未读取到可用的新版本"} onClick={() => onUpgrade(version)} disabled={!connected || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button> : null}</div>
   </div>;
 }
 
-function ServerOperationsDialog({ server, initialTab = "overview", notify, onClose, onChanged, onUpgrade }: { server: ManagedServer; initialTab?: OperationTab; notify: Notify; onClose: () => void; onChanged: () => Promise<void>; onUpgrade: (version: AgentVersionResponse) => void }) {
+function ServerOperationsDialog({ server, initialTab = "overview", notify, onClose, onChanged, onEditBilling, onUpgrade }: { server: ManagedServer; initialTab?: OperationTab; notify: Notify; onClose: () => void; onChanged: () => Promise<void>; onEditBilling?: (server: ManagedServer) => void; onUpgrade: (version: AgentVersionResponse) => void }) {
   const probe = server.xray_mode === "probe";
   const portable = isPortableServer(server);
   const [tab, setTab] = useState<OperationTab>(probe && initialTab !== "webssh" ? "overview" : initialTab);
@@ -4804,7 +4847,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
   const agentVersionCurrent = Boolean(version && !version.upgrade_available && cleanVersion(version.latest) && !version.latest_error);
 
   return <Dialog title={server.name} description={`${probe ? "纯探针 · " : ""}${server.domain || server.ip_address || server.ip_address_v6 || "地址待上报"} · ${isConnected(server) ? "Agent 在线" : "Agent 离线"}`} onClose={() => requestDiscardIntent({ kind: "close" })} wide extraWide={needsExtraWideDialog}><div className="service-operation-tabs" role="tablist" aria-label="服务器管理分类">{tabs.map((item) => <button type="button" id={`service-operation-${item.key}`} data-tab-key={item.key} key={item.key} role="tab" tabIndex={tab === item.key ? 0 : -1} aria-selected={tab === item.key} aria-controls={`service-panel-${item.key}`} className={tab === item.key ? "is-active" : ""} disabled={hotMutationWorking && tab !== item.key} onKeyDown={(event) => handleTabKey(event, tabs.map((entry) => entry.key), tab, selectOperationTab)} onClick={() => selectOperationTab(item.key)}>{item.icon}{item.label}</button>)}</div>{error && tab !== "webssh" ? <ErrorState message={error} onRetry={() => tab === "xray" ? requestDiscardIntent({ kind: "reload" }) : void loadStatus()} /> : null}{loading && tab !== "webssh" ? <div className="center-state"><Spinner label="正在读取 Agent 状态" /></div> : null}
-    {!loading && tab === "overview" ? probe ? <ProbeOverview server={server} version={version} notify={notify} onRefresh={onChanged} onUpgrade={onUpgrade} /> : <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview"><div className="service-overview-grid"><InfoTile label="连接状态" value={isConnected(server) ? "在线" : "离线"} detail={server.encrypted ? "加密 WebSocket" : server.connection_mode} icon={<Wifi size={18} />} /><InfoTile label="Agent 版本" value={version?.current || system?.agent_version || "未知"} detail={version?.latest ? `最新 ${version.latest}` : version?.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /><InfoTile label="主机名" value={system?.hostname || server.name} detail={system?.uptime ? `运行 ${Math.floor(Number(system.uptime) / 3600)} 小时` : relativeTime(server.last_heartbeat)} icon={<Server size={18} />} /><InfoTile label="系统负载" value={system?.loadavg?.split(" ").slice(0, 3).join(" / ") || "暂无"} detail={system?.memory?.MemAvailable ? `可用内存 ${system.memory.MemAvailable}` : "Agent 未上报内存"} icon={<Gauge size={18} />} /></div><Surface className="service-address-panel"><h3>连接与流量</h3><dl><div><dt>IPv4</dt><dd>{server.ip_address || "未上报"}</dd></div><div><dt>IPv6</dt><dd>{server.ipv6_enabled ? server.ip_address_v6 || "未上报" : "已关闭"}</dd></div><div><dt>节点域名</dt><dd>{server.domain || "未设置"}</dd></div><div><dt>{portable ? "管理通道" : "Agent 端口"}</dt><dd>{portable ? "加密 WebSocket" : server.listen_port || 23889}</dd></div><div><dt>统计口径</dt><dd>{server.traffic_source === "system" ? "系统网卡" : "Xray 聚合"} / {server.traffic_stats_mode || "both"}</dd></div><div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}{server.traffic_limit > 0 ? ` / ${formatBytes(server.traffic_limit)} 展示额度` : ""}</dd></div></dl></Surface><DDNSOverviewPanel status={ddnsStatus} working={working === "ddns-test"} onRetry={() => void triggerDDNS()} />{!server.is_federated ? <AgentAutoUpdateControl server={server} notify={notify} onChanged={onChanged} /> : null}{!server.is_federated && !portable && server.xray_mode === "embedded" ? <ProbeSwitchControl server={server} notify={notify} onChanged={onChanged} /> : null}<div className="dialog-actions"><Button variant="secondary" onClick={() => void loadStatus()}><RefreshCw size={16} />刷新状态</Button>{!server.is_federated ? <Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version?.latest)}` : agentVersionCurrent ? "当前已是最新版" : version?.latest_error || "未读取到可用的新版本"} onClick={() => version && onUpgrade(version)} disabled={!isConnected(server) || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button> : null}</div></div> : null}
+    {!loading && tab === "overview" ? probe ? <ProbeOverview server={server} version={version} notify={notify} onRefresh={onChanged} onEditBilling={onEditBilling ? () => onEditBilling(server) : undefined} onUpgrade={onUpgrade} /> : <div id="service-panel-overview" role="tabpanel" aria-labelledby="service-operation-overview" className="service-overview"><div className="service-overview-grid"><InfoTile label="连接状态" value={isConnected(server) ? "在线" : "离线"} detail={server.encrypted ? "加密 WebSocket" : server.connection_mode} icon={<Wifi size={18} />} /><InfoTile label="Agent 版本" value={version?.current || system?.agent_version || "未知"} detail={version?.latest ? `最新 ${version.latest}` : version?.latest_error || "未读取最新版本"} icon={<UploadCloud size={18} />} /><InfoTile label="主机名" value={system?.hostname || server.name} detail={system?.uptime ? `运行 ${Math.floor(Number(system.uptime) / 3600)} 小时` : relativeTime(server.last_heartbeat)} icon={<Server size={18} />} /><InfoTile label="系统负载" value={system?.loadavg?.split(" ").slice(0, 3).join(" / ") || "暂无"} detail={system?.memory?.MemAvailable ? `可用内存 ${system.memory.MemAvailable}` : "Agent 未上报内存"} icon={<Gauge size={18} />} /></div><Surface className="service-address-panel"><h3>连接与流量</h3><dl><div><dt>IPv4</dt><dd>{server.ip_address || "未上报"}</dd></div><div><dt>IPv6</dt><dd>{server.ipv6_enabled ? server.ip_address_v6 || "未上报" : "已关闭"}</dd></div><div><dt>节点域名</dt><dd>{server.domain || "未设置"}</dd></div><div><dt>{portable ? "管理通道" : "Agent 端口"}</dt><dd>{portable ? "加密 WebSocket" : server.listen_port || 23889}</dd></div><div><dt>统计口径</dt><dd>{server.traffic_source === "system" ? "系统网卡" : "Xray 聚合"} / {server.traffic_stats_mode || "both"}</dd></div><div><dt>本期流量</dt><dd>{formatBytes(server.traffic_used)}{server.traffic_limit > 0 ? ` / ${formatBytes(server.traffic_limit)} 展示额度` : ""}</dd></div></dl></Surface><DDNSOverviewPanel status={ddnsStatus} working={working === "ddns-test"} onRetry={() => void triggerDDNS()} />{!server.is_federated && onEditBilling ? <BillingOverviewPanel server={server} onEdit={() => onEditBilling(server)} /> : null}{!server.is_federated ? <AgentAutoUpdateControl server={server} notify={notify} onChanged={onChanged} /> : null}{!server.is_federated && !portable && server.xray_mode === "embedded" ? <ProbeSwitchControl server={server} notify={notify} onChanged={onChanged} /> : null}<div className="dialog-actions"><Button variant="secondary" onClick={() => void loadStatus()}><RefreshCw size={16} />刷新状态</Button>{!server.is_federated ? <Button title={agentUpgradeAvailable ? `升级到 v${cleanVersion(version?.latest)}` : agentVersionCurrent ? "当前已是最新版" : version?.latest_error || "未读取到可用的新版本"} onClick={() => version && onUpgrade(version)} disabled={!isConnected(server) || !agentUpgradeAvailable}><UploadCloud size={16} />{agentUpgradeAvailable ? "升级 Agent" : agentVersionCurrent ? "已是最新版" : "暂不可升级"}</Button> : null}</div></div> : null}
     {!loading && tab === "services" ? <div id="service-panel-services" role="tabpanel" aria-labelledby="service-operation-services" className="service-control-stack">{reusesExistingNginx ? <div className="service-nginx-reuse-notice" role="note"><ShieldCheck size={18} /><span><strong>正在复用系统已有 Nginx</strong><small>Arcway 仅下发独立站点配置并执行预检与安全重载，不安装、不卸载、不覆盖主配置，也不接管服务启停。</small></span></div> : null}<ServiceControlCard name="Xray" state={status?.xray} fallbackVersion={server.xray_version} working={working} embeddedCore allowCoreMaintenance={!server.is_federated} onAction={(action) => action === "stop" ? setConfirm({ service: "xray", action }) : void serviceAction("xray", action)} onRemove={() => {}} />{!portable ? <ServiceControlCard name="Nginx" state={status?.nginx} working={working} externallyManaged={reusesExistingNginx} onAction={(action) => action === "stop" ? setConfirm({ service: "nginx", action }) : void serviceAction("nginx", action)} onRemove={() => setConfirm({ service: "nginx", action: "remove" })} /> : null}</div> : null}
     {!loading && tab === "speedtest" ? <div id="service-panel-speedtest" role="tabpanel" aria-labelledby="service-operation-speedtest"><ServerSpeedtestPanel server={server} notify={notify} /></div> : null}
     {tab === "webssh" ? <div id="service-panel-webssh" role="tabpanel" aria-labelledby="service-operation-webssh">{webSSH ? <Suspense fallback={<WebSSHLoadingShell serverName={server.name} label="正在加载终端" />}><WebSSHPanel key={server.id} serverId={server.id} serverName={server.name} initialStatus={webSSH} onUninstalled={handleWebSSHUninstalled} /></Suspense> : webSSHState === "loading" ? <WebSSHLoadingShell serverName={server.name} label="正在检查 WebSSH 状态" /> : <EmptyState icon={<TerminalSquare size={22} />} title="WebSSH 暂不可用" description="WebSSH 插件未安装、已被卸载或当前账号无权访问此节点终端。" action={<Button variant="secondary" onClick={() => setTab("overview")}>返回概览</Button>} />}</div> : null}

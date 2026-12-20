@@ -66,6 +66,11 @@ export interface RemoteServer {
   auto_update_agent?: boolean;
   is_federated?: boolean;
   federation_prefix?: string;
+  price?: number;
+  currency?: string;
+  billing_cycle?: number;
+  expired_at?: string;
+  auto_renewal?: boolean;
   inbounds: Array<{
     tag: string;
     protocol: string;

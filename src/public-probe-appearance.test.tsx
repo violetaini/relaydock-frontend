@@ -143,9 +143,13 @@ it("renders OS icons on probe cards and displays OS, architecture, CPU model and
   expect(winIcon).toHaveAttribute("data-os", "windows");
   expect(winIcon).toHaveAttribute("title", "Windows 10 IoT Enterprise LTSC 2021");
   expect(winIcon?.querySelector("img.os-icon-img")).not.toBeNull();
+  expect(winCard.querySelector(".public-probe-country-tag")).toBeNull();
+  expect(winCard.querySelector(".public-probe-metric-meta")).toHaveTextContent("4 核");
 
   const debCard = screen.getByText("DMIT HK").closest("article")!;
   expect(debCard.querySelector(".public-probe-os-icon")).toHaveAttribute("data-os", "debian");
+  expect(debCard.querySelector(".public-probe-country-tag")).toBeNull();
+  expect(debCard.querySelector(".public-probe-metric-meta")).toBeNull();
 
   const homeCard = screen.getByText("Home").closest("article")!;
   expect(homeCard.querySelector(".public-probe-os-icon")).toHaveAttribute("data-os", "istoreos");
@@ -165,4 +169,79 @@ it("renders OS icons on probe cards and displays OS, architecture, CPU model and
   expect(screen.getByText("33 天 8 小时")).toBeInTheDocument();
   expect(screen.getByText("0.12 | 0.07 | 0.06")).toBeInTheDocument();
   expect(screen.getByText("104")).toBeInTheDocument();
+});
+
+it("public probe renders billing pills and opens unified-currency asset statistics modal", async () => {
+  const futureDate = new Date(Date.now() + 100 * 86_400_000).toISOString().slice(0, 10);
+  const servers = [
+    {
+      name: "DDPS JP",
+      online: true,
+      country_code: "JP",
+      os_name: "debian",
+      price: 29,
+      currency: "$",
+      billing_cycle: 365,
+      expired_at: futureDate,
+      auto_renewal: true,
+    },
+    {
+      name: "Oracle Free",
+      online: true,
+      country_code: "US",
+      os_name: "ubuntu",
+      price: -1,
+      expired_at: "2099-12-31",
+    },
+    {
+      name: "Hidden Node",
+      online: true,
+      country_code: "HK",
+      price: 0,
+    },
+  ];
+  const normalized = normalizePublicProbeState({ ...probe, servers });
+  expect(normalized).not.toBeNull();
+  render(page(DEFAULT_BRANDING, normalized!));
+
+  const jpCard = screen.getByText("DDPS JP").closest("article")!;
+  expect(jpCard.querySelector(".public-probe-billing-tags")).toHaveTextContent("$29/年");
+  const freeCard = screen.getByText("Oracle Free").closest("article")!;
+  expect(freeCard.querySelector(".public-probe-billing-tags")).toHaveTextContent("免费");
+  expect(freeCard.querySelector(".public-probe-billing-tags")).toHaveTextContent("长期");
+  const hiddenCard = screen.getByText("Hidden Node").closest("article")!;
+  expect(hiddenCard.querySelector(".public-probe-billing-tags")).toBeNull();
+
+  const summaryStrip = screen.getByLabelText("服务器总览");
+  expect(summaryStrip).toHaveTextContent("资产价值");
+  expect(summaryStrip).toHaveTextContent("总");
+  expect(summaryStrip).toHaveTextContent("剩");
+  expect(summaryStrip).toHaveTextContent("月均支出");
+  expect(summaryStrip).toHaveTextContent("¥");
+
+  const statsButton = screen.getByRole("button", { name: "资产统计" });
+  fireEvent.click(statsButton);
+  const dialog = await screen.findByRole("dialog", { name: "资产统计" });
+  expect(dialog).toBeInTheDocument();
+  expect(dialog).toHaveTextContent("服务器数量");
+  expect(dialog).toHaveTextContent("总价值");
+  expect(dialog).toHaveTextContent("月均支出");
+  expect(dialog).toHaveTextContent("剩余总价值");
+  expect(dialog).toHaveTextContent("汇率更新:");
+  expect(dialog).toHaveTextContent("DDPS JP");
+  expect(dialog).toHaveTextContent("Oracle Free");
+
+  const currencySelect = screen.getByRole("combobox", { name: "选择结算货币" });
+  fireEvent.change(currencySelect, { target: { value: "USD" } });
+  expect(dialog.querySelector(".purcarte-finance-summary")?.textContent).toContain("$");
+  expect(summaryStrip).toHaveTextContent("$");
+
+  fireEvent.click(screen.getByRole("button", { name: "关闭资产统计" }));
+  fireEvent.click(screen.getByRole("button", { name: "查看 DDPS JP 详情" }));
+  const detailDialog = await screen.findByRole("dialog", { name: "DDPS JP 详情" });
+  expect(detailDialog).toBeInTheDocument();
+  expect(detailDialog).toHaveTextContent("$29/年");
+  expect(detailDialog).toHaveTextContent("自动续费");
+  fireEvent.click(screen.getByRole("button", { name: "关闭节点详情" }));
+  expect(screen.queryByRole("dialog", { name: "DDPS JP 详情" })).not.toBeInTheDocument();
 });

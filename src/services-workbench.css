@@ -2483,3 +2483,417 @@ body:has(.dialog-backdrop) :is(
   font-size: 13.5px;
   color: var(--text-soft);
 }
+
+/* Server Billing Dialog & Overview Panel */
+.billing-dialog-form {
+  display: grid;
+  gap: 16px;
+}
+
+.billing-preview-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-alt) 85%, transparent);
+  border: 1px solid var(--border);
+}
+
+.billing-preview-left {
+  display: grid;
+  gap: 6px;
+}
+
+.billing-preview-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.billing-preview-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.billing-preview-stats {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.billing-preview-stats > span {
+  display: grid;
+  gap: 1px;
+  text-align: right;
+}
+
+.billing-preview-stats small {
+  font-size: 11px;
+  color: var(--text-soft);
+}
+
+.billing-preview-stats strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.45;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid transparent;
+}
+
+.billing-pill.is-price,
+.billing-pill.is-tone-good {
+  color: #15803d;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.28);
+}
+
+.billing-pill.is-free,
+.billing-pill.is-tone-info {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.14);
+  border-color: rgba(14, 165, 233, 0.28);
+}
+
+.billing-pill.is-tone-warn {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.billing-pill.is-tone-danger {
+  color: #be123c;
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.3);
+}
+
+.billing-pill.is-renew {
+  color: #6d28d9;
+  background: rgba(139, 92, 246, 0.14);
+  border-color: rgba(139, 92, 246, 0.28);
+}
+
+.billing-pill.is-muted {
+  color: var(--text-soft);
+  background: color-mix(in srgb, var(--surface-alt) 80%, transparent);
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .billing-pill.is-price,
+:root[data-theme="dark"] .billing-pill.is-tone-good {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+:root[data-theme="dark"] .billing-pill.is-free,
+:root[data-theme="dark"] .billing-pill.is-tone-info {
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.16);
+  border-color: rgba(14, 165, 233, 0.3);
+}
+
+:root[data-theme="dark"] .billing-pill.is-tone-warn {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.32);
+}
+
+:root[data-theme="dark"] .billing-pill.is-tone-danger {
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.32);
+}
+
+:root[data-theme="dark"] .billing-pill.is-renew {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.18);
+  border-color: rgba(139, 92, 246, 0.32);
+}
+
+.billing-price-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.billing-price-row input {
+  flex: 1 1 160px;
+}
+
+.billing-inline-chips,
+.billing-cycle-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.billing-cycle-presets {
+  margin-bottom: 8px;
+}
+
+.billing-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.billing-chip-btn:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--text);
+}
+
+.billing-chip-btn.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--accent-readable, var(--accent));
+}
+
+.billing-currency-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.billing-currency-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+}
+
+.billing-currency-pill strong {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.billing-currency-pill span {
+  font-size: 11.5px;
+  color: var(--text-soft);
+}
+
+.billing-currency-pill:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.billing-currency-pill.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+}
+
+.billing-currency-pill.is-active span {
+  color: var(--text);
+}
+
+.billing-currency-input {
+  max-width: 180px;
+}
+
+.billing-date-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.billing-date-input-wrap {
+  position: relative;
+  flex: 1 1 200px;
+  display: flex;
+  align-items: center;
+}
+
+.billing-date-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--text-soft);
+  pointer-events: none;
+}
+
+.billing-date-input-wrap input[type="date"] {
+  width: 100%;
+  padding-left: 34px;
+}
+
+.billing-longterm-btn {
+  height: 38px;
+  color: var(--accent-readable, var(--accent));
+}
+
+.billing-renew-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 13px 15px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-alt) 65%, var(--surface));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.billing-renew-card.is-active {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+.billing-renew-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.billing-renew-copy strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.billing-renew-copy small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-soft);
+}
+
+.billing-switch {
+  position: relative;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 24px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--text-soft) 32%, transparent);
+  transition: background 0.18s ease;
+}
+
+.billing-switch i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.billing-renew-card.is-active .billing-switch {
+  background: var(--accent);
+}
+
+.billing-renew-card.is-active .billing-switch i {
+  transform: translateX(18px);
+}
+
+.service-billing-panel {
+  display: grid;
+  gap: 12px;
+  padding: 15px 16px;
+}
+
+.service-billing-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.service-billing-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.service-billing-panel-title svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.service-billing-panel-title > span {
+  display: grid;
+  gap: 2px;
+}
+
+.service-billing-panel-title strong {
+  font-size: 14px;
+}
+
+.service-billing-panel-title small {
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.service-billing-panel-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.service-billing-meta {
+  font-size: 12.5px;
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .billing-currency-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .billing-preview-banner {
+    align-items: flex-start;
+  }
+  .billing-preview-stats > span {
+    text-align: left;
+  }
+}

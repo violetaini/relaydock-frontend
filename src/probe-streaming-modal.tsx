@@ -10,10 +10,21 @@ import {
   streamingServiceShortNames,
 } from "./streaming-icons";
 
+export type ProbeStreamingStackMode = "dual" | "ipv4" | "ipv6";
+
+export interface ProbeStreamingStack {
+  status: string;
+  region?: string;
+  detail?: string;
+}
+
 export interface ProbeStreamingEntry {
   service: string;
   status: string;
   region?: string;
+  detail?: string;
+  ipv4?: ProbeStreamingStack;
+  ipv6?: ProbeStreamingStack;
 }
 
 export interface ProbeStreamingNode {
@@ -23,46 +34,119 @@ export interface ProbeStreamingNode {
   streaming?: ProbeStreamingEntry[];
 }
 
-function PublicStatusPill({
-  item,
-  fallbackCountryCode,
-}: {
-  item?: ProbeStreamingEntry;
-  fallbackCountryCode?: string;
-}) {
-  if (!item || item.status === "error") {
+type StackView = "both" | "ipv4" | "ipv6";
+
+function normalizeStackMode(mode?: string): ProbeStreamingStackMode {
+  if (mode === "ipv4" || mode === "ipv6") return mode;
+  return "dual";
+}
+
+function isUnlockLike(status?: string): boolean {
+  return status === "unlocked" || status === "originals";
+}
+
+function pickEntryForView(item: ProbeStreamingEntry | undefined, view: StackView): ProbeStreamingStack | undefined {
+  if (!item) return undefined;
+  if (view === "ipv4") return item.ipv4 ?? (!item.ipv6 ? item : undefined);
+  if (view === "ipv6") return item.ipv6;
+  return item;
+}
+
+function hasDualStackData(items: Array<ProbeStreamingEntry | undefined>): boolean {
+  return items.some((item) => Boolean(item && (item.ipv4 || item.ipv6)));
+}
+
+function renderSinglePill(
+  service: string,
+  state: ProbeStreamingStack | undefined,
+  stackTag?: "v4" | "v6" | "4·6",
+  compactClass = "probe-stream-pill",
+) {
+  const serviceName = streamingServiceNames[service] ?? service;
+  const stackLabel = stackTag === "4·6" ? "IPv4 & IPv6" : stackTag?.toUpperCase();
+  if (!state || state.status === "error") {
+    const title = [stackLabel, serviceName, state?.detail || "不可用或未检测"]
+      .filter(Boolean)
+      .join(" · ");
     return (
-      <span className="probe-stream-pill is-unavailable" title="不可用或未检测">
-        —
+      <span className={`${compactClass} is-unavailable`} title={title}>
+        {stackTag && stackTag !== "4·6" ? <em className="probe-stream-stack-tag">{stackTag}</em> : null}
+        <span>—</span>
       </span>
     );
   }
-  const resolved = resolveStreamingRegion(item.region, fallbackCountryCode);
-  const serviceName = streamingServiceNames[item.service] ?? item.service;
-  if (item.status === "unlocked") {
+  const resolved = resolveStreamingRegion(state.region);
+  if (state.status === "unlocked" || state.status === "originals") {
+    const isOrig = state.status === "originals";
+    const statusText = isOrig
+      ? `仅自制剧 (${resolved.label})`
+      : `完全解锁 (${resolved.label})`;
+    const title = [stackLabel, serviceName, statusText, state.detail]
+      .filter(Boolean)
+      .join(" · ");
     return (
-      <span
-        className="probe-stream-pill is-unlocked"
-        title={`${serviceName} · 已解锁 (${resolved.label})`}
-      >
+      <span className={`${compactClass} ${isOrig ? "is-originals" : "is-unlocked"}`} title={title}>
         {resolved.countryCode ? (
           <CountryFlag countryCode={resolved.countryCode} fallbackSize={13} />
         ) : (
           <Check size={12} aria-hidden="true" />
         )}
-        <span>{resolved.label}</span>
+        <span>{isOrig ? (resolved.countryCode ?? "自制") : resolved.label}</span>
+        {stackTag ? <em className="probe-stream-stack-tag">{stackTag}</em> : null}
       </span>
     );
   }
-  const blockedRegion = item.region ? resolveStreamingRegion(item.region) : null;
+  const blockedRegion = state.region ? resolveStreamingRegion(state.region) : null;
   const blockedLabel = blockedRegion?.label || "封锁";
+  const title = [stackLabel, serviceName, `封锁 (${blockedLabel})`, state.detail]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <span
-      className="probe-stream-pill is-blocked"
-      title={`${serviceName} · 封锁 (${blockedLabel})`}
-    >
+    <span className={`${compactClass} is-blocked`} title={title}>
       <X size={11} aria-hidden="true" />
       <span>{blockedLabel}</span>
+      {stackTag ? <em className="probe-stream-stack-tag">{stackTag}</em> : null}
+    </span>
+  );
+}
+
+function PublicDualStatusPill({
+  item,
+  stackView,
+  compactClass = "probe-stream-pill",
+}: {
+  item?: ProbeStreamingEntry;
+  stackView: StackView;
+  compactClass?: string;
+}) {
+  if (!item) return renderSinglePill("", undefined, undefined, compactClass);
+  if (stackView === "ipv4") {
+    return renderSinglePill(item.service, item.ipv4 ?? (!item.ipv6 ? item : undefined), undefined, compactClass);
+  }
+  if (stackView === "ipv6") {
+    return renderSinglePill(item.service, item.ipv6, undefined, compactClass);
+  }
+
+  const v4 = item.ipv4;
+  const v6 = item.ipv6;
+  if (!v4 && !v6) {
+    return renderSinglePill(item.service, item, undefined, compactClass);
+  }
+  const hasV4 = Boolean(v4 && v4.status !== "error");
+  const hasV6 = Boolean(v6 && v6.status !== "error");
+  if (!hasV4 && !hasV6) return renderSinglePill(item.service, v4 ?? v6, undefined, compactClass);
+  if (hasV4 && !hasV6) return renderSinglePill(item.service, v4, "v4", compactClass);
+  if (!hasV4 && hasV6) return renderSinglePill(item.service, v6, "v6", compactClass);
+
+  const r4 = resolveStreamingRegion(v4!.region);
+  const r6 = resolveStreamingRegion(v6!.region);
+  if (v4!.status === v6!.status && r4.label === r6.label && r4.countryCode === r6.countryCode) {
+    return renderSinglePill(item.service, v4, "4·6", compactClass);
+  }
+  return (
+    <span className="probe-stream-stack-pair">
+      {renderSinglePill(item.service, v4, "v4", compactClass)}
+      {renderSinglePill(item.service, v6, "v6", compactClass)}
     </span>
   );
 }
@@ -72,22 +156,45 @@ function PublicStatusPill({
  */
 export function ProbeStreamingGrid({
   streaming,
-  fallbackCountryCode,
   variant = "compact",
+  stackMode = "dual",
 }: {
   streaming?: ProbeStreamingEntry[];
-  fallbackCountryCode?: string;
   variant?: "compact" | "panel";
+  stackMode?: ProbeStreamingStackMode;
 }) {
+  const mode = normalizeStackMode(stackMode);
+
   const ordered = useMemo(
     () => (streaming && streaming.length > 0 ? sortStreamingServices(streaming) : []),
     [streaming],
   );
 
+  const hasV4Data = useMemo(
+    () => ordered.some((item) => Boolean(item.ipv4 && item.ipv4.status !== "error")),
+    [ordered],
+  );
+  const hasV6Data = useMemo(
+    () => ordered.some((item) => Boolean(item.ipv6 && item.ipv6.status !== "error")),
+    [ordered],
+  );
+  const defaultSingleStack: "ipv4" | "ipv6" =
+    mode === "ipv6" ? "ipv6" : mode === "ipv4" ? "ipv4" : hasV4Data || !hasV6Data ? "ipv4" : "ipv6";
+
+  const [singleStack, setSingleStack] = useState<"ipv4" | "ipv6">(defaultSingleStack);
+
+  useEffect(() => {
+    setSingleStack(defaultSingleStack);
+  }, [defaultSingleStack]);
+
   if (ordered.length === 0) return null;
 
-  const unlockedCount = ordered.filter((item) => item.status === "unlocked").length;
-  const blockedCount = ordered.filter((item) => item.status === "blocked").length;
+  const canSwitchStack = mode === "dual" && hasDualStackData(ordered);
+  const effectiveView: StackView = canSwitchStack ? singleStack : mode === "ipv6" ? "ipv6" : "ipv4";
+  const activeStates = ordered.map((item) => pickEntryForView(item, effectiveView));
+  const fullCount = activeStates.filter((s) => s?.status === "unlocked").length;
+  const origCount = activeStates.filter((s) => s?.status === "originals").length;
+  const blockedCount = activeStates.filter((s) => s?.status === "blocked").length;
 
   return (
     <section
@@ -100,17 +207,48 @@ export function ProbeStreamingGrid({
           <h3>流媒体解锁</h3>
         </div>
         <div className="probe-detail-streaming-badges">
+          {canSwitchStack ? (
+            <div
+              className="probe-stack-slider"
+              data-stack={singleStack}
+              role="group"
+              aria-label="协议栈切换"
+            >
+              <span className="probe-stack-slider-thumb" aria-hidden="true" />
+              <button
+                type="button"
+                className={singleStack === "ipv4" ? "is-active" : ""}
+                aria-pressed={singleStack === "ipv4"}
+                onClick={() => setSingleStack("ipv4")}
+              >
+                IPv4
+              </button>
+              <button
+                type="button"
+                className={singleStack === "ipv6" ? "is-active" : ""}
+                aria-pressed={singleStack === "ipv6"}
+                onClick={() => setSingleStack("ipv6")}
+              >
+                IPv6
+              </button>
+            </div>
+          ) : null}
           <span
             className={`probe-detail-streaming-summary${
-              unlockedCount === ordered.length
+              fullCount + origCount === ordered.length
                 ? " is-full"
-                : unlockedCount > 0
+                : fullCount + origCount > 0
                   ? " is-partial"
                   : " is-none"
             }`}
           >
-            已解锁 {unlockedCount} / {ordered.length}
+            已解锁 {fullCount + origCount} / {ordered.length}
           </span>
+          {origCount > 0 ? (
+            <span className="probe-detail-streaming-summary is-originals-count">
+              自制 {origCount}
+            </span>
+          ) : null}
           {blockedCount > 0 ? (
             <span className="probe-detail-streaming-summary is-blocked-count">
               封锁 {blockedCount}
@@ -122,22 +260,14 @@ export function ProbeStreamingGrid({
         {ordered.map((item) => {
           const serviceName = streamingServiceNames[item.service] ?? item.service;
           const shortName = streamingServiceShortNames[item.service] ?? serviceName;
-          const resolved = resolveStreamingRegion(item.region, fallbackCountryCode);
-          const isUnlocked = item.status === "unlocked";
-          const isBlocked = item.status === "blocked";
-          const blockedRegion = isBlocked && item.region ? resolveStreamingRegion(item.region) : null;
-          const statusTitle = isUnlocked
-            ? `${serviceName} · 已解锁 (${resolved.label})`
-            : isBlocked
-              ? `${serviceName} · 封锁 (${blockedRegion?.label || "不可用"})`
-              : `${serviceName} · 不可用`;
+          const active = pickEntryForView(item, effectiveView);
+          const isUnlocked = active?.status === "unlocked";
+          const isOrig = active?.status === "originals";
+          const isBlocked = active?.status === "blocked";
+          const tileTone = isUnlocked ? "unlocked" : isOrig ? "originals" : isBlocked ? "blocked" : "unavailable";
           if (variant === "panel") {
             return (
-              <div
-                key={item.service}
-                className={`probe-stream-tile is-${isUnlocked ? "unlocked" : isBlocked ? "blocked" : "unavailable"}`}
-                title={statusTitle}
-              >
+              <div key={item.service} className={`probe-stream-tile is-${tileTone}`}>
                 <div className="probe-stream-tile-brand">
                   <span className="probe-stream-tile-icon" aria-hidden="true">
                     <StreamingServiceIcon service={item.service} size={18} />
@@ -145,57 +275,17 @@ export function ProbeStreamingGrid({
                   <span className="probe-stream-tile-name is-full">{serviceName}</span>
                   <span className="probe-stream-tile-name is-short">{shortName}</span>
                 </div>
-                <span className="probe-stream-tile-pill">
-                  {isUnlocked ? (
-                    <>
-                      {resolved.countryCode ? (
-                        <CountryFlag countryCode={resolved.countryCode} fallbackSize={14} />
-                      ) : (
-                        <Check size={12} aria-hidden="true" />
-                      )}
-                      <span>{resolved.label}</span>
-                    </>
-                  ) : isBlocked ? (
-                    <>
-                      <X size={11} aria-hidden="true" />
-                      <span>{blockedRegion?.label || "封锁"}</span>
-                    </>
-                  ) : (
-                    <span>—</span>
-                  )}
-                </span>
+                <PublicDualStatusPill item={item} stackView={effectiveView} compactClass="probe-stream-tile-pill" />
               </div>
             );
           }
           return (
-            <div
-              key={item.service}
-              className={`probe-detail-streaming-item is-${isUnlocked ? "unlocked" : isBlocked ? "blocked" : "unavailable"}`}
-              title={statusTitle}
-            >
+            <div key={item.service} className={`probe-detail-streaming-item is-${tileTone}`}>
               <span className="probe-detail-streaming-brand">
                 <StreamingServiceIcon service={item.service} size={15} />
                 <span className="probe-detail-streaming-name">{shortName}</span>
               </span>
-              <span className="probe-detail-streaming-state">
-                {isUnlocked ? (
-                  <>
-                    {resolved.countryCode ? (
-                      <CountryFlag countryCode={resolved.countryCode} fallbackSize={13} />
-                    ) : (
-                      <Check size={12} aria-hidden="true" />
-                    )}
-                    <span>{resolved.label}</span>
-                  </>
-                ) : isBlocked ? (
-                  <>
-                    <X size={11} aria-hidden="true" />
-                    <span>{blockedRegion?.label || "封锁"}</span>
-                  </>
-                ) : (
-                  <span>—</span>
-                )}
-              </span>
+              <PublicDualStatusPill item={item} stackView={effectiveView} compactClass="probe-detail-streaming-state" />
             </div>
           );
         })}
@@ -211,13 +301,17 @@ export function ProbeStreamingGrid({
 export function ProbeStreamingModal({
   servers,
   showName,
+  stackMode = "dual",
   onClose,
 }: {
   servers: ProbeStreamingNode[];
   showName: boolean;
+  stackMode?: ProbeStreamingStackMode;
   onClose: () => void;
 }) {
+  const mode = normalizeStackMode(stackMode);
   const [filterMode, setFilterMode] = useState<"all" | "unlocked">("all");
+  const [stackView, setStackView] = useState<StackView>(mode === "dual" ? "both" : mode);
   const [query, setQuery] = useState("");
 
   useEffect(() => {
@@ -233,8 +327,9 @@ export function ProbeStreamingModal({
     };
   }, [onClose]);
 
-  const { services, rows, totalUnlockedNodes } = useMemo(() => {
+  const { services, rows, totalUnlockedNodes, anyDual } = useMemo(() => {
     const serviceSet = new Set<string>();
+    const allItems: ProbeStreamingEntry[] = [];
     const rawRows = servers
       .map((server, idx) => {
         const list = server.streaming ?? [];
@@ -242,9 +337,13 @@ export function ProbeStreamingModal({
         for (const item of list) {
           serviceSet.add(item.service);
           byService.set(item.service, item);
+          allItems.push(item);
         }
         const displayName = showName && server.name?.trim() ? server.name.trim() : `节点 #${idx + 1}`;
-        const unlockedCount = list.filter((item) => item.status === "unlocked").length;
+        const unlockedCount = list.filter((item) => {
+          const st = pickEntryForView(item, stackView);
+          return isUnlockLike(st?.status);
+        }).length;
         return {
           key: `${displayName}-${idx}`,
           server,
@@ -266,8 +365,9 @@ export function ProbeStreamingModal({
       services: orderedServices,
       rows: rawRows,
       totalUnlockedNodes: unlockedNodes,
+      anyDual: hasDualStackData(allItems),
     };
-  }, [servers, showName]);
+  }, [servers, showName, stackView]);
 
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -312,6 +412,26 @@ export function ProbeStreamingModal({
           </div>
 
           <div className="probe-streaming-header-tools">
+            {mode === "dual" && anyDual ? (
+              <div className="probe-streaming-segment" role="group" aria-label="协议栈视图">
+                {(
+                  [
+                    ["both", "双栈"],
+                    ["ipv4", "IPv4"],
+                    ["ipv6", "IPv6"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={stackView === value ? "is-active" : ""}
+                    onClick={() => setStackView(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div className="probe-streaming-segment" role="group" aria-label="筛选节点">
               <button
                 type="button"
@@ -407,10 +527,7 @@ export function ProbeStreamingModal({
                           </td>
                           {services.map((service) => (
                             <td key={service} className="probe-streaming-cell">
-                              <PublicStatusPill
-                                item={row.byService.get(service)}
-                                fallbackCountryCode={row.server.country_code}
-                              />
+                              <PublicDualStatusPill item={row.byService.get(service)} stackView={stackView} />
                             </td>
                           ))}
                         </tr>
@@ -443,49 +560,29 @@ export function ProbeStreamingModal({
                         {services.map((service) => {
                           const item = row.byService.get(service);
                           const shortName = streamingServiceShortNames[service] ?? service;
-                          const resolved = resolveStreamingRegion(
-                            item?.region,
-                            row.server.country_code,
-                          );
-                          const isUnlocked = item?.status === "unlocked";
-                          const isBlocked = item?.status === "blocked";
-                          const blockedRegion =
-                            isBlocked && item?.region
-                              ? resolveStreamingRegion(item.region)
-                              : null;
+                          const active = pickEntryForView(item, stackView);
+                          const tileTone =
+                            active?.status === "unlocked"
+                              ? "unlocked"
+                              : active?.status === "originals"
+                                ? "originals"
+                                : active?.status === "blocked"
+                                  ? "blocked"
+                                  : "unavailable";
                           return (
                             <div
                               key={service}
-                              className={`probe-detail-streaming-item is-${
-                                isUnlocked ? "unlocked" : isBlocked ? "blocked" : "unavailable"
-                              }`}
+                              className={`probe-detail-streaming-item is-${tileTone}`}
                             >
                               <span className="probe-detail-streaming-brand">
                                 <StreamingServiceIcon service={service} size={14} />
                                 <span className="probe-detail-streaming-name">{shortName}</span>
                               </span>
-                              <span className="probe-detail-streaming-state">
-                                {isUnlocked ? (
-                                  <>
-                                    {resolved.countryCode ? (
-                                      <CountryFlag
-                                        countryCode={resolved.countryCode}
-                                        fallbackSize={12}
-                                      />
-                                    ) : (
-                                      <Check size={11} aria-hidden="true" />
-                                    )}
-                                    <span>{resolved.label}</span>
-                                  </>
-                                ) : isBlocked ? (
-                                  <>
-                                    <X size={10} aria-hidden="true" />
-                                    <span>{blockedRegion?.label || "封锁"}</span>
-                                  </>
-                                ) : (
-                                  <span>—</span>
-                                )}
-                              </span>
+                              <PublicDualStatusPill
+                                item={item}
+                                stackView={stackView}
+                                compactClass="probe-detail-streaming-state"
+                              />
                             </div>
                           );
                         })}
@@ -500,13 +597,16 @@ export function ProbeStreamingModal({
 
         <footer className="probe-streaming-footer">
           <span className="probe-streaming-legend">
-            <i className="probe-streaming-dot is-unlocked" /> 国旗表示解锁地区
+            <i className="probe-streaming-dot is-unlocked" /> 完全解锁
           </span>
           <span className="probe-streaming-legend">
-            <i className="probe-streaming-dot is-blocked" /> ✕ 表示地区封锁
+            <i className="probe-streaming-dot is-originals" /> 仅自制剧
           </span>
           <span className="probe-streaming-legend">
-            <i className="probe-streaming-dot is-unavailable" /> — 表示不可用 / 未检测
+            <i className="probe-streaming-dot is-blocked" /> ✕ 地区封锁
+          </span>
+          <span className="probe-streaming-legend">
+            <i className="probe-streaming-dot is-unavailable" /> — 不可用 / 未检测
           </span>
         </footer>
       </div>

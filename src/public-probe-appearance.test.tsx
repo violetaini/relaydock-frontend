@@ -246,18 +246,18 @@ it("public probe renders billing pills and opens unified-currency asset statisti
   expect(screen.queryByRole("dialog", { name: "DDPS JP 详情" })).not.toBeInTheDocument();
 });
 
-it("keeps probe home cards free of cramped streaming badges and shows streaming in modal & detail dialog with flags", async () => {
+it("keeps probe home cards free of cramped streaming badges and shows dual-stack, originals, and honest flags in modals", async () => {
   const servers = [
     {
       name: "DDPS JP",
       online: true,
-      country_code: "JP",
+      country_code: "CN",
       os_name: "debian",
       streaming: [
-        { service: "bilibili", status: "unlocked", region: "日本" },
-        { service: "netflix", status: "unlocked", region: "JP" },
-        { service: "disney", status: "unlocked", region: "" },
-        { service: "chatgpt", status: "blocked", region: "HK" },
+        { service: "bilibili", status: "unlocked", region: "日本", ipv4: { status: "unlocked", region: "日本" }, ipv6: { status: "unlocked", region: "日本" } },
+        { service: "netflix", status: "originals", region: "HK", detail: "originals", ipv4: { status: "originals", region: "HK", detail: "originals" }, ipv6: { status: "unlocked", region: "JP", detail: "full" } },
+        { service: "disney", status: "unlocked", region: "", ipv4: { status: "unlocked", region: "" } },
+        { service: "chatgpt", status: "blocked", region: "HK", ipv4: { status: "blocked", region: "HK" } },
       ],
     },
     {
@@ -266,12 +266,12 @@ it("keeps probe home cards free of cramped streaming badges and shows streaming 
       country_code: "US",
       os_name: "ubuntu",
       streaming: [
-        { service: "netflix", status: "unlocked", region: "US" },
-        { service: "bilibili", status: "unlocked", region: "美国" },
+        { service: "netflix", status: "unlocked", region: "US", ipv4: { status: "unlocked", region: "US" } },
+        { service: "bilibili", status: "unlocked", region: "美国", ipv4: { status: "unlocked", region: "美国" } },
       ],
     },
   ];
-  const normalized = normalizePublicProbeState({ ...probe, servers });
+  const normalized = normalizePublicProbeState({ ...probe, streaming_stack_mode: "dual", servers });
   expect(normalized).not.toBeNull();
   render(page(DEFAULT_BRANDING, normalized!));
 
@@ -287,15 +287,28 @@ it("keeps probe home cards free of cramped streaming badges and shows streaming 
   expect(matrixDialog).toHaveTextContent("DDPS JP");
   expect(matrixDialog).toHaveTextContent("Oracle SJC");
   expect(matrixDialog).toHaveTextContent("3/4");
-  expect(matrixDialog.querySelectorAll(".probe-stream-pill.is-unlocked .country-flag-svg").length).toBeGreaterThanOrEqual(5);
+  expect(matrixDialog).toHaveTextContent("仅自制剧");
+  // Disney+ with empty region must NOT fabricate server's CN flag — only 4 explicit regions (JP, HK, US, US) + Netflix v6 JP
+  expect(matrixDialog.querySelectorAll(".probe-stream-pill.is-originals").length).toBe(1);
+  expect(matrixDialog.querySelectorAll(".probe-stream-pill.is-unlocked .country-flag-svg").length).toBe(4);
+  expect(matrixDialog).toHaveTextContent("解锁");
 
   fireEvent.click(screen.getByRole("button", { name: "关闭流媒体解锁" }));
   expect(screen.queryByRole("dialog", { name: "流媒体解锁" })).not.toBeInTheDocument();
 
-  // Clicking the `i` quick-detail button displays the streaming unlock section with flags
+  // Clicking the `i` quick-detail button displays the streaming unlock section with sliding IPv4/IPv6 switcher (no 双栈 button)
   fireEvent.click(screen.getByRole("button", { name: "查看 DDPS JP 详情" }));
   const detailDialog = await screen.findByRole("dialog", { name: "DDPS JP 详情" });
   expect(detailDialog).toHaveTextContent("流媒体解锁");
+  const stackSlider = detailDialog.querySelector('[aria-label="协议栈切换"]')!;
+  expect(stackSlider).toHaveTextContent("IPv4");
+  expect(stackSlider).toHaveTextContent("IPv6");
+  expect(stackSlider).not.toHaveTextContent("双栈");
   expect(detailDialog).toHaveTextContent("已解锁 3 / 4");
-  expect(detailDialog.querySelectorAll(".probe-stream-tile.is-unlocked .country-flag-svg").length).toBe(3);
+  expect(detailDialog).toHaveTextContent("自制 1");
+  expect(detailDialog.querySelectorAll(".probe-stream-tile.is-originals").length).toBe(1);
+  // Slide to IPv6 -> Netflix switches from HK originals to JP full unlock!
+  fireEvent.click(within(stackSlider as HTMLElement).getByRole("button", { name: "IPv6" }));
+  expect(detailDialog.querySelectorAll(".probe-stream-tile.is-originals").length).toBe(0);
+  expect(detailDialog).toHaveTextContent("已解锁 2 / 4");
 });

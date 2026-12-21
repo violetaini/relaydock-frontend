@@ -3,7 +3,7 @@ import { Activity, ArrowLeft, ArrowRight, CalendarDays, Clock3, Cpu, Gauge, Hard
 import { ApiError, api } from "./api";
 import { CountryFlag } from "./country-flag";
 import { MonitoringChartLoading } from "./monitoring-detail-entry";
-import { ProbeStreamingGrid, type ProbeStreamingEntry } from "./probe-streaming-modal";
+import { ProbeStreamingGrid, type ProbeStreamingEntry, type ProbeStreamingStackMode } from "./probe-streaming-modal";
 import { formatBytes } from "./ui";
 
 type Node = { key: string; name: string };
@@ -193,6 +193,7 @@ export function MonitoringDetailPage({
   embedded = false,
   initialMode = "performance",
   streaming,
+  streamingStackMode = "dual",
 }: {
   nodeKey: string;
   backHref: string;
@@ -203,6 +204,7 @@ export function MonitoringDetailPage({
   embedded?: boolean;
   initialMode?: ChartMode;
   streaming?: ProbeStreamingEntry[];
+  streamingStackMode?: ProbeStreamingStackMode;
 }) {
   const endpoint = isPublic ? "/api/public/probe-monitoring" : "/api/admin/plugins/monitoring";
   const [range, setRange] = useState<TimeWindow>("15m");
@@ -442,8 +444,8 @@ export function MonitoringDetailPage({
     {mode === "streaming" && hasStreaming ? (
       <ProbeStreamingGrid
         streaming={streamingList}
-        fallbackCountryCode={node?.country_code || initialNode?.country_code}
         variant="panel"
+        stackMode={streamingStackMode}
       />
     ) : null}
     {mode !== "streaming" && frameState === "error" && status === "ready" ? <p className="monitoring-surface monitoring-message" role="alert">

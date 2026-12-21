@@ -137,7 +137,8 @@ export interface ResolvedStreamingRegion {
 /**
  * Resolves a streaming unlock region string (ISO code like "US"/"JP" or Chinese name like "美国"/"香港")
  * to an ISO country code for rendering a crisp flag plus a concise display label.
- * Falls back to the server's own countryCode when unlocked without an explicit region.
+ * When `region` is empty and no explicit fallback is provided, returns no countryCode so
+ * proxy/split-routed nodes never display a misleading server-location flag (e.g. CN).
  */
 export function resolveStreamingRegion(
   region?: string,

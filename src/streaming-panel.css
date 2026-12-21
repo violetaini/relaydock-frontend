@@ -478,6 +478,22 @@
   border-color: rgba(52, 211, 153, 0.28);
 }
 
+.streaming-pill.is-originals {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+:root[data-theme="dark"] .streaming-pill.is-originals {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.34);
+}
+
+.streaming-dot.is-originals {
+  background: #f59e0b;
+}
+
 .streaming-pill.is-blocked {
   color: #be123c;
   background: rgba(244, 63, 94, 0.12);

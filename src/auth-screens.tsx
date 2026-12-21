@@ -47,7 +47,7 @@ import { api, ApiError, setToken } from "./api";
 import { BRAND_NAME, BrandMark, brandLogoURL, useBranding } from "./brand";
 import { useAppearanceBackground } from "./appearance-background";
 import { CountryFlag, normalizeCountryCode } from "./country-flag";
-import { ProbeStreamingGrid, ProbeStreamingModal } from "./probe-streaming-modal";
+import { ProbeStreamingGrid, ProbeStreamingModal, type ProbeStreamingEntry, type ProbeStreamingStackMode } from "./probe-streaming-modal";
 import { MonitoringChartLoading, MonitoringDetailPage, preloadMonitoringDetail } from "./monitoring-detail-entry";
 import { GitHubIcon, GoogleIcon, OIDCIcon } from "./oauth-icons";
 import { OSIcon } from "./os-icon";
@@ -193,7 +193,7 @@ export interface PublicProbeServer {
   billing_cycle?: number;
   expired_at?: string;
   auto_renewal?: boolean;
-  streaming?: { service: string; status: string; region?: string }[];
+  streaming?: ProbeStreamingEntry[];
 }
 
 export interface PublicProbeState {
@@ -218,6 +218,7 @@ export interface PublicProbeState {
   show_welcome?: boolean;
   hitokoto_enabled?: boolean;
   hitokoto_api?: string;
+  streaming_stack_mode?: ProbeStreamingStackMode;
   servers?: PublicProbeServer[];
 }
 
@@ -280,7 +281,21 @@ function publicProbeServer(value: unknown): PublicProbeServer | null {
           const service = boundedText(entry.service, 24);
           const status = boundedText(entry.status, 16);
           if (!service || !status) return [];
-          return [{ service, status, region: boundedText(entry.region, 16) }];
+          const parseStack = (raw: unknown) => {
+            if (!raw || typeof raw !== "object") return undefined;
+            const s = raw as Record<string, unknown>;
+            const st = boundedText(s.status, 16);
+            if (!st) return undefined;
+            return { status: st, region: boundedText(s.region, 16), detail: boundedText(s.detail, 120) };
+          };
+          return [{
+            service,
+            status,
+            region: boundedText(entry.region, 16),
+            detail: boundedText(entry.detail, 120),
+            ipv4: parseStack(entry.ipv4),
+            ipv6: parseStack(entry.ipv6),
+          }];
         })
       : undefined,
   };
@@ -317,6 +332,7 @@ export function normalizePublicProbeState(value: unknown): PublicProbeState | nu
     show_welcome: booleanValue(source.show_welcome),
     hitokoto_enabled: booleanValue(source.hitokoto_enabled),
     hitokoto_api: typeof source.hitokoto_api === "string" && /^https?:\/\//.test(source.hitokoto_api) ? source.hitokoto_api : undefined,
+    streaming_stack_mode: source.streaming_stack_mode === "ipv4" || source.streaming_stack_mode === "ipv6" ? source.streaming_stack_mode : "dual",
     servers,
   };
 }
@@ -861,6 +877,8 @@ export function PublicProbeScreen({
             backHref={buildProbeURL("")}
             onBack={() => navigateDetail("")}
             initialNode={detailServer}
+            streaming={detailServer?.streaming}
+            streamingStackMode={probe.streaming_stack_mode}
             isPublic
             theme={theme}
           />
@@ -1352,6 +1370,7 @@ export function PublicProbeScreen({
                       streaming: detailTarget.streaming,
                     }}
                     streaming={detailTarget.streaming}
+                    streamingStackMode={probe.streaming_stack_mode}
                     isPublic
                     theme={theme}
                     embedded
@@ -1388,8 +1407,8 @@ export function PublicProbeScreen({
                   {detailTarget.streaming && detailTarget.streaming.length > 0 ? (
                     <ProbeStreamingGrid
                       streaming={detailTarget.streaming}
-                      fallbackCountryCode={detailTarget.country_code}
                       variant="panel"
+                      stackMode={probe.streaming_stack_mode}
                     />
                   ) : null}
                 </>
@@ -1402,6 +1421,7 @@ export function PublicProbeScreen({
         <ProbeStreamingModal
           servers={servers}
           showName={Boolean(probe.show_name)}
+          stackMode={probe.streaming_stack_mode}
           onClose={() => setStreamingOpen(false)}
         />
       ) : null}

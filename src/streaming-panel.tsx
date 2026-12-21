@@ -14,9 +14,12 @@ import "./streaming-panel.css";
 
 export { streamingServiceNames };
 
+export type StreamingStackMode = "dual" | "ipv4" | "ipv6";
+
 export interface StreamingConfig {
   enabled: boolean;
   interval_sec: number;
+  stack_mode?: StreamingStackMode;
   services: string[];
   server_ids: number[];
   public: boolean;
@@ -26,7 +29,7 @@ export interface StreamingResult {
   server_id: number;
   service: string;
   stack: string;
-  status: "unlocked" | "blocked" | "error";
+  status: "unlocked" | "originals" | "blocked" | "error";
   region?: string;
   detail?: string;
   at: number;
@@ -48,12 +51,10 @@ function resultKey(serverId: number, service: string, stack: string) {
 function StatusPill({
   result,
   stackTag,
-  fallbackCountryCode,
   extraTitle,
 }: {
   result?: StreamingResult;
   stackTag?: "v4" | "v6" | "4·6";
-  fallbackCountryCode?: string;
   extraTitle?: string;
 }) {
   if (!result || result.status === "error") {
@@ -75,13 +76,18 @@ function StatusPill({
   }
 
   const timeText = result.at ? new Date(result.at * 1000).toLocaleString("zh-CN") : "";
-  const resolved = resolveStreamingRegion(result.region, fallbackCountryCode);
+  // Do NOT fall back to server.country_code — proxy/DNS-unlock nodes may exit in a different region.
+  const resolved = resolveStreamingRegion(result.region);
   const stackLabel = stackTag === "4·6" ? "IPv4 & IPv6" : stackTag?.toUpperCase();
 
-  if (result.status === "unlocked") {
+  if (result.status === "unlocked" || result.status === "originals") {
+    const isOrig = result.status === "originals";
+    const statusText = isOrig
+      ? `仅自制剧 (${resolved.label})`
+      : `完全解锁 (${resolved.label})`;
     const title = [
       stackLabel,
-      `已解锁 (${resolved.label})`,
+      statusText,
       extraTitle,
       result.detail,
       timeText,
@@ -89,13 +95,13 @@ function StatusPill({
       .filter(Boolean)
       .join(" · ");
     return (
-      <span className="streaming-pill is-unlocked" title={title}>
+      <span className={`streaming-pill ${isOrig ? "is-originals" : "is-unlocked"}`} title={title}>
         {resolved.countryCode ? (
           <CountryFlag countryCode={resolved.countryCode} fallbackSize={13} />
         ) : (
           <Check size={12} className="streaming-status-icon" />
         )}
-        <span className="streaming-region-text">{resolved.label}</span>
+        <span className="streaming-region-text">{isOrig ? (resolved.countryCode ?? "自制") : resolved.label}</span>
         {stackTag ? <em className="streaming-stack-tag">{stackTag}</em> : null}
       </span>
     );
@@ -119,24 +125,22 @@ function CombinedStatusCell({
   v4,
   v6,
   stackView,
-  fallbackCountryCode,
 }: {
   v4?: StreamingResult;
   v6?: StreamingResult;
   stackView: StackView;
-  fallbackCountryCode?: string;
 }) {
   if (stackView === "ipv4") {
     return (
       <div className="streaming-stack-pair is-single">
-        <StatusPill result={v4} fallbackCountryCode={fallbackCountryCode} />
+        <StatusPill result={v4} />
       </div>
     );
   }
   if (stackView === "ipv6") {
     return (
       <div className="streaming-stack-pair is-single">
-        <StatusPill result={v6} fallbackCountryCode={fallbackCountryCode} />
+        <StatusPill result={v6} />
       </div>
     );
   }
@@ -147,46 +151,44 @@ function CombinedStatusCell({
   if (!hasV4 && !hasV6) {
     return (
       <div className="streaming-stack-pair is-single">
-        <StatusPill result={v4 ?? v6} fallbackCountryCode={fallbackCountryCode} />
+        <StatusPill result={v4 ?? v6} />
       </div>
     );
   }
   if (hasV4 && !hasV6) {
     return (
       <div className="streaming-stack-pair is-single">
-        <StatusPill result={v4} stackTag="v4" fallbackCountryCode={fallbackCountryCode} />
+        <StatusPill result={v4} stackTag="v4" />
       </div>
     );
   }
   if (!hasV4 && hasV6) {
     return (
       <div className="streaming-stack-pair is-single">
-        <StatusPill result={v6} stackTag="v6" fallbackCountryCode={fallbackCountryCode} />
+        <StatusPill result={v6} stackTag="v6" />
       </div>
     );
   }
 
-  // Both stacks have meaningful outcomes: merge into ONE pill/flag when they agree.
-  const v4Resolved = resolveStreamingRegion(v4!.region, fallbackCountryCode);
-  const v6Resolved = resolveStreamingRegion(v6!.region, fallbackCountryCode);
+  const v4Resolved = resolveStreamingRegion(v4!.region);
+  const v6Resolved = resolveStreamingRegion(v6!.region);
   const sameOutcome =
     v4!.status === v6!.status &&
-    (v4!.status === "unlocked"
-      ? v4Resolved.label === v6Resolved.label && v4Resolved.countryCode === v6Resolved.countryCode
-      : (v4!.region || "").trim().toUpperCase() === (v6!.region || "").trim().toUpperCase());
+    v4Resolved.label === v6Resolved.label &&
+    v4Resolved.countryCode === v6Resolved.countryCode;
 
   if (sameOutcome) {
     return (
       <div className="streaming-stack-pair is-single">
-        <StatusPill result={v4} stackTag="4·6" fallbackCountryCode={fallbackCountryCode} />
+        <StatusPill result={v4} stackTag="4·6" />
       </div>
     );
   }
 
   return (
     <div className="streaming-stack-pair">
-      <StatusPill result={v4} stackTag="v4" fallbackCountryCode={fallbackCountryCode} />
-      <StatusPill result={v6} stackTag="v6" fallbackCountryCode={fallbackCountryCode} />
+      <StatusPill result={v4} stackTag="v4" />
+      <StatusPill result={v6} stackTag="v6" />
     </div>
   );
 }
@@ -205,8 +207,13 @@ export function StreamingPanel() {
     setError("");
     try {
       const resp = await api.get<StreamingResponse>("/api/admin/streaming", { skipCache: true });
+      const stackMode: StreamingStackMode =
+        resp.config.stack_mode === "ipv4" || resp.config.stack_mode === "ipv6"
+          ? resp.config.stack_mode
+          : "dual";
       setData(resp);
-      setConfig(resp.config);
+      setConfig({ ...resp.config, stack_mode: stackMode });
+      setStackView(stackMode === "dual" ? "both" : stackMode);
     } catch {
       setError("流媒体监测数据加载失败");
     } finally {
@@ -297,12 +304,14 @@ export function StreamingPanel() {
     for (const service of activeServices) {
       const v4 = latestMap.get(resultKey(serverId, service, "ipv4"));
       const v6 = latestMap.get(resultKey(serverId, service, "ipv6"));
+      const isOk = (item?: StreamingResult) =>
+        item?.status === "unlocked" || item?.status === "originals";
       const ok =
         stackView === "ipv4"
-          ? v4?.status === "unlocked"
+          ? isOk(v4)
           : stackView === "ipv6"
-            ? v6?.status === "unlocked"
-            : v4?.status === "unlocked" || v6?.status === "unlocked";
+            ? isOk(v6)
+            : isOk(v4) || isOk(v6);
       if (ok) unlocked++;
     }
     return unlocked;
@@ -336,6 +345,28 @@ export function StreamingPanel() {
               onChange={(value) => setConfig({ ...config, public: value })}
               label="公开页展示"
             />
+            <div className="streaming-stack-switch" role="group" aria-label="检测协议栈">
+              {(
+                [
+                  ["dual", "双栈"],
+                  ["ipv4", "仅 IPv4"],
+                  ["ipv6", "仅 IPv6"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={(config.stack_mode || "dual") === value ? "is-active" : ""}
+                  aria-pressed={(config.stack_mode || "dual") === value}
+                  onClick={() => {
+                    setConfig({ ...config, stack_mode: value });
+                    setStackView(value === "dual" ? "both" : value);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <label className="streaming-interval" title="检测间隔（分钟）">
               <Clock size={13} aria-hidden="true" />
               <span>间隔</span>
@@ -488,7 +519,6 @@ export function StreamingPanel() {
                               v4={v4}
                               v6={v6}
                               stackView={stackView}
-                              fallbackCountryCode={server.country_code}
                             />
                           </td>
                         );
@@ -504,7 +534,11 @@ export function StreamingPanel() {
         <footer className="streaming-legend">
           <span className="streaming-legend-item">
             <i className="streaming-dot is-unlocked" />
-            绿底国旗 = 已解锁（双栈一致时自动合并为单枚，4·6 表示双栈）
+            绿底 = 完全解锁（双栈一致时合并，4·6 表示双栈）
+          </span>
+          <span className="streaming-legend-item">
+            <i className="streaming-dot is-originals" />
+            黄底 = 仅自制剧（如 Netflix 自制）
           </span>
           <span className="streaming-legend-item">
             <i className="streaming-dot is-blocked" />

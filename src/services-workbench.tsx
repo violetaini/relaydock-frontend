@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getViewCache, setViewCache } from "./view-cache";
+import { parseOutboundShareURI } from "./outbound-uri";
 import {
   Activity,
   ArrowDown,
@@ -2959,21 +2960,29 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
 }) {
   const allChecked = servers.length > 0 && servers.every((server) => selected.includes(server.id));
   return (
-    <Surface className={`table-surface service-table-surface${webSSHAvailable ? " has-ssh" : ""}`}><div className="table-wrap"><table><thead><tr><th><input aria-label="选择全部服务器" type="checkbox" checked={allChecked} onChange={(event) => onSelect(event.target.checked ? Array.from(new Set([...selected, ...servers.map((server) => server.id)])) : selected.filter((id) => !servers.some((server) => server.id === id)))} /></th><th>服务器</th><th>连接</th><th>资源</th><th>实时速度</th><th>本期流量</th><th>核心 / Agent</th><th aria-label="操作" /></tr></thead><tbody>{servers.map((server) => {
+    <Surface className={`table-surface service-table-surface${webSSHAvailable ? " has-ssh" : ""}`}><div className="table-wrap"><table><thead><tr><th><input aria-label="选择全部服务器" type="checkbox" checked={allChecked} onChange={(event) => onSelect(event.target.checked ? Array.from(new Set([...selected, ...servers.map((server) => server.id)])) : selected.filter((id) => !servers.some((server) => server.id === id)))} /></th><th>服务器</th><th>连接</th><th>资源</th><th>实时速度</th><th>本期流量</th><th>核心 / Agent</th><th className="service-th-actions">操作</th></tr></thead><tbody>{servers.map((server) => {
       const connected = isConnected(server);
       const transport = activeTransport(server);
       const cpuUsage = connected ? boundedUsage(server.cpu_pct) : undefined;
       const memoryUsage = connected ? boundedUsage(server.mem_used, server.mem_total) : undefined;
       const diskUsage = connected ? boundedUsage(server.disk_used, server.disk_total) : undefined;
+      const trafficRatio = server.traffic_limit > 0 ? Math.min(100, Math.max(0, (server.traffic_used / server.traffic_limit) * 100)) : undefined;
       return <tr key={server.id}>
         <td><input aria-label={`选择 ${server.name}`} type="checkbox" checked={selected.includes(server.id)} onChange={(event) => onSelect(event.target.checked ? [...new Set([...selected, server.id])] : selected.filter((id) => id !== server.id))} /></td>
-        <td><button className="service-name-button" onClick={() => onOpen(server)}><span className={`service-server-icon ${connected ? "is-online" : ""}`}>{connected ? <Wifi size={16} /> : <WifiOff size={16} />}</span><span><strong><span className="service-country" title={server.country_code || "地区未知"}><CountryFlag countryCode={server.country_code} fallbackSize={13} /></span><span className="service-country-name">{server.name}</span></strong><small>{server.domain || server.ip_address || "地址待上报"}</small></span></button></td>
-        <td><Badge tone={connected ? "good" : statusTone(server.status)}>{connected ? transport : server.status || "离线"}</Badge><small className="cell-note">{connectionPolicyLabel(server.connection_mode)} · {relativeTime(server.last_heartbeat)}</small></td>
-        <td><div className="service-resource-compact"><span><Cpu size={12} />{usageLabel(cpuUsage)}</span><span><MemoryStick size={12} />{usageLabel(memoryUsage)}</span><span><HardDrive size={12} />{usageLabel(diskUsage)}</span></div></td>
-        <td><span className="speed-pair"><small><ArrowUpFromLine size={13} />{formatBytes(server.current_upload_speed, true)}</small><small><ArrowDownToLine size={13} />{formatBytes(server.current_download_speed, true)}</small></span></td>
-        <td><strong>{formatBytes(server.traffic_used)}</strong>{server.traffic_limit > 0 ? <small className="cell-note">{`展示额度 ${formatBytes(server.traffic_limit)}`}</small> : null}{!server.is_federated ? <button className="service-traffic-edit" type="button" aria-label={`设置 ${server.name} 流量展示额度`} onClick={() => onEditTrafficDisplay(server)}><Pencil size={13} />设置</button> : null}</td>
+        <td><button className="service-name-button" onClick={() => onOpen(server)}><span className={`service-server-icon ${connected ? "is-online" : ""}`}>{connected ? <Wifi size={15} /> : <WifiOff size={15} />}</span><span className="service-name-meta"><strong><span className="service-country" title={server.country_code || "地区未知"}><CountryFlag countryCode={server.country_code} fallbackSize={13} /></span><span className="service-country-name">{server.name}</span></strong><small>{server.domain || server.ip_address || "地址待上报"}</small></span></button></td>
+        <td><div className="service-table-conn"><Badge tone={connected ? "good" : statusTone(server.status)}>{connected ? transport : server.status || "离线"}</Badge><small className="cell-note">{connectionPolicyLabel(server.connection_mode)} · {relativeTime(server.last_heartbeat)}</small></div></td>
+        <td><div className="service-resource-compact">
+          <div className="service-res-item is-cpu"><span><Cpu size={12} /><b>{usageLabel(cpuUsage)}</b></span><i className="service-res-bar"><em style={{ width: `${cpuUsage ?? 0}%` }} /></i></div>
+          <div className="service-res-item is-mem"><span><MemoryStick size={12} /><b>{usageLabel(memoryUsage)}</b></span><i className="service-res-bar"><em style={{ width: `${memoryUsage ?? 0}%` }} /></i></div>
+          <div className="service-res-item is-disk"><span><HardDrive size={12} /><b>{usageLabel(diskUsage)}</b></span><i className="service-res-bar"><em style={{ width: `${diskUsage ?? 0}%` }} /></i></div>
+        </div></td>
+        <td><span className="speed-pair"><small className="is-up"><ArrowUpFromLine size={12} />{formatBytes(server.current_upload_speed, true)}</small><small className="is-down"><ArrowDownToLine size={12} />{formatBytes(server.current_download_speed, true)}</small></span></td>
+        <td><div className="service-table-traffic">
+          <div className="service-table-traffic-top"><strong>{formatBytes(server.traffic_used)}</strong>{!server.is_federated ? <button className="service-traffic-edit is-inline" type="button" aria-label={`设置 ${server.name} 流量展示额度`} title="设置流量展示额度" onClick={() => onEditTrafficDisplay(server)}><Pencil size={11} /></button> : null}</div>
+          {server.traffic_limit > 0 ? <><small className="cell-note">{`展示额度 ${formatBytes(server.traffic_limit)}`}</small><i className="service-traffic-mini-bar"><em style={{ width: `${trafficRatio ?? 0}%` }} /></i></> : <small className="cell-note">不限额</small>}
+        </div></td>
         <td><div className="service-version-stack">{server.xray_mode === "probe" ? <Badge tone="info">纯探针</Badge> : <XrayQuickControl compact server={server} status={serviceStatuses[server.id]} working={quickWorking?.serverId === server.id} onAction={(action) => onXrayAction(server, action)} />}<AgentVersionButton compact server={server} version={agentVersions[server.id]} working={Boolean(upgrade?.running && upgrade.targets.some((target) => target.server.id === server.id))} onUpgrade={() => onAgentUpgrade(server)} /></div></td>
-        <td><div className="service-row-actions">{webSSHAvailable && !server.is_federated ? <IconButton className={`service-row-ssh-button${connected && webSSHEnabled ? " is-ready" : ""}`} label={`进入 ${server.name} SSH`} onMouseEnter={() => void preloadWebSSHPanel()} onFocus={() => void preloadWebSSHPanel()} onClick={() => onOpen(server, "webssh")}><TerminalSquare size={16} /></IconButton> : null}<IconButton label={`管理 ${server.name}`} onClick={() => onOpen(server, "overview")}><Settings2 size={16} /></IconButton><IconButton label={`编辑 ${server.name}`} onClick={() => onEdit(server)}><Pencil size={16} /></IconButton>{!server.is_federated ? <IconButton label={`账单 ${server.name}`} onClick={() => onEditBilling(server)}><Receipt size={16} /></IconButton> : null}{!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={() => onCredentials(server)} disabled={credentialsLoading === server.id}>{credentialsLoading === server.id ? <RefreshCw className="service-spin" size={16} /> : <KeyRound size={16} />}</IconButton> : null}<IconButton label={`删除 ${server.name}`} onClick={() => onDelete(server)}><Trash2 size={16} /></IconButton></div></td>
+        <td><div className="service-row-actions">{webSSHAvailable && !server.is_federated ? <IconButton className={`service-row-ssh-button${connected && webSSHEnabled ? " is-ready" : ""}`} label={`进入 ${server.name} SSH`} onMouseEnter={() => void preloadWebSSHPanel()} onFocus={() => void preloadWebSSHPanel()} onClick={() => onOpen(server, "webssh")}><TerminalSquare size={15} /></IconButton> : null}<IconButton label={`管理 ${server.name}`} onClick={() => onOpen(server, "overview")}><Settings2 size={15} /></IconButton><IconButton label={`编辑 ${server.name}`} onClick={() => onEdit(server)}><Pencil size={15} /></IconButton>{!server.is_federated ? <IconButton label={`账单 ${server.name}`} onClick={() => onEditBilling(server)}><Receipt size={15} /></IconButton> : null}{!server.is_federated ? <IconButton label={`查看 ${server.name} 安装凭据`} onClick={() => onCredentials(server)} disabled={credentialsLoading === server.id}>{credentialsLoading === server.id ? <RefreshCw className="service-spin" size={15} /> : <KeyRound size={15} />}</IconButton> : null}<IconButton label={`删除 ${server.name}`} onClick={() => onDelete(server)}><Trash2 size={15} /></IconButton></div></td>
       </tr>;
     })}</tbody></table></div></Surface>
   );
@@ -4929,6 +4938,8 @@ function XrayResourcesWorkbench({ serverId, serverDomain = "", serverIPv4 = "", 
   const [jsonDraft, setJsonDraft] = useState("");
   const [outboundEditorTab, setOutboundEditorTab] = useState<OutboundEditorTab>("basics");
   const [outboundFields, setOutboundFields] = useState<OutboundEditorFields>(() => outboundEditorDefaults());
+  const [outboundURIDraft, setOutboundURIDraft] = useState("");
+  const [outboundURIMessage, setOutboundURIMessage] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
   const [creationPreset, setCreationPreset] = useState<InboundCreationPreset>("advanced");
   const [secureDraft, setSecureDraft] = useState<SecureInboundDraft>(() => newSecureInboundDraft());
   const [trojanDraft, setTrojanDraft] = useState<TrojanInboundDraft>(() => newTrojanInboundDraft());
@@ -5114,6 +5125,8 @@ function XrayResourcesWorkbench({ serverId, serverDomain = "", serverIPv4 = "", 
     setJsonDraft(JSON.stringify(value, null, 2));
     setOutboundEditorTab("basics");
     setOutboundFields(kind === "outbound" ? outboundEditorFieldsFrom(value) : outboundEditorDefaults());
+    setOutboundURIDraft("");
+    setOutboundURIMessage(null);
     setEditorError("");
     setExamplesError("");
     setDomainsError("");
@@ -5229,6 +5242,37 @@ function XrayResourcesWorkbench({ serverId, serverDomain = "", serverIPv4 = "", 
   const wireGuardEndpointDisplay = wireGuardEndpoint.includes(":") && !wireGuardEndpoint.startsWith("[") ? `[${wireGuardEndpoint}]` : wireGuardEndpoint;
   const setOutboundField = <K extends keyof OutboundEditorFields>(key: K, value: OutboundEditorFields[K]) => {
     setOutboundFields((current) => ({ ...current, [key]: value }));
+  };
+  const applyOutboundShareURI = (raw: string) => {
+    const parsed = parseOutboundShareURI(raw);
+    if (!parsed.ok) {
+      setOutboundURIMessage({ tone: "bad", text: parsed.error });
+      return;
+    }
+    const { protocol: nextProtocol, suggestedTag, fields, remark } = parsed.value;
+    const nextTag = tag.trim() || suggestedTag;
+    const nextFields: OutboundEditorFields = {
+      ...outboundEditorDefaults(nextProtocol),
+      ...fields,
+      protocol: nextProtocol,
+      tag: nextTag,
+      sendThrough: outboundFields.sendThrough,
+    };
+    setProtocol(nextProtocol);
+    setTag(nextTag);
+    setOutboundFields(nextFields);
+    setOutboundEditorTab("basics");
+    try {
+      setJsonDraft(JSON.stringify(buildOutboundFromEditor(nextFields, "{}"), null, 2));
+    } catch {
+      // Keep draft as-is if optional validation fails before user fills remaining fields.
+    }
+    setEditorError("");
+    const endpoint = fields.address && fields.port ? `${fields.address}:${fields.port}` : fields.address || "";
+    setOutboundURIMessage({
+      tone: "good",
+      text: `已导入 ${nextProtocol}${endpoint ? ` · ${endpoint}` : ""}${remark ? `（${remark}）` : ""}`,
+    });
   };
   const selectOutboundProtocol = (next: string) => {
     setProtocol(next);
@@ -5597,6 +5641,37 @@ function XrayResourcesWorkbench({ serverId, serverDomain = "", serverIPv4 = "", 
           </>}
           <details className="secure-inbound-preview"><summary>查看生成的 Xray JSON</summary>{securePreview ? <textarea className="service-code-editor xray-resource-json" aria-label="生成的入站 JSON" readOnly value={securePreview} /> : <small>字段与密钥完整后显示最终配置</small>}</details>
         </> : kind === "outbound" ? <>
+          {editor.mode === "create" ? <div className="outbound-uri-import">
+            <div className="outbound-uri-import-row">
+              <input
+                type="text"
+                aria-label="粘贴节点分享链接"
+                value={outboundURIDraft}
+                onChange={(event) => {
+                  const val = event.target.value;
+                  setOutboundURIDraft(val);
+                  if (!val.trim()) setOutboundURIMessage(null);
+                }}
+                onPaste={(event) => {
+                  const pasted = event.clipboardData.getData("text");
+                  if (pasted && /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(pasted.trim())) {
+                    event.preventDefault();
+                    setOutboundURIDraft(pasted.trim());
+                    applyOutboundShareURI(pasted);
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    applyOutboundShareURI(outboundURIDraft);
+                  }
+                }}
+                placeholder="粘贴节点链接自动填入：chitanda://、vless://、vmess://、trojan://、ss://、socks5://、http://"
+              />
+              <Button type="button" variant="secondary" disabled={!outboundURIDraft.trim()} onClick={() => applyOutboundShareURI(outboundURIDraft)}><Clipboard size={15} />解析填入</Button>
+            </div>
+            {outboundURIMessage ? <small className={`outbound-uri-import-msg is-${outboundURIMessage.tone}`} role={outboundURIMessage.tone === "bad" ? "alert" : "status"}>{outboundURIMessage.text}</small> : null}
+          </div> : null}
           <div className="xray-editor-tabs" role="tablist" aria-label="出站编辑模式"><button type="button" role="tab" aria-selected={outboundEditorTab === "basics"} className={outboundEditorTab === "basics" ? "is-active" : ""} onClick={() => selectOutboundTab("basics")}>基础设置</button><button type="button" role="tab" aria-selected={outboundEditorTab === "json"} className={outboundEditorTab === "json" ? "is-active" : ""} onClick={() => selectOutboundTab("json")}>JSON</button></div>
           <div className="form-grid two"><Field label="Tag"><input required aria-label="出站 Tag" value={tag} onChange={(event) => { setTag(event.target.value); setOutboundField("tag", event.target.value); }} placeholder="unique-tag" /></Field><Field label="协议"><select aria-label="出站协议" value={protocol} onChange={(event) => selectOutboundProtocol(event.target.value)}><option value="">选择协议</option>{protocol && !(xrayOutboundProtocols as readonly string[]).includes(protocol) ? <option value={protocol}>{protocol}（当前配置）</option> : null}{xrayOutboundProtocols.map((value) => <option key={value} value={value}>{value}</option>)}</select></Field></div>
           {outboundEditorTab === "basics" ? <>

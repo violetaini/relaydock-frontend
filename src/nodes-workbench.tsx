@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { getViewCache, setViewCache } from "./view-cache";
+import { ManagedInboundEditor, inferInboundIPVersionHint } from "./managed-inbound-editor";
 import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import {
@@ -1951,7 +1952,7 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
                                 {routeDetail ? ` · ${routeDetail}` : ""}
                               </MarqueeLine>
                             </span>
-                            {!fwdActive ? <Badge tone={stateTone(fwdState)}>{stateLabel(fwdState)}</Badge> : null}
+                            {!fwdActive ? <Badge tone={stateTone(fwdState)} title={fwd.last_error_detail || fwd.last_error_code || undefined}>{stateLabel(fwdState)}</Badge> : null}
                           </div>
                         </td>
                         <td className="nw-cell-owner">
@@ -2004,7 +2005,7 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
                         <td className="nw-cell-status" data-label="状态">
                           <button
                             className="nw-status-button"
-                            title={`点击${fwdActive ? "停用" : "启用"}`}
+                            title={fwd.last_error_detail && !fwdActive ? `${fwd.last_error_detail}（点击${fwdActive ? "停用" : "启用"}）` : `点击${fwdActive ? "停用" : "启用"}`}
                             disabled={sameID(workingForwardID, fwd.id)}
                             onClick={() => void toggleForwardStatus(fwd)}
                           >
@@ -2378,7 +2379,7 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
       </>}
 
       {dialog?.kind === "managed-create" ? <ManagedNodeWizard nodes={nodes} isAdmin={isAdmin} initialServerID={dialog.initialServerID} userContext={userCreationContext ?? undefined} onClose={closeDialog} onComplete={async (message, tone) => { closeDialog(); if (tone) notify(message, tone); else notify(message); await load(true); }} /> : null}
-      {dialog?.kind === "edit" ? <NodeEditor node={dialog.node} forwardTarget={nodes.find(item => item.id === forwardingTargetID(dialog.node))} availableNodes={nodes} availableServers={remoteServers} offer={offers.find((item) => item.node_id === dialog.node.id)} availableTags={knownTags} onClose={closeDialog} onComplete={async (message) => { closeDialog(); notify(message); await load(true); }} /> : null}
+      {dialog?.kind === "edit" ? <NodeEditor node={dialog.node} isAdmin={isAdmin} forwardTarget={nodes.find(item => item.id === forwardingTargetID(dialog.node))} availableNodes={nodes} availableServers={remoteServers} offer={offers.find((item) => item.node_id === dialog.node.id)} availableTags={knownTags} onClose={closeDialog} onComplete={async (message) => { closeDialog(); notify(message); await load(true); }} /> : null}
       {dialog?.kind === "config" ? <ConfigDialog node={dialog.node} editable={isAdmin && !dialog.readOnly} server={getServerForNode(dialog.node)} servers={remoteServers} onClose={closeDialog} onComplete={async () => { closeDialog(); notify("节点配置已更新"); await load(true); }} /> : null}
       {dialog?.kind === "import" ? <ImportDialog onClose={closeDialog} onComplete={async (count) => { closeDialog(); notify(`已导入 ${count} 个节点`); await load(true); }} /> : null}
       {dialog?.kind === "relay" ? <RelayDialog node={dialog.node} onClose={closeDialog} onComplete={async () => { closeDialog(); notify("节点中转已更新"); await load(true); }} /> : null}
@@ -2802,8 +2803,9 @@ function ForwardRowActions({
   );
 }
 
-export function NodeEditor({ node, forwardTarget, availableNodes = [], availableServers = [], offer, availableTags = [], onClose, onComplete }: { node?: WorkbenchNode; forwardTarget?: WorkbenchNode; availableNodes?: WorkbenchNode[]; availableServers?: Array<Pick<RemoteServer, "id" | "name" | "domain" | "ip_address">>; offer?: ManagedNodeOffer; availableTags?: string[]; onClose: () => void; onComplete: (message: string) => void }) {
+export function NodeEditor({ node, isAdmin = false, forwardTarget, availableNodes = [], availableServers = [], offer, availableTags = [], onClose, onComplete }: { node?: WorkbenchNode; isAdmin?: boolean; forwardTarget?: WorkbenchNode; availableNodes?: WorkbenchNode[]; availableServers?: Array<Pick<RemoteServer, "id" | "name" | "domain" | "ip_address">>; offer?: ManagedNodeOffer; availableTags?: string[]; onClose: () => void; onComplete: (message: string) => void }) {
   const initial = node ? readConfig(node) : { name: "", type: "vless", server: "", port: 443 };
+  const [editorTab, setEditorTab] = useState<"meta" | "inbound">("meta");
   const [configFormat, setConfigFormat] = useState<"yaml" | "json">("yaml");
   const [form, setForm] = useState({
     name: node?.node_name || String(initial.name || ""),
@@ -2940,8 +2942,41 @@ export function NodeEditor({ node, forwardTarget, availableNodes = [], available
     if (clean && !tags.includes(clean)) setTags((current) => [...current, clean]);
     setTagInput("");
   };
-  return <Dialog title={node ? `编辑 ${node.node_name}` : "手工添加节点"} description={tunnelNode ? "任意门转发入口，客户端协议与凭据沿用目标节点" : "基础字段会同步写回完整 Clash 节点配置"} onClose={onClose} wide>
-    <form className="form-stack" onSubmit={submit}>
+  const managedServer = node?.original_server ? availableServers.find((item) => item.name === node.original_server) : undefined;
+  const canEditServerInbound = Boolean(
+    isAdmin &&
+    node &&
+    managedServer?.id &&
+    node.inbound_tag &&
+    !tunnelNode &&
+    node.node_type !== "routed" &&
+    nodeProtocolKey(node.protocol) !== "wireguard",
+  );
+  const siblingInboundHosts = node?.original_server && node?.inbound_tag
+    ? availableNodes
+        .filter((item) => item.id !== node.id && item.original_server === node.original_server && item.inbound_tag === node.inbound_tag)
+        .map((item) => String(readConfig(item).server || ""))
+    : [];
+  const ipVersionHint = inferInboundIPVersionHint(String(initial.server || ""), siblingInboundHosts);
+  return <Dialog title={node ? `编辑 ${node.node_name}` : "手工添加节点"} description={tunnelNode ? "任意门转发入口，客户端协议与凭据沿用目标节点" : canEditServerInbound ? "可修改节点信息，也可直接调整服务端入站参数（流控、密钥、传输与端口）" : "基础字段会同步写回完整 Clash 节点配置"} onClose={onClose} wide>
+    {canEditServerInbound ? (
+      <div className="nw-tabs" role="tablist" aria-label="节点编辑分区">
+        <button type="button" role="tab" aria-selected={editorTab === "meta"} className={editorTab === "meta" ? "is-active" : ""} onClick={() => setEditorTab("meta")}>基础信息</button>
+        <button type="button" role="tab" aria-selected={editorTab === "inbound"} className={editorTab === "inbound" ? "is-active" : ""} onClick={() => setEditorTab("inbound")}>服务端入站</button>
+      </div>
+    ) : null}
+    {canEditServerInbound && editorTab === "inbound" && managedServer && node ? (
+      <ManagedInboundEditor
+        serverId={managedServer.id}
+        serverName={managedServer.name}
+        inboundTag={node.inbound_tag}
+        ipVersionHint={ipVersionHint}
+        relayServer={node.relay_orig_server ? String(initial.server || "") : undefined}
+        relayPort={node.relay_orig_server ? Number(initial.port || 0) : undefined}
+        onCancel={onClose}
+        onSaved={(message) => onComplete(message)}
+      />
+    ) : <form className="form-stack" onSubmit={submit}>
       {error ? <ErrorState message={error} /> : null}
       <div className="form-grid"><Field label="节点名称"><input autoFocus required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>{tunnelNode ? <Field label="节点类型"><input readOnly value="任意门转发（TCP + UDP）" /></Field> : <Field label="协议"><select value={form.protocol} onChange={(event) => setForm({ ...form, protocol: event.target.value })}>{protocolOptions.map((item) => <option value={item} key={item}>{item.toUpperCase()}</option>)}</select></Field>}</div>
       {tunnelNode ? <><Field label="转发目标" hint="选择现有受管代理节点；保存后同步切换实际转发、订阅配置和列表分组。"><select aria-label="转发目标" required disabled={working} value={targetID} onChange={event => chooseTarget(Number(event.target.value))}>{!selectedTarget ? <option value={targetID}>{targetID ? `节点 #${targetID}（不可用，请重新选择）` : "请选择转发目标"}</option> : null}{targetCandidates.map(item => <option key={item.id} value={item.id}>{item.node_name} · #{item.id} · {item.protocol.toUpperCase()} · {item.original_server}</option>)}</select></Field><div className="form-grid"><Field label="转发地址" hint="目标节点的端口、协议和凭据保持继承。"><select aria-label="转发地址" value={targetAddressMode} disabled={working} onChange={event => setTargetAddressMode(event.target.value)}><option value="node">使用服务器 IP（默认）</option><option value="domain">使用服务器节点域名（DDNS）</option></select></Field>{targetAddressMode === "domain" ? <Field label="目标域名" hint={configuredTargetDomain ? `来自服务器管理 · ${selectedTargetServer?.name}；如需修改，请前往服务器管理。` : selectedTargetServer ? "服务器尚未填写节点域名；保存后将同步到服务器管理的“节点域名”。" : "未读取到目标服务器信息，请刷新后重试。"}><input aria-label="目标域名" required readOnly={Boolean(configuredTargetDomain)} disabled={working || !selectedTargetServer} type="text" spellCheck={false} autoCapitalize="none" value={configuredTargetDomain || targetDomain} onChange={event => setTargetDomain(event.target.value)} placeholder="例如 node.example.com" /></Field> : null}</div>{selectedTarget ? <div className="nw-inline-note" role="status"><Link2 size={16} /><span>转发至：<strong>{selectedTarget.node_name}</strong> · {targetAddressMode === "domain" ? effectiveTargetDomain || "待填写域名" : effectiveTargetIP}:{String(readConfig(selectedTarget).port || "")} · {selectedTarget.protocol.toUpperCase()}{targetID !== node?.forward_node_id || (targetAddressMode === "domain" ? effectiveTargetDomain : "") !== (node?.forward_target_host || "") ? "（保存后生效）" : ""}</span></div> : null}</> : null}
@@ -2960,7 +2995,7 @@ export function NodeEditor({ node, forwardTarget, availableNodes = [], available
       <Field label={configFormat === "yaml" ? "标准 Clash 节点配置 (YAML)" : "Clash JSON 配置"} hint="支持标准 Clash YAML（proxies: - ...）或 JSON 格式，保存前自动以顶部基础字段覆盖 name/type/server/port"><textarea className="nw-code-editor" rows={14} spellCheck={false} value={form.config} onChange={(event) => setForm({ ...form, config: event.target.value })} /></Field></>}
       <div className="nw-managed-offer"><Toggle checked={form.enabled} onChange={(enabled) => setForm({ ...form, enabled })} label="启用节点" /></div>
       <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在保存" /> : <><Check size={16} />保存节点</>}</Button></div>
-    </form>
+    </form>}
   </Dialog>;
 }
 

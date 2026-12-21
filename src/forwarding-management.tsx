@@ -229,6 +229,7 @@ export interface ForwardRule {
   connection_limit?: number;
   effective_expires_at?: string | null;
   last_error_code?: string;
+  last_error_detail?: string;
   created_at?: string;
 }
 

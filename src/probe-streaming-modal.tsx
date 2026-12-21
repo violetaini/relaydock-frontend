@@ -103,7 +103,11 @@ function renderSinglePill(
     .join(" · ");
   return (
     <span className={`${compactClass} is-blocked`} title={title}>
-      <X size={11} aria-hidden="true" />
+      {blockedRegion?.countryCode ? (
+        <CountryFlag countryCode={blockedRegion.countryCode} fallbackSize={13} />
+      ) : (
+        <X size={11} aria-hidden="true" />
+      )}
       <span>{blockedLabel}</span>
       {stackTag ? <em className="probe-stream-stack-tag">{stackTag}</em> : null}
     </span>

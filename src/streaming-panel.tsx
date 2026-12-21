@@ -114,7 +114,11 @@ function StatusPill({
     .join(" · ");
   return (
     <span className="streaming-pill is-blocked" title={title}>
-      <X size={11} className="streaming-status-icon" />
+      {blockedRegion?.countryCode ? (
+        <CountryFlag countryCode={blockedRegion.countryCode} fallbackSize={13} />
+      ) : (
+        <X size={11} className="streaming-status-icon" />
+      )}
       <span className="streaming-region-text">{blockedLabel}</span>
       {stackTag ? <em className="streaming-stack-tag">{stackTag}</em> : null}
     </span>

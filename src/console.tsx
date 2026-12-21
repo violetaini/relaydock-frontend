@@ -245,30 +245,35 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
   const [permissionsRevision, setPermissionsRevision] = useState(0);
   const [controlState, setControlState] = useState<ControlState>("checking");
   const [identity, setIdentity] = useState(profile);
-  // 探针管理入口取决于监控插件是否启用；用上次结果做初始值，避免异步查询回来后菜单突然插入跳动。
+  // 探针管理入口取决于监控或流媒体插件是否启用；用上次结果做初始值，避免异步查询回来后菜单突然插入跳动。
   const [monitoringEnabled, setMonitoringEnabled] = useState(() => profile.is_admin && localStorage.getItem("relaydock-monitoring-enabled") === "1");
+  const [streamingEnabled, setStreamingEnabled] = useState(() => profile.is_admin && localStorage.getItem("relaydock-streaming-enabled") === "1");
 
   useEffect(() => {
     if (!profile.is_admin) {
       setMonitoringEnabled(false);
+      setStreamingEnabled(false);
       return;
     }
     let cancelled = false;
-    const syncMonitoringNav = () => {
+    const syncPluginNav = () => {
       api.get<{ plugins?: Array<{ id: string; installed?: boolean; enabled?: boolean }> }>("/api/admin/plugins?installed=1", { skipCache: true })
         .then((res) => {
           if (cancelled) return;
-          const active = Boolean(res.plugins?.some((p) => p.id === "monitoring" && p.installed && p.enabled));
-          localStorage.setItem("relaydock-monitoring-enabled", active ? "1" : "0");
-          setMonitoringEnabled(active);
+          const monActive = Boolean(res.plugins?.some((p) => p.id === "monitoring" && p.installed && p.enabled));
+          const streamActive = Boolean(res.plugins?.some((p) => p.id === "streaming" && p.installed && p.enabled));
+          localStorage.setItem("relaydock-monitoring-enabled", monActive ? "1" : "0");
+          localStorage.setItem("relaydock-streaming-enabled", streamActive ? "1" : "0");
+          setMonitoringEnabled(monActive);
+          setStreamingEnabled(streamActive);
         })
         .catch(() => {});
     };
-    syncMonitoringNav();
-    window.addEventListener("relaydock:plugins-changed", syncMonitoringNav);
+    syncPluginNav();
+    window.addEventListener("relaydock:plugins-changed", syncPluginNav);
     return () => {
       cancelled = true;
-      window.removeEventListener("relaydock:plugins-changed", syncMonitoringNav);
+      window.removeEventListener("relaydock:plugins-changed", syncPluginNav);
     };
   }, [profile.is_admin]);
   const publicProbeURL = useMemo(() => {
@@ -457,7 +462,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
             {pageAllowed("templates", profile.is_admin, userPages) ? <NavItem active={page === "templates"} loading={switchingTarget === "templates"} icon={<Clipboard size={18} />} label="模板管理" onClick={() => navigate("templates")} onMouseEnter={() => preloadPageModule("templates")} /> : null}
             {pageAllowed("subscribeFiles", profile.is_admin, userPages) ? <NavItem active={page === "subscribeFiles"} loading={switchingTarget === "subscribeFiles"} icon={<FileText size={18} />} label="订阅管理" onClick={() => navigate("subscribeFiles")} onMouseEnter={() => preloadPageModule("subscribeFiles")} /> : null}
             {profile.is_admin ? <NavItem active={page === "plugins"} loading={switchingTarget === "plugins"} icon={<Puzzle size={18} />} label="插件市场" onClick={() => navigate("plugins")} onMouseEnter={() => preloadPageModule("plugins")} /> : null}
-            {profile.is_admin && monitoringEnabled ? <NavItem active={page === "probeManagement"} loading={switchingTarget === "probeManagement"} icon={<Radar size={18} />} label="探针管理" onClick={() => navigate("probeManagement")} onMouseEnter={() => preloadPageModule("probeManagement")} /> : null}
+            {profile.is_admin && (monitoringEnabled || streamingEnabled) ? <NavItem active={page === "probeManagement"} loading={switchingTarget === "probeManagement"} icon={<Radar size={18} />} label="探针管理" onClick={() => navigate("probeManagement")} onMouseEnter={() => preloadPageModule("probeManagement")} /> : null}
             {profile.is_admin ? <NavItem active={page === "settings"} loading={switchingTarget === "settings"} icon={<Settings size={18} />} label="系统设置" onClick={() => navigate("settings")} onMouseEnter={() => preloadPageModule("settings")} /> : null}
           </NavGroup>
         </nav>
@@ -524,9 +529,9 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
                 {page === "subscribeFiles" && pageAllowed(page, profile.is_admin, userPages) ? <SubscribeFilesPage canManage={profile.is_admin || Boolean(userPages?.includes("subscribe-files"))} isAdmin={profile.is_admin} notify={notify} onOpenCustomRules={pageAllowed("customRules", profile.is_admin, userPages) ? () => navigate("customRules") : undefined} onOpenRulesConfig={pageAllowed("templates", profile.is_admin, userPages) ? () => navigate("templates") : undefined} /> : null}
                 {page === "customRules" && pageAllowed(page, profile.is_admin, userPages) ? <CustomRulesWorkbenchPage notify={notify} /> : null}
                 {page === "rulesConfig" && profile.is_admin ? <RulesConfigWorkbenchPage notify={notify} /> : null}
-                {page === "probeManagement" && profile.is_admin ? <ProbeManagementPage notify={notify} onOpenPlugins={() => navigate("plugins")} /> : null}
+                {page === "probeManagement" && profile.is_admin ? <ProbeManagementPage notify={notify} onOpenPlugins={() => navigate("plugins")} monitoringEnabled={monitoringEnabled} streamingEnabled={streamingEnabled} initialTab={queryParams.get("tab") === "streaming" ? "streaming" : queryParams.get("tab") === "retention" ? "retention" : undefined} /> : null}
                 {page === "settings" && profile.is_admin ? <SettingsWorkbenchPage telegramGroup={queryParams.get("group") === "tgbot"} notify={notify} onBrandingChange={onBrandingChange} onWallpaperChange={onWallpaperChange} /> : null}
-                {page === "plugins" && profile.is_admin ? <PluginsMarketplacePage onOpenAgents={() => navigate("servers")} onOpenProbeManagement={() => navigate("probeManagement")} monitoringNode={queryParams.get("monitoring") ?? ""} /> : null}
+                {page === "plugins" && profile.is_admin ? <PluginsMarketplacePage onOpenAgents={() => navigate("servers")} onOpenProbeManagement={() => navigate("probeManagement")} onOpenStreamingManagement={() => { location.hash = "#/probeManagement?tab=streaming"; }} monitoringNode={queryParams.get("monitoring") ?? ""} /> : null}
                 {page === "account" ? <AccountWorkbenchPage notify={notify} /> : null}
               </Suspense>
             </LazyPageBoundary>

@@ -215,6 +215,7 @@ export interface PublicProbeState {
   show_traffic?: boolean;
   show_speed?: boolean;
   show_monitoring?: boolean;
+  show_streaming?: boolean;
   show_welcome?: boolean;
   hitokoto_enabled?: boolean;
   hitokoto_api?: string;
@@ -647,8 +648,8 @@ export function PublicProbeScreen({
 
   const hasAnyBilling = useMemo(() => servers.some((s) => hasServerBillingInfo(s)), [servers]);
   const hasAnyStreaming = useMemo(
-    () => servers.some((s) => Boolean(s.streaming && s.streaming.length > 0)),
-    [servers],
+    () => probe.show_streaming !== false && servers.some((s) => Boolean(s.streaming && s.streaming.length > 0)),
+    [probe.show_streaming, servers],
   );
   const billingRates = useProbeExchangeRates(hasAnyBilling);
   const fleetBilling = useMemo(

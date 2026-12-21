@@ -302,13 +302,36 @@ function validateAndNormalizePingTarget(type: PingTaskType, raw: string): { targ
 export function ProbeManagementPage({
   notify,
   onOpenPlugins,
+  monitoringEnabled = true,
+  streamingEnabled = true,
+  initialTab,
 }: {
   notify: (message: string, tone?: "success" | "error") => void;
   onOpenPlugins?: () => void;
+  monitoringEnabled?: boolean;
+  streamingEnabled?: boolean;
+  initialTab?: MainTab;
 }) {
   const defaultToggleLabelId = useId();
   const defaultToggleHintId = useId();
-  const [tab, setTab] = useState<MainTab>("ping");
+  const resolveTab = useCallback(
+    (preferred?: MainTab): MainTab => {
+      if (preferred === "streaming" && streamingEnabled) return "streaming";
+      if (preferred === "retention" && monitoringEnabled) return "retention";
+      if (preferred === "ping" && monitoringEnabled) return "ping";
+      if (monitoringEnabled) return "ping";
+      if (streamingEnabled) return "streaming";
+      return "ping";
+    },
+    [monitoringEnabled, streamingEnabled],
+  );
+  const [tab, setTab] = useState<MainTab>(() => resolveTab(initialTab));
+  useEffect(() => {
+    if (initialTab) setTab(resolveTab(initialTab));
+  }, [initialTab, resolveTab]);
+  useEffect(() => {
+    setTab((current) => resolveTab(current));
+  }, [resolveTab]);
   const [viewMode, setViewMode] = useState<PingViewMode>("task");
 
   // Ping tasks state
@@ -413,9 +436,15 @@ export function ProbeManagementPage({
   }, []);
 
   useEffect(() => {
+    if (!monitoringEnabled) {
+      setTasksLoading(false);
+      setRetentionLoading(false);
+      setPluginDisabled(false);
+      return;
+    }
     void loadTasks();
     void loadRetention();
-  }, [loadTasks, loadRetention]);
+  }, [monitoringEnabled, loadTasks, loadRetention]);
 
   function openCreateModal() {
     setForm({ ...emptyForm, server_ids: servers.map((s) => s.id) });
@@ -635,19 +664,19 @@ export function ProbeManagementPage({
     }
   }
 
-  if (pluginDisabled) {
+  if ((!monitoringEnabled && !streamingEnabled) || (monitoringEnabled && pluginDisabled && !streamingEnabled)) {
     return (
       <div className="probe-mgmt">
         <PageHeader
           eyebrow="Probe Management"
           title="探针管理"
-          description="配置延迟监测与数据保留。"
+          description="配置延迟监测、流媒体检测与数据保留。"
         />
         <Surface>
           <EmptyState
             icon={<Radar size={24} />}
-            title="延迟与性能监控插件未启用"
-            description="请先在「插件市场」安装并启用「延迟与性能监控」插件后再使用探针管理。"
+            title="相关插件未启用"
+            description="请先在「插件市场」安装并启用「延迟与性能监控」或「流媒体解锁检测」插件后再使用探针管理。"
             action={onOpenPlugins ? <Button onClick={onOpenPlugins}>前往插件市场</Button> : undefined}
           />
         </Surface>
@@ -660,66 +689,74 @@ export function ProbeManagementPage({
       <PageHeader
         eyebrow="Probe Management"
         title="探针管理"
-        description="管理节点延迟监测与历史数据。"
+        description="管理节点延迟监测、流媒体检测与历史数据。"
         actions={
           <div className="probe-mgmt-header-actions">
-            {tab === "ping" ? (
+            {tab === "ping" && monitoringEnabled ? (
               <Button onClick={openCreateModal}>
                 <Plus size={16} />
                 <span>添加</span>
               </Button>
             ) : null}
-            <IconButton
-              label="刷新数据"
-              disabled={tab === "retention" && (retentionLoading || savingRetention || compacting)}
-              onClick={() => {
-                if (tab === "ping") void loadTasks();
-                else void loadRetention();
-              }}
-            >
-              <RefreshCw size={17} className={(tab === "ping" ? tasksLoading : retentionLoading) ? "probe-mgmt-spin" : undefined} />
-            </IconButton>
+            {tab !== "streaming" ? (
+              <IconButton
+                label="刷新数据"
+                disabled={tab === "retention" && (retentionLoading || savingRetention || compacting)}
+                onClick={() => {
+                  if (tab === "ping") void loadTasks();
+                  else void loadRetention();
+                }}
+              >
+                <RefreshCw size={17} className={(tab === "ping" ? tasksLoading : retentionLoading) ? "probe-mgmt-spin" : undefined} />
+              </IconButton>
+            ) : null}
           </div>
         }
       />
 
       <div className="probe-mgmt-tabs" role="tablist" aria-label="探针管理分区">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "ping"}
-          className={`probe-mgmt-tab${tab === "ping" ? " is-active" : ""}`}
-          onClick={() => setTab("ping")}
-        >
-          <Activity size={15} />
-          <span>延迟监测</span>
-          <span className="probe-mgmt-tab-count">{tasks.length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "streaming"}
-          className={`probe-mgmt-tab${tab === "streaming" ? " is-active" : ""}`}
-          onClick={() => setTab("streaming")}
-        >
-          <Clapperboard size={15} />
-          <span>流媒体</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "retention"}
-          className={`probe-mgmt-tab${tab === "retention" ? " is-active" : ""}`}
-          onClick={() => setTab("retention")}
-        >
-          <SlidersHorizontal size={15} />
-          <span>数据保留</span>
-        </button>
+        {monitoringEnabled ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "ping"}
+            className={`probe-mgmt-tab${tab === "ping" ? " is-active" : ""}`}
+            onClick={() => setTab("ping")}
+          >
+            <Activity size={15} />
+            <span>延迟监测</span>
+            <span className="probe-mgmt-tab-count">{tasks.length}</span>
+          </button>
+        ) : null}
+        {streamingEnabled ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "streaming"}
+            className={`probe-mgmt-tab${tab === "streaming" ? " is-active" : ""}`}
+            onClick={() => setTab("streaming")}
+          >
+            <Clapperboard size={15} />
+            <span>流媒体</span>
+          </button>
+        ) : null}
+        {monitoringEnabled ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "retention"}
+            className={`probe-mgmt-tab${tab === "retention" ? " is-active" : ""}`}
+            onClick={() => setTab("retention")}
+          >
+            <SlidersHorizontal size={15} />
+            <span>数据保留</span>
+          </button>
+        ) : null}
       </div>
 
-      {tab === "streaming" ? (
+      {tab === "streaming" && streamingEnabled ? (
         <StreamingPanel />
-      ) : tab === "ping" ? (() => {
+      ) : tab === "ping" && monitoringEnabled ? (() => {
         const q = listSearch.trim().toLowerCase();
         const visibleTasks = q
           ? tasks.filter((task) => {

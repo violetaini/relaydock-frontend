@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState } from "react";
-import { Activity, ArrowUpRight, CheckCircle2, Download, Power, Puzzle, RefreshCw, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
+import { Activity, AlertTriangle, ArrowUpRight, CheckCircle2, Clapperboard, Download, Power, Puzzle, RefreshCw, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
 import { api } from "./api";
 import { MonitoringChartLoading, MonitoringDetailPage } from "./monitoring-detail-entry";
 import { Badge, Button, EmptyState, ErrorState, IconButton, PageHeader, Spinner, Toggle } from "./ui";
@@ -17,8 +17,13 @@ type OfficialPlugin = {
   public?: boolean;
   can_manage: boolean;
   can_install: boolean;
+  compatible?: boolean;
+  min_panel_version?: string;
+  incompatible_reason?: string;
   latest_version?: string;
+  latest_min_panel_version?: string;
   update_available?: boolean;
+  update_blocked_reason?: string;
 };
 
 type PluginAction = "install" | "upgrade" | "uninstall" | "enable" | "disable";
@@ -31,8 +36,9 @@ const actionMessages: Record<PluginAction, { pending: string; failure: string }>
   disable: { pending: "正在关闭…", failure: "暂时无法关闭插件，请重试。" },
 };
 
-export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, monitoringNode = "" }: { onOpenAgents: () => void; onOpenProbeManagement?: () => void; monitoringNode?: string }) {
+export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, onOpenStreamingManagement, monitoringNode = "" }: { onOpenAgents: () => void; onOpenProbeManagement?: () => void; onOpenStreamingManagement?: () => void; monitoringNode?: string }) {
   const [plugins, setPlugins] = useState<OfficialPlugin[] | null>(null);
+  const [panelVersion, setPanelVersion] = useState("");
   const [autoUpdateEnabled, setAutoUpdateEnabled] = useState(true);
   const [autoUpdateSaving, setAutoUpdateSaving] = useState(false);
   const [autoUpdateError, setAutoUpdateError] = useState("");
@@ -51,10 +57,13 @@ export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, mo
     if (isDetail) return;
     const request = new AbortController();
     const query = revision > 0 ? "?refresh=1" : "";
-    api.get<{ plugins: OfficialPlugin[]; catalog_unavailable?: boolean; auto_update_enabled?: boolean }>(`/api/admin/plugins${query}`, { signal: request.signal }).then((result) => {
+    api.get<{ plugins: OfficialPlugin[]; catalog_unavailable?: boolean; auto_update_enabled?: boolean; panel_version?: string }>(`/api/admin/plugins${query}`, { signal: request.signal }).then((result) => {
       if (!request.signal.aborted) {
         setPlugins(result.plugins);
         setCatalogUnavailable(result.catalog_unavailable === true);
+        if (typeof result.panel_version === "string") {
+          setPanelVersion(result.panel_version);
+        }
         if (typeof result.auto_update_enabled === "boolean") {
           setAutoUpdateEnabled(result.auto_update_enabled);
         }
@@ -97,8 +106,9 @@ export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, mo
       setConfirmUninstall("");
       window.dispatchEvent(new CustomEvent("relaydock:plugins-changed", { detail: { id: plugin.id, action } }));
       if (action === "uninstall") refresh();
-    } catch {
-      setSaveError({ id: plugin.id, message: messages.failure });
+    } catch (err) {
+      const serverMsg = err instanceof Error ? err.message.trim() : "";
+      setSaveError({ id: plugin.id, message: serverMsg.includes("需要主控") ? serverMsg : messages.failure });
     } finally {
       setPending(null);
     }
@@ -145,6 +155,7 @@ export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, mo
           <span><Puzzle size={15} aria-hidden="true" />共 {plugins.length} 个扩展</span>
           <span><CheckCircle2 size={15} aria-hidden="true" />已安装 {installedCount}</span>
           <span><Power size={15} aria-hidden="true" />运行中 {enabledCount}</span>
+          {panelVersion ? <span>主控 v{panelVersion}</span> : null}
         </div>
         <div className="plugin-marketplace-autoupdate-pill" aria-label="插件自动更新策略">
           {canManagePlugins ? (
@@ -168,18 +179,25 @@ export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, mo
           const action = pending?.id === plugin.id ? pending.action : undefined;
           const webssh = plugin.id === "webssh";
           const monitoring = plugin.id === "monitoring";
+          const streaming = plugin.id === "streaming";
+          const managedToggle = webssh || monitoring || streaming;
           const switchAction = plugin.enabled ? "disable" : "enable";
+          const incompatible = !plugin.installed && plugin.compatible === false;
+          const updateBlocked = Boolean(plugin.installed && plugin.update_blocked_reason);
+          const versionReq = !plugin.installed
+            ? plugin.min_panel_version
+            : (updateBlocked ? plugin.latest_min_panel_version : plugin.min_panel_version);
           const capabilityLabel = plugin.capability === "webssh.v1" || plugin.capability === "webssh.v2"
             ? `终端 · ${plugin.capability}`
             : plugin.capability;
           return <li key={plugin.id}>
             <article
-              className={`plugin-marketplace-card${plugin.installed ? " is-installed" : ""}${plugin.installed && plugin.enabled ? " is-enabled" : ""}`}
+              className={`plugin-marketplace-card${plugin.installed ? " is-installed" : ""}${plugin.installed && plugin.enabled ? " is-enabled" : ""}${incompatible ? " is-incompatible" : ""}`}
               aria-labelledby={`market-plugin-${plugin.id}`}
             >
               <div className="plugin-marketplace-card-header">
                 <span className={`plugin-marketplace-icon${plugin.installed && plugin.enabled ? " is-active" : ""}`} aria-hidden="true">
-                  {webssh ? <SquareTerminal size={24} /> : monitoring ? <Activity size={24} /> : <Puzzle size={24} />}
+                  {webssh ? <SquareTerminal size={24} /> : monitoring ? <Activity size={24} /> : streaming ? <Clapperboard size={24} /> : <Puzzle size={24} />}
                 </span>
                 <div className="plugin-marketplace-title-wrap">
                   <h2 id={`market-plugin-${plugin.id}`}>{plugin.name}</h2>
@@ -187,16 +205,31 @@ export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, mo
                     <span>{plugin.publisher}</span>
                     <span>v{plugin.version}</span>
                     {capabilityLabel ? <span className="plugin-marketplace-capability">{capabilityLabel}</span> : null}
+                    {versionReq ? (
+                      <span className={`plugin-marketplace-min-ver${incompatible || updateBlocked ? " is-blocked" : ""}`}>
+                        需主控 ≥ v{versionReq}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
                 <div className="plugin-marketplace-badges">
                   {plugin.installed ? (
-                    (webssh || monitoring) ? <Badge tone={plugin.enabled ? "good" : "neutral"}>{plugin.enabled ? "全局已启用" : "全局已关闭"}</Badge> : <Badge tone="good">已安装 v{plugin.version}</Badge>
+                    managedToggle ? <Badge tone={plugin.enabled ? "good" : "neutral"}>{plugin.enabled ? "全局已启用" : "全局已关闭"}</Badge> : <Badge tone="good">已安装 v{plugin.version}</Badge>
+                  ) : incompatible ? (
+                    <Badge tone="warn">主控版本过低</Badge>
                   ) : <Badge tone="neutral">官方扩展</Badge>}
                 </div>
               </div>
               <div className="plugin-marketplace-card-body">
                 <p className="plugin-marketplace-description">{plugin.description}</p>
+                {incompatible ? <div className="plugin-marketplace-version-warn" role="note">
+                  <AlertTriangle size={15} aria-hidden="true" />
+                  <span>{plugin.incompatible_reason || (plugin.min_panel_version ? `需要主控 v${plugin.min_panel_version} 或更高版本` : "当前主控版本不满足此插件最低要求")}，请先升级主控面板后再安装。</span>
+                </div> : null}
+                {updateBlocked ? <div className="plugin-marketplace-version-warn" role="note">
+                  <AlertTriangle size={15} aria-hidden="true" />
+                  <span>发现新版本 v{plugin.latest_version}：{plugin.update_blocked_reason}，请先升级主控后再更新插件。</span>
+                </div> : null}
                 {webssh ? <div className="plugin-marketplace-highlight">
                   <TerminalSquare size={15} aria-hidden="true" />
                   <span>{plugin.installed ? "已在「服务管理」各节点增加 SSH 快捷按钮，支持交互终端与文件管理。" : "支持独立按节点启停、交互终端与文件传输管理；安装后会在「服务管理」增加快捷 SSH 入口。"}</span>
@@ -207,19 +240,25 @@ export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, mo
                     ? "已接入「探针首页」，点击任意服务器卡片即可查看性能与延迟图表。"
                     : "启用后直接接入「探针首页」，点击服务器卡片即可查看性能、网速与延迟图表。"}</span>
                 </div> : null}
+                {streaming ? <div className="plugin-marketplace-highlight">
+                  <Clapperboard size={15} aria-hidden="true" />
+                  <span>{plugin.installed && plugin.enabled
+                    ? "已启用流媒体与 AI 解锁检测，可在「探针管理 → 流媒体」配置检测间隔、协议栈与公开展示。"
+                    : "独立插件：启用后下发检测任务至 Agent，并在「探针首页」展示解锁矩阵与节点详情。"}</span>
+                </div> : null}
                 {saveError?.id === plugin.id ? <p className="plugin-marketplace-error" role="alert">{saveError.message}</p> : null}
               </div>
               <footer className="plugin-marketplace-card-footer">
-                {(!plugin.installed || (!webssh && !monitoring) || !plugin.can_manage) ? <span className="plugin-marketplace-meta">
-                  {!plugin.installed ? <span className="plugin-marketplace-publisher-note">{plugin.publisher} · v{plugin.version}</span> : (!webssh && !monitoring) ? <span className="plugin-marketplace-publisher-note">{plugin.publisher} · 已就绪</span> : !plugin.can_manage ? <span className="plugin-marketplace-publisher-note">仅安装创建者可管理</span> : null}
+                {(!plugin.installed || !managedToggle || !plugin.can_manage) ? <span className="plugin-marketplace-meta">
+                  {!plugin.installed ? <span className="plugin-marketplace-publisher-note">{plugin.publisher} · v{plugin.version}</span> : !managedToggle ? <span className="plugin-marketplace-publisher-note">{plugin.publisher} · 已就绪</span> : !plugin.can_manage ? <span className="plugin-marketplace-publisher-note">仅安装创建者可管理</span> : null}
                 </span> : null}
                 {plugin.can_manage ? <div className="plugin-marketplace-actions">
                   {!plugin.installed ? <Button
                     disabled={busy || failed || !plugin.can_install}
-                    title={!plugin.can_install && !catalogUnavailable && !loading ? "当前主控版本无法安装此版本的插件" : undefined}
+                    title={incompatible ? (plugin.incompatible_reason || "当前主控版本过低，无法安装") : (!plugin.can_install && !catalogUnavailable && !loading ? "当前主控版本无法安装此版本的插件" : undefined)}
                     onClick={() => void runAction(plugin, "install")}
                   >
-                    {action === "install" ? <Spinner size={14} label={actionMessages.install.pending} /> : <><Download size={15} /><span>安装</span></>}
+                    {action === "install" ? <Spinner size={14} label={actionMessages.install.pending} /> : <><Download size={15} /><span>{incompatible ? "需升级主控" : "安装"}</span></>}
                   </Button> : confirmUninstall === plugin.id ? <>
                     <span className="plugin-marketplace-confirmation" role="status">{webssh ? "卸载会断开现有终端。" : "确认卸载此插件？"}</span>
                     <Button variant="secondary" disabled={busy} onClick={() => setConfirmUninstall("")}>取消</Button>
@@ -232,7 +271,7 @@ export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, mo
                         {action === "upgrade" ? <Spinner size={14} label={actionMessages.upgrade.pending} /> : <><Download size={15} /><span>更新至 v{plugin.latest_version}</span></>}
                       </Button>
                     ) : null}
-                    {webssh || monitoring ? <>
+                    {managedToggle ? <>
                       <Button variant="secondary" disabled={busy || failed} onClick={() => void runAction(plugin, switchAction)}
                         title={plugin.enabled && webssh ? "全局关闭会断开现有终端" : undefined}
                       >
@@ -241,6 +280,8 @@ export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, mo
                       {webssh ? <Button variant="secondary" disabled={pending !== null} aria-label="前往服务管理" title="前往服务管理" onClick={onOpenAgents}><ArrowUpRight size={15} /><span>服务管理</span></Button> : null}
                       {monitoring && plugin.enabled && onOpenProbeManagement ? <Button variant="secondary" disabled={pending !== null} aria-label="前往探针管理" title="前往探针管理" onClick={onOpenProbeManagement}><ArrowUpRight size={15} /><span>探针管理</span></Button> : null}
                       {monitoring && plugin.enabled ? <Button variant="secondary" disabled={pending !== null} aria-label="前往探针首页" title="前往探针首页" onClick={() => { location.assign("/?probe=1"); }}><ArrowUpRight size={15} /><span>探针首页</span></Button> : null}
+                      {streaming && plugin.enabled && onOpenStreamingManagement ? <Button variant="secondary" disabled={pending !== null} aria-label="前往流媒体管理" title="前往流媒体管理" onClick={onOpenStreamingManagement}><ArrowUpRight size={15} /><span>流媒体管理</span></Button> : null}
+                      {streaming && plugin.enabled ? <Button variant="secondary" disabled={pending !== null} aria-label="前往探针首页" title="前往探针首页" onClick={() => { location.assign("/?probe=1"); }}><ArrowUpRight size={15} /><span>探针首页</span></Button> : null}
                     </> : null}
                     <Button variant="danger" disabled={busy || failed} onClick={() => {
                       setSaveError(null);

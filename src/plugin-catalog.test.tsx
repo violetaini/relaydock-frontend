@@ -111,3 +111,69 @@ it("renders monitoring plugin card with probe homepage shortcut and no separate 
   expect(screen.queryByRole("button", { name: /查看图表|收起图表/ })).toBeNull();
   expect(screen.queryByRole("switch", { name: "探针首页展示" })).toBeNull();
 });
+
+it("renders streaming plugin card with management shortcut and global toggle", async () => {
+  const streamingPlugin = {
+    id: "streaming",
+    name: "流媒体解锁检测",
+    version: "1.0.0",
+    publisher: "RelayDock",
+    capability: "streaming.v1",
+    description: "定期检测节点对 Netflix、Disney+ 等流媒体与 AI 服务的解锁状态与地区。",
+    installed: true,
+    enabled: true,
+    can_install: false,
+    can_manage: true,
+  };
+  const onOpenStreamingManagement = vi.fn();
+  vi.spyOn(api, "get").mockResolvedValue({ plugins: [streamingPlugin], auto_update_enabled: true });
+  const put = vi.spyOn(api, "put").mockResolvedValue({ enabled: false });
+  render(<PluginsMarketplacePage onOpenAgents={vi.fn()} onOpenStreamingManagement={onOpenStreamingManagement} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "前往流媒体管理" }));
+  expect(onOpenStreamingManagement).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "全局关闭" }));
+  await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/plugins/streaming", { enabled: false }));
+  await screen.findByText("全局已关闭");
+});
+
+it("blocks installing incompatible plugins and explains blocked updates when panel version is below min_panel_version", async () => {
+  vi.spyOn(api, "get").mockResolvedValue({
+    panel_version: "0.6.163",
+    auto_update_enabled: true,
+    plugins: [
+      {
+        id: "streaming",
+        name: "流媒体解锁检测",
+        version: "1.0.0",
+        publisher: "RelayDock",
+        capability: "streaming.v1",
+        description: "流媒体解锁检测插件。",
+        installed: false,
+        enabled: false,
+        can_install: false,
+        can_manage: true,
+        compatible: false,
+        min_panel_version: "0.6.164",
+        incompatible_reason: "需要主控 v0.6.164 或更高版本（当前 v0.6.163）",
+      },
+      {
+        ...plugin,
+        version: "2.0.5",
+        latest_version: "2.1.0",
+        latest_min_panel_version: "0.6.164",
+        update_available: false,
+        update_blocked_reason: "需要主控 v0.6.164 或更高版本（当前 v0.6.163）",
+        can_manage: true,
+      },
+    ],
+  });
+  render(<PluginsMarketplacePage onOpenAgents={vi.fn()} />);
+
+  expect(await screen.findByText("主控 v0.6.163")).toBeVisible();
+  expect(screen.getByText("主控版本过低")).toBeVisible();
+  expect(screen.getByRole("button", { name: "需升级主控" })).toBeDisabled();
+  expect(screen.getAllByText(/需主控 ≥ v0\.6\.164/).length).toBeGreaterThanOrEqual(2);
+  expect(screen.getByText(/发现新版本 v2\.1\.0/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /更新至/ })).toBeNull();
+});

@@ -454,17 +454,17 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
   interface NavEntry { key: PageKey; label: string; icon: ReactNode; visible: boolean }
   const navEntriesAll: NavEntry[] = [
     { key: "dashboard", label: dashboardTitle, icon: <Activity size={18} />, visible: true },
+    { key: "servers", label: "服务管理", icon: <Server size={18} />, visible: profile.is_admin },
     { key: "nodes", label: "节点管理", icon: <Route size={18} />, visible: pageAllowed("nodes", profile.is_admin, userPages) },
     { key: "forwarding", label: "转发管理", icon: <Network size={18} />, visible: pageAllowed("forwarding", profile.is_admin, userPages) },
     { key: "traffic", label: "流量明细", icon: <Gauge size={18} />, visible: true },
-    { key: "servers", label: "服务管理", icon: <Server size={18} />, visible: profile.is_admin },
-    { key: "users", label: "用户管理", icon: <Users size={18} />, visible: profile.is_admin },
     { key: "packages", label: "套餐管理", icon: <Package size={18} />, visible: profile.is_admin },
+    { key: "users", label: "用户管理", icon: <Users size={18} />, visible: profile.is_admin },
     { key: "certificates", label: "证书管理", icon: <ShieldCheck size={18} />, visible: pageAllowed("certificates", profile.is_admin, userPages) },
     { key: "templates", label: "模板管理", icon: <Clipboard size={18} />, visible: pageAllowed("templates", profile.is_admin, userPages) },
     { key: "subscribeFiles", label: "订阅管理", icon: <FileText size={18} />, visible: pageAllowed("subscribeFiles", profile.is_admin, userPages) },
-    { key: "plugins", label: "插件市场", icon: <Puzzle size={18} />, visible: profile.is_admin },
     { key: "probeManagement", label: "探针管理", icon: <Radar size={18} />, visible: profile.is_admin && (monitoringEnabled || streamingEnabled) },
+    { key: "plugins", label: "插件市场", icon: <Puzzle size={18} />, visible: profile.is_admin },
     { key: "settings", label: "系统设置", icon: <Settings size={18} />, visible: profile.is_admin },
   ];
   const navEntries = navEntriesAll.filter((e) => e.visible).sort((a, b) => {

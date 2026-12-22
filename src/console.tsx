@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, useTransition, type ErrorInfo, type FormEvent, type ReactNode } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ErrorInfo, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { AdminHome, UserHome } from "./home-dashboard";
 import { WebAnnouncementPopup } from "./web-announcement";
 import type { HomeNavigationOptions, UsersScope } from "./home-navigation";
@@ -439,31 +439,106 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
 
   const notify = (message: string, tone: ToastState["tone"] = "success") => setToast({ message, tone });
 
+  // Long-press drag to reorder the main navigation; order persists locally.
+  const [navOrder, setNavOrder] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("relaydock-nav-order");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+    } catch { return []; }
+  });
+  const [draggingNav, setDraggingNav] = useState<string | null>(null);
+  const navPressTimer = useRef<number | null>(null);
+  const navDragMoved = useRef(false);
+
+  interface NavEntry { key: PageKey; label: string; icon: ReactNode; visible: boolean }
+  const navEntriesAll: NavEntry[] = [
+    { key: "dashboard", label: dashboardTitle, icon: <Activity size={18} />, visible: true },
+    { key: "nodes", label: "节点管理", icon: <Route size={18} />, visible: pageAllowed("nodes", profile.is_admin, userPages) },
+    { key: "forwarding", label: "转发管理", icon: <Network size={18} />, visible: pageAllowed("forwarding", profile.is_admin, userPages) },
+    { key: "traffic", label: "流量明细", icon: <Gauge size={18} />, visible: true },
+    { key: "servers", label: "服务管理", icon: <Server size={18} />, visible: profile.is_admin },
+    { key: "users", label: "用户管理", icon: <Users size={18} />, visible: profile.is_admin },
+    { key: "packages", label: "套餐管理", icon: <Package size={18} />, visible: profile.is_admin },
+    { key: "certificates", label: "证书管理", icon: <ShieldCheck size={18} />, visible: pageAllowed("certificates", profile.is_admin, userPages) },
+    { key: "templates", label: "模板管理", icon: <Clipboard size={18} />, visible: pageAllowed("templates", profile.is_admin, userPages) },
+    { key: "subscribeFiles", label: "订阅管理", icon: <FileText size={18} />, visible: pageAllowed("subscribeFiles", profile.is_admin, userPages) },
+    { key: "plugins", label: "插件市场", icon: <Puzzle size={18} />, visible: profile.is_admin },
+    { key: "probeManagement", label: "探针管理", icon: <Radar size={18} />, visible: profile.is_admin && (monitoringEnabled || streamingEnabled) },
+    { key: "settings", label: "系统设置", icon: <Settings size={18} />, visible: profile.is_admin },
+  ];
+  const navEntries = navEntriesAll.filter((e) => e.visible).sort((a, b) => {
+    const ia = navOrder.indexOf(a.key); const ib = navOrder.indexOf(b.key);
+    if (ia === -1 && ib === -1) return 0;
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    return ia - ib;
+  });
+
+  const startNavPress = (key: string) => (event: ReactPointerEvent) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    navDragMoved.current = false;
+    if (navPressTimer.current) window.clearTimeout(navPressTimer.current);
+    navPressTimer.current = window.setTimeout(() => {
+      setDraggingNav(key);
+      navDragMoved.current = true;
+      if (navigator.vibrate) navigator.vibrate(15);
+    }, 600);
+  };
+  const cancelNavPress = () => {
+    if (navPressTimer.current) { window.clearTimeout(navPressTimer.current); navPressTimer.current = null; }
+  };
+  const moveNavDrag = (event: ReactPointerEvent) => {
+    if (!draggingNav) return;
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-nav-key]");
+    const overKey = target?.dataset.navKey;
+    if (!overKey || overKey === draggingNav) return;
+    const keys = navEntries.map((e) => e.key as string);
+    const from = keys.indexOf(draggingNav); const to = keys.indexOf(overKey);
+    if (from < 0 || to < 0) return;
+    keys.splice(to, 0, keys.splice(from, 1)[0]);
+    setNavOrder(keys);
+  };
+  const endNavDrag = () => {
+    cancelNavPress();
+    if (draggingNav) {
+      localStorage.setItem("relaydock-nav-order", JSON.stringify(navEntries.map((e) => e.key)));
+      setDraggingNav(null);
+    }
+  };
+
   return (
     <div className={`console-layout layout-${layoutMode}`}>
       {sidebarOpen ? <button className="sidebar-scrim" aria-label="关闭导航" onClick={() => setSidebarOpen(false)} /> : null}
       <aside className={`sidebar ${sidebarOpen ? "is-open" : ""}`}>
         <div className="sidebar-brand brand"><BrandMark size={24} /><span>{branding.name}</span><IconButton className="sidebar-layout-switch" label="切换到顶部栏" onClick={toggleLayout}><PanelTop size={19} /></IconButton><IconButton className="sidebar-close" label="关闭导航" onClick={() => setSidebarOpen(false)}><X size={19} /></IconButton></div>
-        <nav className="sidebar-nav" aria-label="主导航">
+        <nav
+          className={`sidebar-nav${draggingNav ? " is-nav-dragging" : ""}`}
+          aria-label="主导航"
+          onPointerMove={moveNavDrag}
+          onPointerUp={endNavDrag}
+          onPointerLeave={endNavDrag}
+        >
           <NavGroup label="主导航" className="nav-primary">
-            <NavItem active={page === "dashboard"} loading={switchingTarget === "dashboard"} icon={<Activity size={18} />} label={dashboardTitle} onClick={() => navigate("dashboard")} onMouseEnter={() => preloadPageModule("dashboard")} />
-            {pageAllowed("nodes", profile.is_admin, userPages) ? <NavItem active={page === "nodes"} loading={switchingTarget === "nodes"} icon={<Route size={18} />} label="节点管理" onClick={() => navigate("nodes")} onMouseEnter={() => preloadPageModule("nodes")} /> : null}
-            {pageAllowed("forwarding", profile.is_admin, userPages) ? <NavItem active={page === "forwarding"} loading={switchingTarget === "forwarding"} icon={<Network size={18} />} label="转发管理" onClick={() => navigate("forwarding")} onMouseEnter={() => preloadPageModule("forwarding")} /> : null}
-            <NavItem active={page === "traffic"} loading={switchingTarget === "traffic"} icon={<Gauge size={18} />} label="流量明细" onClick={() => navigate("traffic")} onMouseEnter={() => preloadPageModule("traffic")} />
-            {profile.is_admin ? <>
-              <NavItem active={page === "servers"} loading={switchingTarget === "servers"} icon={<Server size={18} />} label="服务管理" onClick={() => navigate("servers")} onMouseEnter={() => preloadPageModule("servers")} />
-              <NavItem active={page === "users"} loading={switchingTarget === "users"} icon={<Users size={18} />} label="用户管理" onClick={() => navigate("users")} onMouseEnter={() => preloadPageModule("users")} />
-              <NavItem active={page === "packages"} loading={switchingTarget === "packages"} icon={<Package size={18} />} label="套餐管理" onClick={() => navigate("packages")} onMouseEnter={() => preloadPageModule("packages")} />
-            </> : null}
+            {navEntries.map((entry) => (
+              <NavItem
+                key={entry.key}
+                navKey={entry.key}
+                dragging={draggingNav === entry.key}
+                active={page === entry.key}
+                loading={switchingTarget === entry.key}
+                icon={entry.icon}
+                label={entry.label}
+                onClick={() => { if (!navDragMoved.current) navigate(entry.key); navDragMoved.current = false; }}
+                onMouseEnter={() => preloadPageModule(entry.key)}
+                onPointerDown={startNavPress(entry.key)}
+                onPointerUp={cancelNavPress}
+                onPointerLeave={cancelNavPress}
+              />
+            ))}
           </NavGroup>
           <NavGroup label="常用管理" className="nav-utility">
             <a className="nav-item nav-probe-link" href={publicProbeURL} aria-label="返回探针" title="返回探针"><House size={18} /><span>返回探针</span></a>
-            {pageAllowed("certificates", profile.is_admin, userPages) ? <NavItem active={page === "certificates"} loading={switchingTarget === "certificates"} icon={<ShieldCheck size={18} />} label="证书管理" onClick={() => navigate("certificates")} onMouseEnter={() => preloadPageModule("certificates")} /> : null}
-            {pageAllowed("templates", profile.is_admin, userPages) ? <NavItem active={page === "templates"} loading={switchingTarget === "templates"} icon={<Clipboard size={18} />} label="模板管理" onClick={() => navigate("templates")} onMouseEnter={() => preloadPageModule("templates")} /> : null}
-            {pageAllowed("subscribeFiles", profile.is_admin, userPages) ? <NavItem active={page === "subscribeFiles"} loading={switchingTarget === "subscribeFiles"} icon={<FileText size={18} />} label="订阅管理" onClick={() => navigate("subscribeFiles")} onMouseEnter={() => preloadPageModule("subscribeFiles")} /> : null}
-            {profile.is_admin ? <NavItem active={page === "plugins"} loading={switchingTarget === "plugins"} icon={<Puzzle size={18} />} label="插件市场" onClick={() => navigate("plugins")} onMouseEnter={() => preloadPageModule("plugins")} /> : null}
-            {profile.is_admin && (monitoringEnabled || streamingEnabled) ? <NavItem active={page === "probeManagement"} loading={switchingTarget === "probeManagement"} icon={<Radar size={18} />} label="探针管理" onClick={() => navigate("probeManagement")} onMouseEnter={() => preloadPageModule("probeManagement")} /> : null}
-            {profile.is_admin ? <NavItem active={page === "settings"} loading={switchingTarget === "settings"} icon={<Settings size={18} />} label="系统设置" onClick={() => navigate("settings")} onMouseEnter={() => preloadPageModule("settings")} /> : null}
           </NavGroup>
         </nav>
         <div className="sidebar-footer">
@@ -556,24 +631,39 @@ function NavItem({
   label,
   active,
   loading = false,
+  navKey,
+  dragging = false,
   onClick,
   onMouseEnter,
+  onPointerDown,
+  onPointerUp,
+  onPointerLeave,
 }: {
   icon: ReactNode;
   label: string;
   active: boolean;
   loading?: boolean;
+  navKey?: string;
+  dragging?: boolean;
   onClick: () => void;
   onMouseEnter?: () => void;
+  onPointerDown?: (event: ReactPointerEvent) => void;
+  onPointerUp?: () => void;
+  onPointerLeave?: () => void;
 }) {
   return (
     <button
-      className={`nav-item ${active ? "is-active" : ""} ${loading ? "is-loading" : ""}`}
+      className={`nav-item ${active ? "is-active" : ""} ${loading ? "is-loading" : ""} ${dragging ? "is-nav-dragging-item" : ""}`}
+      data-nav-key={navKey}
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      title={label}
+      title={`${label}（长按可拖动排序）`}
       onClick={onClick}
       onMouseEnter={onMouseEnter}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerLeave={onPointerLeave}
+      onContextMenu={(event) => { if (dragging) event.preventDefault(); }}
     >
       {icon}
       <span>{label}</span>

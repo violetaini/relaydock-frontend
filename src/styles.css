@@ -5446,3 +5446,12 @@ td { min-height: 62px; }
 .oauth-btn-google:hover {
   border-color: #4285f4;
 }
+
+/* Long-press nav reorder */
+.sidebar-nav.is-nav-dragging { user-select: none; cursor: grabbing; }
+.sidebar-nav.is-nav-dragging .nav-item { transition: transform 0.15s ease; }
+.nav-item.is-nav-dragging-item {
+  opacity: 0.85; transform: scale(1.04);
+  outline: 1px dashed color-mix(in srgb, currentColor 45%, transparent);
+  outline-offset: 2px; cursor: grabbing; z-index: 2; position: relative;
+}

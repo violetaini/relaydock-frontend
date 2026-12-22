@@ -906,7 +906,7 @@ export function ProbeManagementPage({
                                 </span>
                               </td>
                               <td>
-                                <Badge tone={typeBadgeTone(task.type)}>{task.type}</Badge>
+                                <Badge tone={typeBadgeTone(task.type)} className="probe-mgmt-type-badge">{task.type}</Badge>
                               </td>
                               <td className="probe-mgmt-num">{task.interval_sec}s</td>
                               <td className="probe-mgmt-col-actions">

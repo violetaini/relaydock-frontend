@@ -1333,3 +1333,81 @@ describe("administrator tunnel composition", () => {
     expect(notify).toHaveBeenCalledWith("转发已强制清理");
   });
 });
+
+describe("tunnel hop groups", () => {
+  const groupedTemplate = {
+    id: 21, name: "分组隧道", state: "active", billing_mode: "both" as const, traffic_multiplier_milli: 1000,
+    hops: [
+      { position: 0, server_id: 11, server_name: "入口A", strategy: "failover" as const, members: [
+        { server_id: 11, server_name: "入口A", priority: 0, weight: 1 },
+        { server_id: 13, server_name: "入口D", priority: 1, weight: 1 },
+      ]},
+      { position: 1, server_id: 12, server_name: "出口C", strategy: "single" as const, members: [
+        { server_id: 12, server_name: "出口C", priority: 0, weight: 1 },
+      ]},
+    ],
+  };
+
+  it("parses hop groups and renders A+D capsule", async () => {
+    const { routeHopGroups, RouteLine } = await import("./forwarding-management");
+    const groups = routeHopGroups(groupedTemplate as never);
+    expect(groups).toHaveLength(2);
+    expect(groups[0].strategy).toBe("failover");
+    expect(groups[0].members.map((m) => m.name)).toEqual(["入口A", "入口D"]);
+    render(<RouteLine hops={groups.map((g) => ({ name: g.members[0].name, members: g.members, strategy: g.strategy }))} />);
+    const capsule = screen.getByText("入口A+入口D");
+    expect(capsule).toBeInTheDocument();
+    expect(capsule.getAttribute("title")).toContain("故障转移");
+    expect(screen.getByText("出口C")).toBeInTheDocument();
+  });
+
+  it("legacy single hops stay single-member groups", async () => {
+    const { routeHopGroups } = await import("./forwarding-management");
+    const groups = routeHopGroups(tunnel as never);
+    expect(groups.every((g) => g.strategy === "single" && g.members.length === 1)).toBe(true);
+  });
+});
+
+describe("hop group editor", () => {
+  it("adds a parallel member and submits hops payload", async () => {
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/tunnel-templates") return { data: { templates: [] } } as T;
+      if (path === "/api/admin/remote-servers") return { servers: [
+        { id: 11, name: "入口A", status: "online", ws_connected: true, is_federated: false },
+        { id: 13, name: "入口D", status: "online", ws_connected: true, is_federated: false },
+        { id: 12, name: "出口C", status: "online", ws_connected: true, is_federated: false },
+      ] } as T;
+      if (path === "/api/admin/users") return { users: [] } as T;
+      if (path === "/api/admin/forwards") return { data: { forwards: [] } } as T;
+      throw new Error(`unexpected GET ${path}`);
+    });
+    const post = vi.spyOn(api, "post").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/tunnel-templates/preflight") return { preflight: { success: true, ready: true } } as T;
+      if (path === "/api/admin/tunnel-templates") return { template: { id: 1 } } as T;
+      throw new Error(`unexpected POST ${path}`);
+    });
+    render(<ForwardingManagement isAdmin notify={vi.fn()} />);
+    await screen.findByText("暂无隧道模板");
+    fireEvent.click(screen.getByRole("button", { name: "创建第一条隧道" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "隧道名称" }), { target: { value: "分组链路" } });
+    fireEvent.click(screen.getByRole("button", { name: "加入路线" })); // 入口A
+    fireEvent.click(screen.getByRole("button", { name: "+ 添加并行成员" }));
+    fireEvent.change(screen.getByLabelText("为第 1 跳选择并行成员"), { target: { value: "13" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加" }));
+    expect(screen.getByText("入口A + 入口D")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "故障转移" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "加入路线" })); // 出口C
+    fireEvent.click(screen.getByRole("button", { name: "预检路线" }));
+    expect(await screen.findByText("路线预检通过")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "创建隧道模板" })).getByRole("button", { name: "创建隧道" }));
+    await waitFor(() => expect(post.mock.calls.some(([path]) => path === "/api/admin/tunnel-templates")).toBe(true));
+    const body = post.mock.calls.find(([path]) => path === "/api/admin/tunnel-templates")?.[1] as { hops: unknown };
+    expect(body.hops).toEqual([
+      { strategy: "failover", members: [
+        { server_id: 11, priority: 0, weight: 1 },
+        { server_id: 13, priority: 1, weight: 1 },
+      ]},
+      { strategy: "single", members: [{ server_id: 12, priority: 0, weight: 1 }] },
+    ]);
+  });
+});

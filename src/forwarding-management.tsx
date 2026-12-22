@@ -56,6 +56,17 @@ type UserTab = "forwards" | "grants";
 type ResourceID = string | number;
 type AdminLoadSection = "general" | "templates" | "servers" | "users" | "forwards" | "my-forwards" | "grants";
 
+export type TunnelHopStrategy = "single" | "failover" | "round_robin";
+
+export interface TunnelHopMember {
+  server_id: number;
+  server_name?: string;
+  priority?: number;
+  weight?: number;
+  connect_host?: string;
+  status?: string;
+}
+
 export interface TunnelHop {
   id?: ResourceID;
   position?: number;
@@ -63,7 +74,12 @@ export interface TunnelHop {
   server_name?: string;
   name?: string;
   status?: string;
+  strategy?: TunnelHopStrategy;
+  members?: TunnelHopMember[];
 }
+
+export interface RouteHopMember { id: number; name: string; status?: string; weight: number; priority: number }
+export interface RouteHopGroup { strategy: TunnelHopStrategy; members: RouteHopMember[] }
 
 export interface TunnelTemplate {
   id: ResourceID;
@@ -97,6 +113,7 @@ export interface TunnelTemplateGroup {
   partner?: TunnelTemplate;
   templates: TunnelTemplate[];
   hops: Array<{ id: number; name: string; status?: string }>;
+  hopGroups?: RouteHopGroup[];
   billing_mode?: ForwardingBillingMode;
   traffic_multiplier_milli?: number;
   port_range_start?: number;
@@ -267,6 +284,7 @@ interface TemplateDraft {
   description: string;
   directionMode: "single" | "bidirectional";
   serverIDs: number[];
+  hopGroups: Array<{ strategy: TunnelHopStrategy; members: Array<{ serverID: number; weight: number }> }>;
   billingMode: ForwardingBillingMode;
   multiplier: string;
   maxForwards: string;
@@ -413,6 +431,39 @@ function routeHops(template: TunnelTemplate | undefined, servers: RemoteServer[]
   return (template.server_ids ?? []).map((id) => ({ id, name: serverMap.get(id)?.name || `服务器 #${id}`, status: serverMap.get(id)?.status }));
 }
 
+export function routeHopGroups(template: TunnelTemplate | undefined, servers: RemoteServer[] = []): RouteHopGroup[] {
+  if (!template) return [];
+  const serverMap = new Map(servers.map((server) => [server.id, server]));
+  const memberOf = (m: TunnelHopMember, index: number): RouteHopMember => ({
+    id: m.server_id,
+    name: m.server_name || serverMap.get(m.server_id)?.name || `服务器 #${m.server_id}`,
+    status: m.status || serverMap.get(m.server_id)?.status,
+    weight: Math.max(1, Number(m.weight) || 1),
+    priority: Number(m.priority ?? index),
+  });
+  if (Array.isArray(template.hops) && template.hops.length) {
+    return [...template.hops]
+      .sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
+      .map((hop) => {
+        const members = (hop.members?.length ? hop.members : [{ server_id: hop.server_id, server_name: hop.server_name || hop.name, status: hop.status, weight: 1 }])
+          .map(memberOf)
+          .sort((a, b) => a.priority - b.priority);
+        const strategy: TunnelHopStrategy = hop.strategy && hop.strategy !== "single" && members.length > 1
+          ? hop.strategy
+          : members.length > 1 ? "failover" : "single";
+        return { strategy, members };
+      });
+  }
+  return routeHops(template, servers).map((hop) => ({
+    strategy: "single" as TunnelHopStrategy,
+    members: [{ id: hop.id, name: hop.name, status: hop.status, weight: 1, priority: 0 }],
+  }));
+}
+
+export function strategyLabel(strategy: TunnelHopStrategy): string {
+  return strategy === "round_robin" ? "负载均衡" : strategy === "failover" ? "故障转移" : "单成员";
+}
+
 export function isReverseHops(
   leftHops: Array<{ id: number; name: string }>,
   rightHops: Array<{ id: number; name: string }>
@@ -495,6 +546,7 @@ export function groupTunnelTemplates(
       partner,
       templates: templatesInGroup,
       hops: primaryHops,
+      hopGroups: routeHopGroups(primary, servers),
       billing_mode: primary.billing_mode,
       traffic_multiplier_milli: primary.traffic_multiplier_milli,
       port_range_start: primary.port_range_start,
@@ -689,6 +741,7 @@ function defaultTemplateDraft(): TemplateDraft {
     description: "",
     directionMode: "single",
     serverIDs: [],
+    hopGroups: [],
     billingMode: "both",
     multiplier: "1",
     maxForwards: "0",
@@ -706,11 +759,14 @@ function templateDraftFrom(group: TunnelTemplateGroup): TemplateDraft {
   if (!serverIDs.length && Array.isArray(group.primary.server_ids)) {
     serverIDs = [...group.primary.server_ids];
   }
+  const hopGroups = (group.hopGroups?.length ? group.hopGroups : routeHopGroups(group.primary))
+    .map((g) => ({ strategy: g.strategy, members: g.members.map((m) => ({ serverID: m.id, weight: m.weight })) }));
   return {
     name: group.name,
     description: group.description || "",
     directionMode: group.isBidirectional ? "bidirectional" : "single",
-    serverIDs,
+    serverIDs: hopGroups.map((g) => g.members[0]?.serverID).filter((id): id is number => Boolean(id)),
+    hopGroups,
     billingMode: (group.billing_mode as TemplateDraft["billingMode"]) || "both",
     multiplier: group.traffic_multiplier_milli ? (group.traffic_multiplier_milli / 1000).toString() : "1",
     maxForwards: group.primary.max_total_forwards ? String(group.primary.max_total_forwards) : "0",
@@ -1243,13 +1299,27 @@ function TemplatePanel({ groups, servers, highlightedTunnelID, highlightedTunnel
         )) ||
         (highlightedTunnelName && group.name.toLowerCase() === highlightedTunnelName.toLowerCase())
       );
-      return <tr key={group.key} data-tunnel-id={String(group.id)} className={isTarget ? "is-highlighted" : ""}><td className="fm-primary-cell"><div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><strong>{group.name}</strong>{group.isBidirectional ? <Badge tone="info">双向</Badge> : null}</div>{group.description ? <small>{group.description}</small> : null}</td><td><RouteLine hops={hops.map((hop) => ({ name: hop.name, tone: hop.status && ["online", "connected"].includes(hop.status) ? "good" : undefined }))} bidirectional={group.isBidirectional} /><small className="fm-cell-note">{hops.length} 跳 · {group.isBidirectional ? "双向 · " : ""}TCP + UDP</small></td><td><span>{forwardingBillingModeLabel(group.billing_mode)}</span><small className="fm-cell-note">{((group.traffic_multiplier_milli ?? 1000) / 1000).toFixed(2)} 倍 · {group.port_range_start || "-"}–{group.port_range_end || "-"}</small></td><td><span>{group.max_total_forwards ? `${group.active_forwards}/${group.max_total_forwards} 条转发` : "不限制"}</span><small className="fm-cell-note">{group.grant_count} 份授权</small></td><td><Badge tone={stateTone(group.state)}>{stateLabel(group.state)}</Badge></td><td><div className="fm-row-actions">{onCreateForward ? <IconButton label={`使用 ${group.name} 创建转发`} disabled={isWorking || group.state !== "active"} onClick={() => onCreateForward(group)}><Plus size={18} /></IconButton> : null}<IconButton label={`编辑 ${group.name}`} disabled={isWorking} onClick={() => onEdit(group)}><Pencil size={18} /></IconButton>{group.state !== "active" ? <IconButton label={`恢复 ${group.name}`} disabled={isWorking} onClick={() => void changeState(group, "active")}><CirclePlay size={18} /></IconButton> : <IconButton label={`停止 ${group.name} 新建`} disabled={isWorking} onClick={() => void changeState(group, "draining")}><CirclePause size={18} /></IconButton>}<IconButton label={`删除 ${group.name}`} disabled={isWorking} onClick={() => onDelete(group)}><Trash2 size={18} /></IconButton></div></td></tr>;
+      return <tr key={group.key} data-tunnel-id={String(group.id)} className={isTarget ? "is-highlighted" : ""}><td className="fm-primary-cell"><div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><strong>{group.name}</strong>{group.isBidirectional ? <Badge tone="info">双向</Badge> : null}</div>{group.description ? <small>{group.description}</small> : null}</td><td><RouteLine hops={routeLineHops(group.primary)} bidirectional={group.isBidirectional} /><small className="fm-cell-note">{hops.length} 跳 · {group.isBidirectional ? "双向 · " : ""}TCP + UDP</small></td><td><span>{forwardingBillingModeLabel(group.billing_mode)}</span><small className="fm-cell-note">{((group.traffic_multiplier_milli ?? 1000) / 1000).toFixed(2)} 倍 · {group.port_range_start || "-"}–{group.port_range_end || "-"}</small></td><td><span>{group.max_total_forwards ? `${group.active_forwards}/${group.max_total_forwards} 条转发` : "不限制"}</span><small className="fm-cell-note">{group.grant_count} 份授权</small></td><td><Badge tone={stateTone(group.state)}>{stateLabel(group.state)}</Badge></td><td><div className="fm-row-actions">{onCreateForward ? <IconButton label={`使用 ${group.name} 创建转发`} disabled={isWorking || group.state !== "active"} onClick={() => onCreateForward(group)}><Plus size={18} /></IconButton> : null}<IconButton label={`编辑 ${group.name}`} disabled={isWorking} onClick={() => onEdit(group)}><Pencil size={18} /></IconButton>{group.state !== "active" ? <IconButton label={`恢复 ${group.name}`} disabled={isWorking} onClick={() => void changeState(group, "active")}><CirclePlay size={18} /></IconButton> : <IconButton label={`停止 ${group.name} 新建`} disabled={isWorking} onClick={() => void changeState(group, "draining")}><CirclePause size={18} /></IconButton>}<IconButton label={`删除 ${group.name}`} disabled={isWorking} onClick={() => onDelete(group)}><Trash2 size={18} /></IconButton></div></td></tr>;
     })}</tbody></table></div></Surface>}
   </div>;
 }
 
-function RouteLine({ hops, bidirectional = false }: { hops: Array<{ name: string; tone?: "good" | "warn" }>; bidirectional?: boolean }) {
-  return <div className="fm-route-line">{hops.map((hop, index) => <span key={`${hop.name}-${index}`}><span className={`fm-hop ${hop.tone ? `is-${hop.tone}` : ""}`} title={hop.name}>{hop.name}</span>{index < hops.length - 1 ? (bidirectional ? <ArrowLeftRight size={16} /> : <ArrowRight size={16} />) : null}</span>)}</div>;
+export function RouteLine({ hops, bidirectional = false }: { hops: Array<{ name: string; tone?: "good" | "warn"; members?: Array<{ name: string }>; strategy?: TunnelHopStrategy }>; bidirectional?: boolean }) {
+  return <div className="fm-route-line">{hops.map((hop, index) => {
+    const grouped = (hop.members?.length ?? 0) > 1;
+    const label = grouped ? hop.members!.map((m) => m.name).join("+") : hop.name;
+    const title = grouped ? `${hop.members!.map((m) => m.name).join(" / ")} · ${strategyLabel(hop.strategy ?? "failover")}` : hop.name;
+    return <span key={`${label}-${index}`}><span className={`fm-hop ${grouped ? "is-group" : ""} ${hop.tone ? `is-${hop.tone}` : ""}`} title={title}>{label}</span>{index < hops.length - 1 ? (bidirectional ? <ArrowLeftRight size={16} /> : <ArrowRight size={16} />) : null}</span>;
+  })}</div>;
+}
+
+export function routeLineHops(template: TunnelTemplate | undefined, servers: RemoteServer[] = []) {
+  return routeHopGroups(template, servers).map((g) => ({
+    name: g.members[0]?.name ?? "",
+    members: g.members,
+    strategy: g.strategy,
+    tone: g.members.some((m) => m.status && ["online", "connected"].includes(m.status)) ? "good" as const : undefined,
+  }));
 }
 
 function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templateGroup?: TunnelTemplateGroup; servers: RemoteServer[]; onClose: () => void; onComplete: () => Promise<void> }) {
@@ -1260,17 +1330,20 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
   const [error, setError] = useState("");
   const [working, setWorking] = useState<"preflight" | "create" | "update" | "">("");
-  const selectedServers = draft.serverIDs.map((id) => eligible.find((server) => server.id === id)).filter((server): server is RemoteServer => Boolean(server));
-  const available = eligible.filter((server) => !draft.serverIDs.includes(server.id));
+  const usedServerIDs = draft.hopGroups.flatMap((g) => g.members.map((m) => m.serverID));
+  const selectedServers = draft.hopGroups.map((g) => eligible.find((server) => server.id === g.members[0]?.serverID)).filter((server): server is RemoteServer => Boolean(server));
+  const available = eligible.filter((server) => !usedServerIDs.includes(server.id));
+  const [expandedGroup, setExpandedGroup] = useState<number | null>(null);
+  const [memberPick, setMemberPick] = useState<Record<number, string>>({});
   const portStart = Number(draft.portStart);
   const portEnd = Number(draft.portEnd);
   const validPorts = Number.isInteger(portStart) && Number.isInteger(portEnd) && portStart >= 1 && portEnd <= 65535 && portStart <= portEnd;
   const isBidirectional = draft.directionMode === "bidirectional";
-  const hasMinBidirectionalServers = draft.serverIDs.length >= 2;
-  const reverseServerIDs = useMemo(() => [...draft.serverIDs].reverse(), [draft.serverIDs]);
+  const hasMinBidirectionalServers = draft.hopGroups.length >= 2;
+  const reverseServerIDs = useMemo(() => draft.hopGroups.map((g) => g.members[0]?.serverID).filter(Boolean).reverse() as number[], [draft.hopGroups]);
 
-  const validHops = isBidirectional ? hasMinBidirectionalServers : draft.serverIDs.length >= 1;
-  const valid = draft.name.trim().length > 0 && validHops && draft.serverIDs.length <= 8 && validPorts && Number(draft.multiplier) > 0;
+  const validHops = isBidirectional ? hasMinBidirectionalServers : draft.hopGroups.length >= 1;
+  const valid = draft.name.trim().length > 0 && validHops && draft.hopGroups.length <= 8 && draft.hopGroups.every((g) => g.members.length >= 1 && g.members.length <= 4) && validPorts && Number(draft.multiplier) > 0;
   const isDirty = !templateGroup || (
     draft.name.trim() !== initialDraft.name.trim() ||
     draft.description.trim() !== initialDraft.description.trim() ||
@@ -1280,8 +1353,7 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
     (Math.max(0, Number(draft.maxForwards) || 0)) !== (Math.max(0, Number(initialDraft.maxForwards) || 0)) ||
     Number(draft.portStart) !== Number(initialDraft.portStart) ||
     Number(draft.portEnd) !== Number(initialDraft.portEnd) ||
-    draft.serverIDs.length !== initialDraft.serverIDs.length ||
-    draft.serverIDs.some((id, index) => id !== initialDraft.serverIDs[index])
+    JSON.stringify(draft.hopGroups) !== JSON.stringify(initialDraft.hopGroups)
   );
 
   const payload = (reverse = false, template?: TunnelTemplate) => ({
@@ -1293,23 +1365,62 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
     max_total_forwards: Math.max(0, Number(draft.maxForwards) || 0),
     port_range_start: Number(draft.portStart),
     port_range_end: Number(draft.portEnd),
-    server_ids: reverse ? reverseServerIDs : draft.serverIDs,
+    server_ids: reverse ? reverseServerIDs : draft.hopGroups.map((g) => g.members[0]?.serverID),
+    hops: (reverse ? [...draft.hopGroups].reverse() : draft.hopGroups).map((g) => ({
+      strategy: g.members.length > 1 ? g.strategy : "single",
+      members: g.members.map((m, i) => ({ server_id: m.serverID, priority: i, weight: Math.max(1, m.weight || 1) })),
+    })),
     ...(template ? { version: template.version ?? 1 } : {}),
   });
   const update = <K extends keyof TemplateDraft>(key: K, value: TemplateDraft[K]) => { setDraft((current) => ({ ...current, [key]: value })); setPreflight(null); };
+  const setGroups = (groups: TemplateDraft["hopGroups"]) => {
+    setDraft((current) => ({ ...current, hopGroups: groups, serverIDs: groups.map((g) => g.members[0]?.serverID).filter(Boolean) as number[] }));
+    setPreflight(null);
+  };
   const addServer = () => {
     const id = Number(nextServer);
-    if (!id || draft.serverIDs.includes(id) || draft.serverIDs.length >= 8) return;
-    update("serverIDs", [...draft.serverIDs, id]);
+    if (!id || usedServerIDs.includes(id) || draft.hopGroups.length >= 8) return;
+    setGroups([...draft.hopGroups, { strategy: "single", members: [{ serverID: id, weight: 1 }] }]);
     const following = available.find((server) => server.id !== id);
     setNextServer(String(following?.id || ""));
   };
   const moveServer = (index: number, direction: -1 | 1) => {
     const target = index + direction;
-    if (target < 0 || target >= draft.serverIDs.length) return;
-    const next = [...draft.serverIDs];
+    if (target < 0 || target >= draft.hopGroups.length) return;
+    const next = [...draft.hopGroups];
     [next[index], next[target]] = [next[target], next[index]];
-    update("serverIDs", next);
+    setGroups(next);
+  };
+  const addMember = (groupIndex: number) => {
+    const id = Number(memberPick[groupIndex]);
+    if (!id || usedServerIDs.includes(id)) return;
+    setGroups(draft.hopGroups.map((g, i) => i === groupIndex
+      ? { strategy: g.strategy === "single" ? "failover" : g.strategy, members: [...g.members, { serverID: id, weight: 1 }] }
+      : g));
+    setMemberPick((cur) => ({ ...cur, [groupIndex]: "" }));
+    if (Number(nextServer) === id) {
+      const following = available.find((server) => server.id !== id);
+      setNextServer(String(following?.id || ""));
+    }
+  };
+  const moveMember = (groupIndex: number, memberIndex: number, direction: -1 | 1) => {
+    const group = draft.hopGroups[groupIndex];
+    const target = memberIndex + direction;
+    if (!group || target < 0 || target >= group.members.length) return;
+    const members = [...group.members];
+    [members[memberIndex], members[target]] = [members[target], members[memberIndex]];
+    setGroups(draft.hopGroups.map((g, i) => i === groupIndex ? { ...g, members } : g));
+  };
+  const removeMember = (groupIndex: number, memberIndex: number) => {
+    const group = draft.hopGroups[groupIndex];
+    if (!group) return;
+    if (group.members.length <= 1) {
+      setGroups(draft.hopGroups.filter((_, i) => i !== groupIndex));
+      setExpandedGroup(null);
+      return;
+    }
+    const members = group.members.filter((_, i) => i !== memberIndex);
+    setGroups(draft.hopGroups.map((g, i) => i === groupIndex ? { strategy: members.length > 1 ? g.strategy : "single", members } : g));
   };
   const runPreflight = async () => {
     if (!valid) return;
@@ -1366,8 +1477,47 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
     <form className="fm-form" onSubmit={(event) => void submit(event)}>
       {error ? <ErrorState message={error} /> : null}
       <div className="fm-form-grid"><Field label="隧道名称"><input required value={draft.name} onChange={(event) => update("name", event.target.value)} placeholder="例如：香港-日本-洛杉矶" /></Field><Field label="备注"><input value={draft.description} onChange={(event) => update("description", event.target.value)} placeholder="用途或线路说明" /></Field></div>
-      <fieldset className="fm-route-editor"><legend>服务器路线</legend><div className="fm-route-add"><Field label="添加受管服务器"><select value={nextServer} onChange={(event) => setNextServer(event.target.value)} disabled={!available.length || draft.serverIDs.length >= 8}><option value="">选择服务器</option>{available.map((server) => <option key={server.id} value={server.id}>{server.name} · {isServerOnline(server) ? "在线" : "离线"}</option>)}</select></Field><Button type="button" variant="secondary" onClick={addServer} disabled={!nextServer || draft.serverIDs.length >= 8}><Plus size={17} />加入路线</Button></div>
-        {selectedServers.length ? <ol className="fm-route-editor-list">{selectedServers.map((server, index) => <li key={server.id}><span className="fm-hop-index">{index + 1}</span><span><strong>{server.name}</strong><small>{index === 0 ? "入口服务器" : index === selectedServers.length - 1 ? "出口服务器" : `中转第 ${index} 跳`} · {isServerOnline(server) ? "Agent 在线" : "Agent 离线"}</small></span><div><IconButton type="button" label={`上移 ${server.name}`} disabled={index === 0} onClick={() => moveServer(index, -1)}><ArrowUp size={16} /></IconButton><IconButton type="button" label={`下移 ${server.name}`} disabled={index === selectedServers.length - 1} onClick={() => moveServer(index, 1)}><ArrowDown size={16} /></IconButton><IconButton type="button" label={`移除 ${server.name}`} onClick={() => update("serverIDs", draft.serverIDs.filter((id) => id !== server.id))}><X size={16} /></IconButton></div></li>)}</ol> : <EmptyState icon={<Server size={22} />} title="尚未选择服务器" description="第一台为用户入口，最后一台连接目标节点" />}
+      <fieldset className="fm-route-editor"><legend>服务器路线</legend><div className="fm-route-add"><Field label="添加受管服务器"><select value={nextServer} onChange={(event) => setNextServer(event.target.value)} disabled={!available.length || draft.hopGroups.length >= 8}><option value="">选择服务器</option>{available.map((server) => <option key={server.id} value={server.id}>{server.name} · {isServerOnline(server) ? "在线" : "离线"}</option>)}</select></Field><Button type="button" variant="secondary" onClick={addServer} disabled={!nextServer || draft.hopGroups.length >= 8}><Plus size={17} />加入路线</Button></div>
+        {draft.hopGroups.length ? <ol className="fm-route-editor-list">{draft.hopGroups.map((group, index) => {
+          const first = eligible.find((server) => server.id === group.members[0]?.serverID);
+          const expanded = expandedGroup === index || group.members.length > 1;
+          const role = index === 0 ? "入口服务器" : index === draft.hopGroups.length - 1 ? "出口服务器" : `中转第 ${index} 跳`;
+          return <li key={`${group.members[0]?.serverID}-${index}`} className={group.members.length > 1 ? "is-hop-group" : ""}>
+            <span className="fm-hop-index">{index + 1}</span>
+            <span className="fm-hop-group-main">
+              <strong>{group.members.map((m) => eligible.find((sv) => sv.id === m.serverID)?.name || `服务器 #${m.serverID}`).join(" + ")}</strong>
+              <small>{role}{group.members.length > 1 ? ` · ${strategyLabel(group.strategy)} · ${group.members.length} 台并行` : first ? ` · ${isServerOnline(first) ? "Agent 在线" : "Agent 离线"}` : ""}</small>
+              {expanded ? <span className="fm-hop-group-body">
+                <span className="fm-strategy-switch" role="group" aria-label={`第 ${index + 1} 跳策略`}>
+                  <button type="button" className={group.strategy !== "round_robin" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "failover" } : g))}>故障转移</button>
+                  <button type="button" className={group.strategy === "round_robin" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "round_robin" } : g))}>负载均衡</button>
+                </span>
+                <small className="fm-strategy-hint">{group.strategy === "round_robin" ? "新连接按权重分发到健康成员，故障成员自动摘除。" : "优先走第一台，故障时秒级切到下一台，恢复后回切。"}</small>
+                {group.members.map((member, memberIndex) => {
+                  const server = eligible.find((sv) => sv.id === member.serverID);
+                  return <span className="fm-hop-member-row" key={member.serverID}>
+                    <span className="fm-hop-member-name"><strong>{server?.name || `服务器 #${member.serverID}`}</strong><small>{memberIndex === 0 ? "主成员" : `备成员 ${memberIndex}`} · {server && isServerOnline(server) ? "在线" : "离线"}</small></span>
+                    {group.strategy === "round_robin" ? <label className="fm-hop-weight">权重<input type="number" min="1" max="100" value={member.weight} aria-label={`${server?.name || member.serverID} 权重`} onChange={(event) => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, members: g.members.map((m, mi) => mi === memberIndex ? { ...m, weight: Math.max(1, Math.min(100, Number(event.target.value) || 1)) } : m) } : g))} /></label> : null}
+                    <span className="fm-hop-member-actions">
+                      <IconButton type="button" label={`上移成员 ${server?.name || member.serverID}`} disabled={memberIndex === 0} onClick={() => moveMember(index, memberIndex, -1)}><ArrowUp size={15} /></IconButton>
+                      <IconButton type="button" label={`下移成员 ${server?.name || member.serverID}`} disabled={memberIndex === group.members.length - 1} onClick={() => moveMember(index, memberIndex, 1)}><ArrowDown size={15} /></IconButton>
+                      <IconButton type="button" label={`移除成员 ${server?.name || member.serverID}`} onClick={() => removeMember(index, memberIndex)}><X size={15} /></IconButton>
+                    </span>
+                  </span>;
+                })}
+                {group.members.length < 4 ? <span className="fm-hop-member-add">
+                  <select aria-label={`为第 ${index + 1} 跳选择并行成员`} value={memberPick[index] || ""} onChange={(event) => setMemberPick((cur) => ({ ...cur, [index]: event.target.value }))} disabled={!available.length}>
+                    <option value="">选择并行成员</option>
+                    {available.map((server) => <option key={server.id} value={server.id}>{server.name} · {isServerOnline(server) ? "在线" : "离线"}</option>)}
+                  </select>
+                  <Button type="button" variant="secondary" disabled={!memberPick[index]} onClick={() => addMember(index)}><Plus size={15} />添加</Button>
+                </span> : null}
+              </span> : null}
+              {!expanded ? <button type="button" className="fm-add-member-link" onClick={() => setExpandedGroup(index)}>+ 添加并行成员</button> : null}
+            </span>
+            <div><IconButton type="button" label={`上移 ${first?.name || index + 1}`} disabled={index === 0} onClick={() => moveServer(index, -1)}><ArrowUp size={16} /></IconButton><IconButton type="button" label={`下移 ${first?.name || index + 1}`} disabled={index === draft.hopGroups.length - 1} onClick={() => moveServer(index, 1)}><ArrowDown size={16} /></IconButton><IconButton type="button" label={`移除 ${first?.name || index + 1}`} onClick={() => setGroups(draft.hopGroups.filter((_, i) => i !== index))}><X size={16} /></IconButton></div>
+          </li>;
+        })}</ol> : <EmptyState icon={<Server size={22} />} title="尚未选择服务器" description="第一台为用户入口，最后一台连接目标节点" />}
       </fieldset>
       <Field
         label="路线方向"
@@ -2379,6 +2529,15 @@ function formatHealthTooltip(health?: ForwardHealthResult, entryHost?: string, e
   return lines.join("\n");
 }
 
+export interface MemberHealthHop {
+  position: number;
+  member_index: number;
+  server_id: number;
+  strategy?: string;
+  target_health?: Array<{ host: string; port: number; priority: number; healthy: boolean; selected?: boolean }>;
+  error?: string;
+}
+
 function ForwardDiagnosticDialog({
   forward,
   health,
@@ -2390,6 +2549,20 @@ function ForwardDiagnosticDialog({
   onClose: () => void;
   onRecheck: () => void;
 }) {
+  const [memberHealth, setMemberHealth] = useState<MemberHealthHop[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const id = encodeURIComponent(String(resourceID(forward)));
+    (async () => {
+      for (const scope of ["admin", "user"]) {
+        try {
+          const res = await api.get<{ hops?: MemberHealthHop[] }>(`/api/${scope}/forwards/${id}/member-health`);
+          if (!cancelled && Array.isArray(res.hops) && res.hops.length) { setMemberHealth(res.hops); return; }
+        } catch { /* try next scope */ }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [forward]);
   const isHealthy = health?.success && health.status === "healthy";
   const isDegraded = health?.success && health.status === "degraded";
   const isError = health?.status === "error";
@@ -2497,6 +2670,23 @@ function ForwardDiagnosticDialog({
                 );
               })}
             </div>
+          </div>
+        ) : null}
+
+        {memberHealth.some((h) => (h.target_health?.length ?? 0) > 1) ? (
+          <div className="fm-member-health" aria-label="跳组成员健康">
+            {memberHealth.filter((h) => (h.target_health?.length ?? 0) > 1).map((hop) => (
+              <div className="fm-member-health-group" key={`${hop.position}-${hop.member_index}`}>
+                <strong>第 {hop.position + 1} 跳 · {strategyLabel((hop.strategy as TunnelHopStrategy) || "failover")}</strong>
+                <span className="fm-member-health-members">
+                  {hop.target_health!.map((t) => (
+                    <span key={`${t.host}:${t.port}`} className={`fm-member-chip ${t.healthy ? "is-healthy" : "is-down"} ${t.selected ? "is-selected" : ""}`} title={`${t.host}:${t.port}`}>
+                      {t.host}:{t.port} · {t.healthy ? (t.selected ? "承载中" : "健康待命") : "故障"}
+                    </span>
+                  ))}
+                </span>
+              </div>
+            ))}
           </div>
         ) : null}
 
@@ -2679,7 +2869,7 @@ function ForwardTable({ forwards, templates, servers = [], admin = false, onActi
     const isGrantPlaceholder = !rawTunnelName || rawTunnelName.startsWith("授权") || rawTunnelName.startsWith("grt_");
     const tunnelTitle = isGrantPlaceholder ? "" : rawTunnelName;
     const health = healthMap[String(id)];
-    return <tr key={String(id)}>{admin ? <td><strong>{forward.username || "-"}</strong></td> : null}<td className="fm-primary-cell"><strong>{forward.name}</strong><small>{state === "active" && entry.host && entry.port ? `${entry.host}:${entry.port}` : "入口尚未可用"}</small></td><td>{tunnelTitle ? <span>{tunnelTitle}</span> : null}{template ? <RouteLine hops={routeHops(template).map((hop) => ({ name: hop.name }))} /> : null}</td><td><span>{forward.target_type === "custom" || !forward.target_node_id ? (forward.target_host ? `${forward.target_host}:${forward.target_port}` : forward.target_name || "自定义目标") : (forward.target_node_name || forward.target_name || forward.target_host || `节点 #${forward.target_node_id || "-"}`)}</span><small className="fm-cell-note">{forward.target_type === "custom" || !forward.target_node_id ? "自定义目标 · TCP + UDP" : `TCP + UDP · ${forward.target_port || "节点服务端口"}`}</small></td><td><span>{formatBytes(forward.traffic_used_bytes)}</span><small className="fm-cell-note">{forward.speed_limit_mbps ? `${forward.speed_limit_mbps} Mbps` : "不限速"} · {forward.connection_limit ? `${forward.connection_limit} 连接` : "不限连接"}</small></td><td className="fm-cell-health">{state === "active" && entry.host && entry.port ? <button type="button" className={`fm-health-button ${health?.loading ? "is-loading" : health?.success ? "is-good" : health?.status === "error" ? "is-bad" : ""}`} disabled={health?.loading} title={formatHealthTooltip(health, entry.host, entry.port)} onClick={() => { if (health?.segments && health.segments.length > 0) { setDiagForward(forward); } else { void probeForward(forward); } }}>{health?.loading ? <Spinner label="" /> : <Zap size={14} />}<span>{health?.loading ? "检测中" : health?.success ? `${Math.round(health.tunnel_latency || health.latency || 0)} ms` : health?.status === "error" ? "异常" : "测健康"}</span></button> : <span className="muted" title="入口尚未生效">-</span>}</td><td><Badge tone={stateTone(state)}>{stateLabel(state)}</Badge>{forward.effective_expires_at ? <small className="fm-cell-note">至 {displayDate(forward.effective_expires_at)}</small> : null}</td><td><div className="fm-row-actions">{onCopy ? <IconButton label={`复制 ${forward.name} 入口`} disabled={state !== "active" || !entry.host || !entry.port} onClick={() => void onCopy(forward)}><Copy size={18} /></IconButton> : null}{state === "active" && entry.host && entry.port ? <IconButton label={`链路诊断 ${forward.name}`} onClick={() => { setDiagForward(forward); if (!health || !health.segments) { void probeForward(forward); } }}><Activity size={18} /></IconButton> : null}{onEdit ? <IconButton label={`编辑 ${forward.name}`} onClick={() => onEdit(forward)}><Pencil size={18} /></IconButton> : null}{state === "active" ? <IconButton label={`暂停 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "suspend")}><CirclePause size={18} /></IconButton> : <IconButton label={`恢复 ${forward.name}`} disabled={sameID(workingID, id) || ["pending", "provisioning", "cleanup_pending"].includes(state)} onClick={() => void act(forward, "resume")}><CirclePlay size={18} /></IconButton>}{["error", "degraded"].includes(state) ? <IconButton label={`重试 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "retry")}><RefreshCw size={18} /></IconButton> : null}<IconButton label={`删除 ${forward.name}`} onClick={() => onDelete(forward)}><Trash2 size={18} /></IconButton></div></td></tr>;
+    return <tr key={String(id)}>{admin ? <td><strong>{forward.username || "-"}</strong></td> : null}<td className="fm-primary-cell"><strong>{forward.name}</strong><small>{state === "active" && entry.host && entry.port ? `${entry.host}:${entry.port}` : "入口尚未可用"}</small></td><td>{tunnelTitle ? <span>{tunnelTitle}</span> : null}{template ? <RouteLine hops={routeLineHops(template)} /> : null}</td><td><span>{forward.target_type === "custom" || !forward.target_node_id ? (forward.target_host ? `${forward.target_host}:${forward.target_port}` : forward.target_name || "自定义目标") : (forward.target_node_name || forward.target_name || forward.target_host || `节点 #${forward.target_node_id || "-"}`)}</span><small className="fm-cell-note">{forward.target_type === "custom" || !forward.target_node_id ? "自定义目标 · TCP + UDP" : `TCP + UDP · ${forward.target_port || "节点服务端口"}`}</small></td><td><span>{formatBytes(forward.traffic_used_bytes)}</span><small className="fm-cell-note">{forward.speed_limit_mbps ? `${forward.speed_limit_mbps} Mbps` : "不限速"} · {forward.connection_limit ? `${forward.connection_limit} 连接` : "不限连接"}</small></td><td className="fm-cell-health">{state === "active" && entry.host && entry.port ? <button type="button" className={`fm-health-button ${health?.loading ? "is-loading" : health?.success ? "is-good" : health?.status === "error" ? "is-bad" : ""}`} disabled={health?.loading} title={formatHealthTooltip(health, entry.host, entry.port)} onClick={() => { if (health?.segments && health.segments.length > 0) { setDiagForward(forward); } else { void probeForward(forward); } }}>{health?.loading ? <Spinner label="" /> : <Zap size={14} />}<span>{health?.loading ? "检测中" : health?.success ? `${Math.round(health.tunnel_latency || health.latency || 0)} ms` : health?.status === "error" ? "异常" : "测健康"}</span></button> : <span className="muted" title="入口尚未生效">-</span>}</td><td><Badge tone={stateTone(state)}>{stateLabel(state)}</Badge>{forward.effective_expires_at ? <small className="fm-cell-note">至 {displayDate(forward.effective_expires_at)}</small> : null}</td><td><div className="fm-row-actions">{onCopy ? <IconButton label={`复制 ${forward.name} 入口`} disabled={state !== "active" || !entry.host || !entry.port} onClick={() => void onCopy(forward)}><Copy size={18} /></IconButton> : null}{state === "active" && entry.host && entry.port ? <IconButton label={`链路诊断 ${forward.name}`} onClick={() => { setDiagForward(forward); if (!health || !health.segments) { void probeForward(forward); } }}><Activity size={18} /></IconButton> : null}{onEdit ? <IconButton label={`编辑 ${forward.name}`} onClick={() => onEdit(forward)}><Pencil size={18} /></IconButton> : null}{state === "active" ? <IconButton label={`暂停 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "suspend")}><CirclePause size={18} /></IconButton> : <IconButton label={`恢复 ${forward.name}`} disabled={sameID(workingID, id) || ["pending", "provisioning", "cleanup_pending"].includes(state)} onClick={() => void act(forward, "resume")}><CirclePlay size={18} /></IconButton>}{["error", "degraded"].includes(state) ? <IconButton label={`重试 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "retry")}><RefreshCw size={18} /></IconButton> : null}<IconButton label={`删除 ${forward.name}`} onClick={() => onDelete(forward)}><Trash2 size={18} /></IconButton></div></td></tr>;
   })}</tbody></table></div></Surface>}
   {diagForward ? <ForwardDiagnosticDialog forward={diagForward} health={healthMap[String(resourceID(diagForward))]} onClose={() => setDiagForward(null)} onRecheck={() => void probeForward(diagForward)} /> : null}
   </div>;
@@ -2818,7 +3008,7 @@ function UserGrantCards({ grants, highlightedTunnelID, highlightedTunnelName, on
       (highlightedTunnelID && (sameID(grant.tunnel_id, highlightedTunnelID) || sameID(resourceID(grant), highlightedTunnelID))) ||
       (highlightedTunnelName && tunnelName(grant, []).toLowerCase() === highlightedTunnelName.toLowerCase())
     );
-    return <article className={`fm-grant-card ${isTarget ? "is-highlighted" : ""}`} key={String(resourceID(grant))}><header><span><Route size={18} /><strong>{tunnelName(grant, [])}</strong></span><Badge tone={stateTone(state)}>{stateLabel(state)}</Badge></header>{template ? <RouteLine hops={routeHops(template).map((hop) => ({ name: hop.name }))} /> : null}<dl><div><dt>转发数量</dt><dd>{grantActiveForwards(grant)} / {grant.max_active_forwards}</dd></div><div><dt>每转发限速</dt><dd>{grant.per_forward_speed_mbps ? `${grant.per_forward_speed_mbps} Mbps` : "不限"}</dd></div><div><dt>连接数</dt><dd>{grant.per_forward_connection_limit || "不限"}</dd></div><div><dt>有效期</dt><dd>{displayDate(grant.expires_at)}</dd></div></dl><div className="fm-usage"><span><small>授权流量</small><strong>{formatBytes(grantUsedBytes(grant))} / {grant.traffic_limit_bytes ? formatBytes(grant.traffic_limit_bytes) : "不限"}</strong></span>{grant.traffic_limit_bytes ? <progress value={usedPercent} max="100" /> : null}</div><Button variant="secondary" disabled={state !== "active" || grantActiveForwards(grant) >= grant.max_active_forwards} onClick={() => onCreate(grant)}><Plus size={17} />使用此隧道创建</Button></article>;
+    return <article className={`fm-grant-card ${isTarget ? "is-highlighted" : ""}`} key={String(resourceID(grant))}><header><span><Route size={18} /><strong>{tunnelName(grant, [])}</strong></span><Badge tone={stateTone(state)}>{stateLabel(state)}</Badge></header>{template ? <RouteLine hops={routeLineHops(template)} /> : null}<dl><div><dt>转发数量</dt><dd>{grantActiveForwards(grant)} / {grant.max_active_forwards}</dd></div><div><dt>每转发限速</dt><dd>{grant.per_forward_speed_mbps ? `${grant.per_forward_speed_mbps} Mbps` : "不限"}</dd></div><div><dt>连接数</dt><dd>{grant.per_forward_connection_limit || "不限"}</dd></div><div><dt>有效期</dt><dd>{displayDate(grant.expires_at)}</dd></div></dl><div className="fm-usage"><span><small>授权流量</small><strong>{formatBytes(grantUsedBytes(grant))} / {grant.traffic_limit_bytes ? formatBytes(grant.traffic_limit_bytes) : "不限"}</strong></span>{grant.traffic_limit_bytes ? <progress value={usedPercent} max="100" /> : null}</div><Button variant="secondary" disabled={state !== "active" || grantActiveForwards(grant) >= grant.max_active_forwards} onClick={() => onCreate(grant)}><Plus size={17} />使用此隧道创建</Button></article>;
   })}</div>;
 }
 
@@ -2837,13 +3027,14 @@ function ForwardFlowVisualizer({
   targetType?: "managed_node" | "custom";
   customTarget?: { host: string; port: string };
 }) {
-  const hops = useMemo(() => {
+  const hopGroups = useMemo<RouteHopGroup[]>(() => {
     if (grantTunnel) {
-      const raw = routeHops(grantTunnel);
+      const raw = routeHopGroups(grantTunnel);
       if (raw.length > 0) return raw;
     }
-    return [{ id: 0, name: grant ? tunnelName(grant, templates) : "中转隧道" }];
+    return [{ strategy: "single", members: [{ id: 0, name: grant ? tunnelName(grant, templates) : "中转隧道", weight: 1, priority: 0 }] }];
   }, [grantTunnel, grant, templates]);
+  const hops = hopGroups.map((g) => ({ id: g.members[0]?.id ?? 0, name: g.members[0]?.name ?? "" }));
 
   const entryHop = hops[0];
   const exitHop = hops[hops.length - 1];
@@ -2923,18 +3114,34 @@ function ForwardFlowVisualizer({
           <span className="fm-flow-step-tag">入站连接</span>
         </div>
 
-        {hops.map((hop, idx) => {
+        {hopGroups.map((group, idx) => {
           const isEntry = idx === 0;
-          const isExit = idx === hops.length - 1;
+          const isExit = idx === hopGroups.length - 1;
           const delay = `${(idx + 1) * 0.35}s`;
+          const totalWeight = group.members.reduce((sum, m) => sum + m.weight, 0) || 1;
           return (
-            <Fragment key={`${hop.name}-${idx}`}>
-              <div className={`fm-flow-node ${isEntry ? "is-entry" : isExit ? "is-exit" : "is-hop"}`}>
-                <div className="fm-flow-node-icon"><Server size={15} /></div>
-                <div className="fm-flow-node-meta">
-                  <strong title={hop.name}>{hop.name}</strong>
-                  <small>{isEntry ? "入口 (第1跳)" : isExit ? `出口 (第${hops.length}跳)` : `中转 #${idx + 1}`}</small>
-                </div>
+            <Fragment key={`${group.members[0]?.name}-${idx}`}>
+              <div className={`fm-flow-group ${group.members.length > 1 ? "is-grouped" : ""}`}>
+                {group.members.map((member, memberIndex) => {
+                  const online = !member.status || ["online", "connected"].includes(member.status);
+                  const standby = group.strategy === "failover" && memberIndex > 0 && online;
+                  return (
+                    <div key={member.id} className={`fm-flow-node ${isEntry ? "is-entry" : isExit ? "is-exit" : "is-hop"} ${!online ? "is-error" : ""} ${standby ? "is-standby" : ""}`}>
+                      <div className="fm-flow-node-icon"><Server size={15} /></div>
+                      <div className="fm-flow-node-meta">
+                        <strong title={member.name}>{member.name}</strong>
+                        <small>{group.members.length > 1
+                          ? (group.strategy === "round_robin" ? `权重 ${member.weight}` : memberIndex === 0 ? "主成员" : "备成员待命")
+                          : isEntry ? "入口 (第1跳)" : isExit ? `出口 (第${hopGroups.length}跳)` : `中转 #${idx + 1}`}</small>
+                      </div>
+                      {group.members.length > 1 ? (
+                        <span className={`fm-flow-member-beam ${!online ? "is-down" : standby ? "is-standby" : ""}`}
+                          style={group.strategy === "round_robin" && online ? { height: `${2 + Math.round((member.weight / totalWeight) * 4)}px` } : undefined} />
+                      ) : null}
+                    </div>
+                  );
+                })}
+                {group.members.length > 1 ? <span className="fm-flow-group-tag">{strategyLabel(group.strategy)}</span> : null}
               </div>
 
               <div className="fm-flow-connector">
@@ -2974,7 +3181,7 @@ function ForwardFlowVisualizer({
 
         <div className="fm-flow-connector">
           <div className="fm-flow-line">
-            <span className="fm-flow-beam" style={{ animationDelay: `${(hops.length + 1) * 0.35}s` }} />
+            <span className="fm-flow-beam" style={{ animationDelay: `${(hopGroups.length + 1) * 0.35}s` }} />
           </div>
           <span className="fm-flow-step-tag">出海访问</span>
         </div>
@@ -3404,7 +3611,7 @@ export function ForwardWizard({
         )}
       </> : null}
       {step === 3 ? <div className="fm-form"><div className="fm-form-grid"><Field label="转发名称"><input autoFocus value={draft.name} onChange={(event) => update("name", event.target.value)} placeholder="例如：香港入口到美国 Reality" /></Field><Field label="网络类型"><select value="tcp_udp" disabled><option value="tcp_udp">TCP + UDP</option></select></Field></div><div className="port-field-group"><Field label="入口端口（可选）" hint="例如 2022；留空时自动分配空闲端口。支持双向隧道两端使用相同入口端口。"><input type="number" min="1" max="65535" value={draft.requestedEntryPort} onChange={(event) => update("requestedEntryPort", event.target.value)} placeholder="自动选择" /></Field><PortCheckHint state={portCheck} /></div><Field label="入口来源 CIDR 白名单（可选）" hint="每行或逗号分隔；留空时遵循隧道模板策略"><textarea rows={4} value={draft.sourceCIDRs} onChange={(event) => update("sourceCIDRs", event.target.value)} placeholder="例如：203.0.113.8/32" /></Field><div className="fm-capability-note"><ShieldCheck size={17} /><span>入口节点绑定入口端口，中转跳点自动分配内部端口，支持双向隧道两端使用相同入口端口。</span></div></div> : null}
-      {step === 4 ? <div className="fm-review"><div className="fm-review-route"><span>固定路线</span>{grantTunnel ? <RouteLine hops={[...routeHops(grantTunnel).map((hop) => ({ name: hop.name })), { name: draft.targetType === "custom" ? (draft.customHost.trim() || "公网目标") : (target?.node_name || "目标节点") }]} /> : <strong>{grant ? tunnelName(grant, templates) : "已授权隧道"} → {draft.targetType === "custom" ? `${draft.customHost.trim()}:${draft.customPort.trim()}` : target?.node_name}</strong>}</div><dl><div><dt>转发名称</dt><dd>{draft.name}</dd></div><div><dt>网络与入口</dt><dd>TCP + UDP · {requestedEntryPort ? `入口端口 ${requestedEntryPort}` : "自动分配入口端口"}</dd></div><div><dt>最终目标</dt><dd>{draft.targetType === "custom" ? `自定义公网目标 (${draft.customHost.trim()}:${draft.customPort.trim()})` : `${target?.node_name || "目标节点"}${target?.original_server ? ` (${target.original_server})` : ""}`}</dd></div><div><dt>有效期</dt><dd>{displayDate(preflight?.effective_expires_at || grant?.expires_at)}</dd></div><div><dt>每转发限速</dt><dd>{grant?.per_forward_speed_mbps ? `${grant.per_forward_speed_mbps} Mbps` : "不限"}</dd></div><div><dt>连接数</dt><dd>{grant?.per_forward_connection_limit || "不限"}</dd></div><div><dt>计费流量</dt><dd>仅入口统计一次</dd></div><div><dt>入口预览</dt><dd>{preflight?.entry_host || preflight?.entry_address ? `${preflight.entry_host || preflight.entry_address}:${preflight.entry_port || requestedEntryPort || "自动"}` : requestedEntryPort ? `创建后使用 ${requestedEntryPort}` : "创建后由系统分配"}</dd></div></dl><div className={`fm-preflight ${preflight?.success === false || preflight?.ready === false ? "is-bad" : "is-good"}`}><ShieldCheck size={18} /><span><strong>{preflight?.success === false || preflight?.ready === false ? "预检未通过" : "转发预检通过"}</strong><small>{preflight?.message || "授权、目标、路线和端口资源均满足创建条件"}</small>{preflight?.warnings?.map((warning) => <small key={warning}>{warning}</small>)}</span></div></div> : null}</div>
+      {step === 4 ? <div className="fm-review"><div className="fm-review-route"><span>固定路线</span>{grantTunnel ? <RouteLine hops={[...routeLineHops(grantTunnel), { name: draft.targetType === "custom" ? (draft.customHost.trim() || "公网目标") : (target?.node_name || "目标节点") }]} /> : <strong>{grant ? tunnelName(grant, templates) : "已授权隧道"} → {draft.targetType === "custom" ? `${draft.customHost.trim()}:${draft.customPort.trim()}` : target?.node_name}</strong>}</div><dl><div><dt>转发名称</dt><dd>{draft.name}</dd></div><div><dt>网络与入口</dt><dd>TCP + UDP · {requestedEntryPort ? `入口端口 ${requestedEntryPort}` : "自动分配入口端口"}</dd></div><div><dt>最终目标</dt><dd>{draft.targetType === "custom" ? `自定义公网目标 (${draft.customHost.trim()}:${draft.customPort.trim()})` : `${target?.node_name || "目标节点"}${target?.original_server ? ` (${target.original_server})` : ""}`}</dd></div><div><dt>有效期</dt><dd>{displayDate(preflight?.effective_expires_at || grant?.expires_at)}</dd></div><div><dt>每转发限速</dt><dd>{grant?.per_forward_speed_mbps ? `${grant.per_forward_speed_mbps} Mbps` : "不限"}</dd></div><div><dt>连接数</dt><dd>{grant?.per_forward_connection_limit || "不限"}</dd></div><div><dt>计费流量</dt><dd>仅入口统计一次</dd></div><div><dt>入口预览</dt><dd>{preflight?.entry_host || preflight?.entry_address ? `${preflight.entry_host || preflight.entry_address}:${preflight.entry_port || requestedEntryPort || "自动"}` : requestedEntryPort ? `创建后使用 ${requestedEntryPort}` : "创建后由系统分配"}</dd></div></dl><div className={`fm-preflight ${preflight?.success === false || preflight?.ready === false ? "is-bad" : "is-good"}`}><ShieldCheck size={18} /><span><strong>{preflight?.success === false || preflight?.ready === false ? "预检未通过" : "转发预检通过"}</strong><small>{preflight?.message || "授权、目标、路线和端口资源均满足创建条件"}</small>{preflight?.warnings?.map((warning) => <small key={warning}>{warning}</small>)}</span></div></div> : null}</div>
     <div className="dialog-actions"><Button type="button" variant="secondary" disabled={Boolean(working)} onClick={step === 1 ? onClose : () => setStep((current) => current - 1)}>{step === 1 ? "取消" : "上一步"}</Button>{step < 4 ? <Button type="button" disabled={!stepValid || Boolean(working)} onClick={() => void next()}>{working === "preflight" ? <Spinner label="正在预检" /> : <>下一步<ArrowRight size={16} /></>}</Button> : <Button type="button" disabled={!stepValid || Boolean(working)} onClick={() => void create()}>{working === "create" ? <Spinner label="正在创建" /> : <><Check size={16} />确认创建</>}</Button>}</div>
   </div></Dialog>;
 }

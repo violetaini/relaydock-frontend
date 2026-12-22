@@ -4,6 +4,7 @@ import { parseOutboundShareURI } from "./outbound-uri";
 import {
   Activity,
   ArrowDown,
+  ArrowLeftRight,
   ArrowDownToLine,
   ArrowUp,
   ArrowUpFromLine,
@@ -2728,84 +2729,100 @@ function XrayQuickControl({ server, status, working, compact = false, onAction }
   </div>;
 }
 
+const ADDRESS_FAMILY_STORAGE_KEY = "relaydock-server-address-family";
+
+function readAddressFamilyPreference(serverId: number): string {
+  try {
+    const raw = localStorage.getItem(ADDRESS_FAMILY_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) as Record<string, string> : {};
+    return parsed[String(serverId)] || "";
+  } catch { return ""; }
+}
+
+function saveAddressFamilyPreference(serverId: number, family: string) {
+  try {
+    const raw = localStorage.getItem(ADDRESS_FAMILY_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) as Record<string, string> : {};
+    parsed[String(serverId)] = family;
+    localStorage.setItem(ADDRESS_FAMILY_STORAGE_KEY, JSON.stringify(parsed));
+  } catch { /* ignore */ }
+}
+
+function serverAddresses(server: ManagedServer): Array<{ family: string; short: string; value: string }> {
+  const values = [
+    server.ip_address ? { family: "IPv4", short: "v4", value: server.ip_address } : null,
+    server.ipv6_enabled && server.ip_address_v6 ? { family: "IPv6", short: "v6", value: server.ip_address_v6 } : null,
+  ].filter((item): item is { family: string; short: string; value: string } => Boolean(item));
+  const unique = values.filter((item, index) => values.findIndex((candidate) => candidate.value === item.value) === index);
+  if (!unique.length && server.domain) return [{ family: "域名", short: "域名", value: server.domain }];
+  return unique;
+}
+
+function useServerAddress(server: ManagedServer) {
+  const addresses = useMemo(() => serverAddresses(server), [server.ip_address, server.ip_address_v6, server.ipv6_enabled, server.domain]);
+  const [family, setFamily] = useState(() => readAddressFamilyPreference(server.id));
+  const current = addresses.find((item) => item.family === family) ?? addresses[0] ?? { family: "IPv4", short: "v4", value: "IP 未上报" };
+  const switchAddress = () => {
+    if (addresses.length < 2) return;
+    const next = addresses[(addresses.findIndex((item) => item.family === current.family) + 1) % addresses.length];
+    setFamily(next.family);
+    saveAddressFamilyPreference(server.id, next.family);
+  };
+  return { addresses, current, switchAddress };
+}
+
+function CopyAddressButton({ server, value, family }: { server: ManagedServer; value: string; family: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const copy = async (event: { stopPropagation: () => void }) => {
+    event.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setCopied(false), 1000);
+    } catch { /* clipboard unavailable */ }
+  };
+  return <button type="button" className={`service-address-icon-btn ${copied ? "is-copied" : ""}`} aria-label={`复制 ${server.name} ${family} 地址`} title={copied ? "已复制" : `复制 ${family}`} onClick={(event) => void copy(event)}>{copied ? <Check size={13} /> : <Copy size={13} />}</button>;
+}
+
 function ServerAddressCarousel({ server }: { server: ManagedServer }) {
-  const addresses = useMemo(() => {
-    const values = [
-      server.ip_address ? { family: "IPv4", value: server.ip_address } : null,
-      server.ipv6_enabled && server.ip_address_v6 ? { family: "IPv6", value: server.ip_address_v6 } : null,
-    ].filter((item): item is { family: string; value: string } => Boolean(item));
-    return values.filter((item, index) => values.findIndex((candidate) => candidate.value === item.value) === index);
-  }, [server.ip_address, server.ip_address_v6, server.ipv6_enabled]);
-  const addressKey = addresses.map((item) => `${item.family}:${item.value}`).join("|");
-  const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const { addresses, current, switchAddress } = useServerAddress(server);
   const [overflowing, setOverflowing] = useState(false);
   const viewportRef = useRef<HTMLSpanElement>(null);
-
-  useEffect(() => { setIndex(0); }, [addressKey]);
-  useEffect(() => {
-    if (addresses.length < 2 || paused) return;
-    const timer = window.setInterval(() => setIndex((current) => (current + 1) % addresses.length), 3_000);
-    return () => window.clearInterval(timer);
-  }, [addressKey, addresses.length, paused]);
-
-  const currentIndex = addresses.length ? index % addresses.length : 0;
-  const current = addresses[currentIndex] ?? { family: "IPv4", value: "IP 未上报" };
-  const count = addresses.length;
+  const addressKey = `${current.family}:${current.value}`;
 
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    const reset = () => {
-      if (typeof viewport.scrollTo === "function") viewport.scrollTo({ left: 0, behavior: "auto" });
-      else viewport.scrollLeft = 0;
-    };
+    viewport.scrollLeft = 0;
     const measure = () => setOverflowing(viewport.scrollWidth > viewport.clientWidth + 1);
-    reset();
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(viewport);
     window.addEventListener("resize", measure);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [addressKey, currentIndex]);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
+  }, [addressKey]);
 
-  useEffect(() => {
-    const viewport = viewportRef.current;
-    if (!viewport || !overflowing || paused) return;
-    let timeout: number | undefined;
-    const scrollTo = (left: number) => {
-      if (typeof viewport.scrollTo === "function") viewport.scrollTo({ left, behavior: "smooth" });
-      else viewport.scrollLeft = left;
-    };
-    const sweep = () => {
-      const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-      if (max <= 1) return;
-      scrollTo(max);
-      timeout = window.setTimeout(() => {
-        scrollTo(0);
-        timeout = window.setTimeout(sweep, Math.max(2_800, max * 24) + 1_000);
-      }, Math.max(2_800, max * 24) + 1_200);
-    };
-    timeout = window.setTimeout(sweep, 900);
-    return () => {
-      if (timeout !== undefined) window.clearTimeout(timeout);
-      if (typeof viewport.scrollTo === "function") viewport.scrollTo({ left: viewport.scrollLeft, behavior: "auto" });
-    };
-  }, [addressKey, currentIndex, overflowing, paused]);
+  const title = addresses.length > 1 ? addresses.map((item) => `${item.family}: ${item.value}`).join("\n") : `${current.family}: ${current.value}`;
+  return <div className={`service-address ${overflowing ? "is-overflowing" : ""}`} title={title}>
+    <span className="service-address-family">{current.family}</span>
+    <span ref={viewportRef} className="service-address-viewport"><span key={addressKey} className="service-address-value">{current.value}</span></span>
+    {addresses.length > 1 ? <button type="button" className="service-address-icon-btn" aria-label={`切换 ${server.name} 地址版本，当前 ${current.family}`} title="切换 IPv4 / IPv6" onClick={switchAddress}><ArrowLeftRight size={13} /></button> : null}
+    <CopyAddressButton server={server} value={current.value} family={current.family} />
+  </div>;
+}
 
-  const switchAddress = () => {
-    if (count > 1) setIndex((currentIndex + 1) % count);
-  };
-
-  const addressTitle = count > 1 ? `${addresses.map((item) => `${item.family}: ${item.value}`).join("\n")}\n点击切换地址` : current.family;
-
-  return <button type="button" className={`service-address ${overflowing ? "is-overflowing" : ""}`} aria-label={`${server.name} 当前 ${current.family} ${current.value}${count > 1 ? `，第 ${currentIndex + 1} 个，共 ${count} 个，点击切换` : ""}`} title={addressTitle} disabled={count < 2} onClick={switchAddress} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
-    <span ref={viewportRef} className="service-address-viewport"><span key={`${addressKey}:${currentIndex}`} className="service-address-value">{current.value}</span></span>
-    {count > 1 ? <small className="service-address-count" aria-hidden="true">{currentIndex + 1}/{count}</small> : null}
-  </button>;
+function ServerAddressInline({ server }: { server: ManagedServer }) {
+  const { addresses, current, switchAddress } = useServerAddress(server);
+  const dual = addresses.length > 1;
+  return <span className="service-address-inline">
+    <button type="button" className="service-address-inline-value" disabled={!dual} aria-label={dual ? `${server.name} 当前 ${current.family} ${current.value}，点击切换` : `${server.name} ${current.family} ${current.value}`} title={dual ? "点击切换 IPv4 / IPv6" : undefined} onClick={(event) => { event.stopPropagation(); switchAddress(); }}>
+      <span>{current.value}</span><small>{current.short}</small>
+    </button>
+    <CopyAddressButton server={server} value={current.value} family={current.family} />
+  </span>;
 }
 
 function boundedUsage(value?: number, total?: number): number | undefined {
@@ -2969,7 +2986,7 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
       const trafficRatio = server.traffic_limit > 0 ? Math.min(100, Math.max(0, (server.traffic_used / server.traffic_limit) * 100)) : undefined;
       return <tr key={server.id}>
         <td><input aria-label={`选择 ${server.name}`} type="checkbox" checked={selected.includes(server.id)} onChange={(event) => onSelect(event.target.checked ? [...new Set([...selected, server.id])] : selected.filter((id) => id !== server.id))} /></td>
-        <td><button className="service-name-button" onClick={() => onOpen(server)}><span className={`service-server-icon ${connected ? "is-online" : ""}`}>{connected ? <Wifi size={15} /> : <WifiOff size={15} />}</span><span className="service-name-meta"><strong><span className="service-country" title={server.country_code || "地区未知"}><CountryFlag countryCode={server.country_code} fallbackSize={13} /></span><span className="service-country-name">{server.name}</span></strong><small>{server.domain || server.ip_address || "地址待上报"}</small></span></button></td>
+        <td><div className="service-name-cell"><button className="service-name-button" onClick={() => onOpen(server)}><span className={`service-server-icon ${connected ? "is-online" : ""}`}>{connected ? <Wifi size={15} /> : <WifiOff size={15} />}</span><span className="service-name-meta"><strong><span className="service-country" title={server.country_code || "地区未知"}><CountryFlag countryCode={server.country_code} fallbackSize={13} /></span><span className="service-country-name">{server.name}</span></strong></span></button><ServerAddressInline server={server} /></div></td>
         <td><div className="service-table-conn"><Badge tone={connected ? "good" : statusTone(server.status)}>{connected ? transport : server.status || "离线"}</Badge><small className="cell-note">{connectionPolicyLabel(server.connection_mode)} · {relativeTime(server.last_heartbeat)}</small></div></td>
         <td><div className="service-resource-compact">
           <div className="service-res-item is-cpu"><span><Cpu size={12} /><b>{usageLabel(cpuUsage)}</b></span><i className="service-res-bar"><em style={{ width: `${cpuUsage ?? 0}%` }} /></i></div>

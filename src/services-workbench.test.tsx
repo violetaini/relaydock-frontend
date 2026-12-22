@@ -337,37 +337,27 @@ describe("service management workbench", () => {
     expect(localStorage.getItem("relaydock-services-view")).toBe("list");
   });
 
-  it("keeps the rotating address, WS, Xray and Agent controls in one card row", async () => {
-    vi.useFakeTimers();
+  it("switches and copies card address family manually and persists the choice", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    localStorage.removeItem("relaydock-server-address-family");
     mockServerReads([onlineServer]);
     const { container } = render(<ServicesWorkbenchPage notify={vi.fn()} />);
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    const address = screen.getByRole("button", { name: /Edge Hong Kong 当前 IPv4 203\.0\.113\.11/ });
-    expect(address).toHaveTextContent("203.0.113.11");
-    expect(address).toHaveTextContent("1/2");
-    expect(container.querySelectorAll(".service-address")).toHaveLength(1);
-    expect(container.querySelector(".service-card-meta")).not.toBeInTheDocument();
-    expect(container.querySelector(".service-connection-policy")).not.toBeInTheDocument();
+    const address = await screen.findByText("203.0.113.11");
+    expect(container.querySelector(".service-address-family")).toHaveTextContent("IPv4");
     const controls = container.querySelector(".service-runtime-controls");
-    expect(controls).not.toBeNull();
-    expect(address.parentElement).toBe(controls);
-    expect(controls?.firstElementChild).toBe(address);
+    expect(controls?.firstElementChild).toBe(container.querySelector(".service-address"));
     expect(controls?.children).toHaveLength(4);
-    expect(within(controls as HTMLElement).getByText("WS")).toBeInTheDocument();
-    expect(within(controls as HTMLElement).getByText("Xray")).toBeInTheDocument();
-    expect(within(controls as HTMLElement).getByText("Agent v0.3.0")).toBeInTheDocument();
 
-    fireEvent.mouseEnter(address);
-    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
-    expect(address).toHaveTextContent("203.0.113.11");
-    fireEvent.mouseLeave(address);
-    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
-    expect(address).toHaveTextContent("2001:db8::11");
-    expect(address).toHaveTextContent("2/2");
-    fireEvent.click(address);
-    expect(address).toHaveTextContent("203.0.113.11");
-    expect(address).toHaveTextContent("1/2");
+    fireEvent.click(screen.getByRole("button", { name: /切换 Edge Hong Kong 地址版本/ }));
+    expect(await screen.findByText("2001:db8::11")).toBeInTheDocument();
+    expect(container.querySelector(".service-address-family")).toHaveTextContent("IPv6");
+    expect(JSON.parse(localStorage.getItem("relaydock-server-address-family") || "{}")).toEqual({ "11": "IPv6" });
+
+    fireEvent.click(screen.getByRole("button", { name: "复制 Edge Hong Kong IPv6 地址" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("2001:db8::11"));
+    expect(address).not.toBeInTheDocument();
   });
 
   it("shows country, live host resources, network speed and traffic on a service card", async () => {

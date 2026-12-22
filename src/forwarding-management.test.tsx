@@ -323,6 +323,52 @@ describe("administrator tunnel composition", () => {
     ));
   });
 
+  it("switches an existing single tunnel to bidirectional on save", async () => {
+    const put = vi.spyOn(api, "put").mockResolvedValue({ success: true });
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/tunnel-templates") return { tunnels: [{ ...tunnel, version: 1 }] } as T;
+      if (path === "/api/admin/remote-servers") return { servers: [
+        { id: 11, name: "东京入口", status: "online", ws_connected: true, is_federated: false },
+        { id: 12, name: "洛杉矶出口", status: "online", ws_connected: true, is_federated: false },
+      ] } as T;
+      if (path === "/api/admin/users") return { users: [] } as T;
+      if (path === "/api/admin/forwards") return { forwards: [] } as T;
+      return {} as T;
+    });
+    render(<ForwardingManagement isAdmin notify={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: `编辑 ${tunnel.name}` }));
+    const dialog = screen.getByRole("dialog", { name: "编辑隧道模板" });
+    const direction = within(dialog).getByRole("combobox", { name: "路线方向" });
+    expect(direction).toBeEnabled();
+    fireEvent.change(direction, { target: { value: "bidirectional" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存修改" }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith(
+      `/api/admin/tunnel-templates/${tunnel.public_id}/direction`,
+      { direction: "bidirectional" },
+      { idempotencyKey: expect.any(String) },
+    ));
+  });
+
+  it("keeps a single-server tunnel single-directional", async () => {
+    const single = { ...tunnel, name: "DMIT入口", hops: [{ position: 0, server_id: 11, server_name: "东京入口" }], version: 1 };
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/tunnel-templates") return { tunnels: [single] } as T;
+      if (path === "/api/admin/remote-servers") return { servers: [
+        { id: 11, name: "东京入口", status: "online", ws_connected: true, is_federated: false },
+      ] } as T;
+      if (path === "/api/admin/users") return { users: [] } as T;
+      if (path === "/api/admin/forwards") return { forwards: [] } as T;
+      return {} as T;
+    });
+    render(<ForwardingManagement isAdmin notify={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "编辑 DMIT入口" }));
+    const dialog = screen.getByRole("dialog", { name: "编辑隧道模板" });
+    const direction = within(dialog).getByRole("combobox", { name: "路线方向" }) as HTMLSelectElement;
+    expect(direction.value).toBe("single");
+    expect(direction.querySelector('option[value="bidirectional"]')).toBeDisabled();
+    expect(within(dialog).getByText(/单体隧道（只有 1 台服务器）只能单向/)).toBeInTheDocument();
+  });
+
   it("submits a per-forward speed limit while keeping connection limits disabled", async () => {
     vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
       if (path === "/api/admin/tunnel-templates") return { templates: [tunnel] } as T;
@@ -454,7 +500,7 @@ describe("administrator tunnel composition", () => {
     });
   });
 
-  it("allows selecting bidirectional mode with zero or one server and prompts to add servers", async () => {
+  it("disables bidirectional mode until two servers are added", async () => {
     vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
       if (path === "/api/admin/tunnel-templates") return { templates: [] } as T;
       if (path === "/api/admin/remote-servers") return { servers: [
@@ -473,19 +519,20 @@ describe("administrator tunnel composition", () => {
     const dialog = screen.getByRole("dialog", { name: "创建隧道模板" });
     const directionSelect = within(dialog).getByRole("combobox", { name: /路线方向/ });
 
-    // Select bidirectional before adding servers
-    fireEvent.change(directionSelect, { target: { value: "bidirectional" } });
-    expect(directionSelect).toHaveValue("bidirectional");
-    expect(within(dialog).getByText(/双向对称模式至少需要添加 2 台服务器/)).toBeInTheDocument();
-    expect(within(dialog).queryByRole("textbox", { name: /反向模板名称预览/ })).not.toBeInTheDocument();
+    // Bidirectional is disabled with fewer than two servers
+    expect(directionSelect.querySelector('option[value="bidirectional"]')).toBeDisabled();
+    expect(within(dialog).getByText(/单体隧道（只有 1 台服务器）只能单向/)).toBeInTheDocument();
 
-    // Add only 1 server
+    // Add only 1 server -> still disabled
     fireEvent.click(screen.getByRole("button", { name: "加入路线" }));
-    expect(within(dialog).getByText(/双向对称模式至少需要添加 2 台服务器/)).toBeInTheDocument();
+    expect(directionSelect.querySelector('option[value="bidirectional"]')).toBeDisabled();
 
-    // Add 2nd server -> hint updates to both templates sharing name
+    // Add 2nd server -> bidirectional selectable
     fireEvent.change(screen.getByRole("textbox", { name: "隧道名称" }), { target: { value: "东京-洛杉矶" } });
     fireEvent.click(screen.getByRole("button", { name: "加入路线" }));
+    expect(directionSelect.querySelector('option[value="bidirectional"]')).toBeEnabled();
+    fireEvent.change(directionSelect, { target: { value: "bidirectional" } });
+    expect(directionSelect).toHaveValue("bidirectional");
     expect(within(dialog).getByText(/将同时创建正向与反向两条独立隧道模板（共用相同名称）/)).toBeInTheDocument();
   });
 

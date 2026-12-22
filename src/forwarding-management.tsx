@@ -1459,9 +1459,19 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
     setWorking(templateGroup ? "update" : "create"); setError("");
     try {
       if (templateGroup) {
-        await api.put(`/api/admin/tunnel-templates/${encodeURIComponent(resourceID(templateGroup.primary))}`, payload(false, templateGroup.primary), { idempotencyKey: idempotencyKey() });
-        if (templateGroup.isBidirectional && templateGroup.partner) {
-          await api.put(`/api/admin/tunnel-templates/${encodeURIComponent(resourceID(templateGroup.partner))}`, payload(true, templateGroup.partner), { idempotencyKey: idempotencyKey() });
+        const wasBidirectional = templateGroup.isBidirectional && Boolean(templateGroup.partner);
+        if (wasBidirectional && !isBidirectional) {
+          // Delete the reverse partner first: the backend refuses while it
+          // still carries forwards/grants, before anything else changes.
+          await api.put(`/api/admin/tunnel-templates/${encodeURIComponent(resourceID(templateGroup.primary))}/direction`, { direction: "single", partner_id: String(resourceID(templateGroup.partner!)) }, { idempotencyKey: idempotencyKey() });
+          await api.put(`/api/admin/tunnel-templates/${encodeURIComponent(resourceID(templateGroup.primary))}`, payload(false, templateGroup.primary), { idempotencyKey: idempotencyKey() });
+        } else {
+          await api.put(`/api/admin/tunnel-templates/${encodeURIComponent(resourceID(templateGroup.primary))}`, payload(false, templateGroup.primary), { idempotencyKey: idempotencyKey() });
+          if (wasBidirectional) {
+            await api.put(`/api/admin/tunnel-templates/${encodeURIComponent(resourceID(templateGroup.partner!))}`, payload(true, templateGroup.partner), { idempotencyKey: idempotencyKey() });
+          } else if (isBidirectional && hasMinBidirectionalServers) {
+            await api.put(`/api/admin/tunnel-templates/${encodeURIComponent(resourceID(templateGroup.primary))}/direction`, { direction: "bidirectional" }, { idempotencyKey: idempotencyKey() });
+          }
         }
       } else {
         await api.post("/api/admin/tunnel-templates", payload(false), { idempotencyKey: idempotencyKey() });
@@ -1522,22 +1532,26 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
       <Field
         label="路线方向"
         hint={
-          templateGroup
-            ? (templateGroup.isBidirectional ? "双向对称模式（正反镜像将同步修改保存）" : "单向隧道模式")
-            : (isBidirectional
-              ? (hasMinBidirectionalServers
+          !hasMinBidirectionalServers
+            ? "单体隧道（只有 1 台服务器）只能单向，添加第 2 台服务器后可切换双向"
+            : isBidirectional
+              ? (!templateGroup
                 ? "将同时创建正向与反向两条独立隧道模板（共用相同名称）"
-                : "双向对称模式至少需要添加 2 台服务器（用于首尾互换）")
-              : "单向：仅从首台到末台")
+                : !templateGroup.isBidirectional
+                  ? "保存后将生成反向镜像模板，正向模板与已有转发不受影响"
+                  : "双向对称模式（正反镜像将同步修改保存）")
+              : (templateGroup?.isBidirectional
+                ? "保存后将删除反向镜像模板（反向仍有转发或授权时会阻止保存）"
+                : "单向：仅从首台到末台")
         }
       >
         <select
           value={draft.directionMode}
-          disabled={Boolean(templateGroup)}
+          aria-label="路线方向"
           onChange={(event) => update("directionMode", event.target.value as TemplateDraft["directionMode"])}
         >
           <option value="single">单向隧道（仅从首台到末台）</option>
-          <option value="bidirectional">双向对称（一键同时生成反向镜像）</option>
+          <option value="bidirectional" disabled={!hasMinBidirectionalServers}>双向对称（一键同时生成反向镜像）</option>
         </select>
       </Field>
       <div className="fm-form-grid fm-form-grid-four"><Field label="计费方向"><select value={draft.billingMode} onChange={(event) => update("billingMode", event.target.value as TemplateDraft["billingMode"])}><option value="both">双向</option><option value="upload">仅算上行</option><option value="download">仅算下行</option></select></Field><Field label="流量倍率"><input type="number" min="0.01" step="0.01" value={draft.multiplier} onChange={(event) => update("multiplier", event.target.value)} /></Field><Field label="最大总转发数" hint="0 表示不限"><input type="number" min="0" value={draft.maxForwards} onChange={(event) => update("maxForwards", event.target.value)} /></Field><Field label="网络类型"><select value="tcp_udp" disabled><option value="tcp_udp">TCP + UDP</option></select></Field></div>

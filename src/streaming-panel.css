@@ -585,3 +585,20 @@
     max-width: 82px;
   }
 }
+
+/* Mobile audit (443px): narrower sticky server column in the matrix. */
+@media (max-width: 680px) {
+  .streaming-server-cell {
+    min-width: 104px;
+    max-width: 118px;
+    padding: 10px 8px 10px 12px !important;
+  }
+  .streaming-server-identity { align-items: flex-start; gap: 6px; }
+  .streaming-server-title {
+    max-width: 76px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+  .streaming-matrix thead th.is-sticky-col { padding-left: 12px; }
+}

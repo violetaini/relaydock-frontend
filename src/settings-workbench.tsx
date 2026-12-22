@@ -1532,7 +1532,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
   };
 
   return <>
-    <PageHeader title="系统设置" description="后端、订阅、安全、权限与通知策略" actions={<IconButton label="重新加载设置" onClick={() => void load()} disabled={loading}><RefreshCw size={18} /></IconButton>} />
+    <PageHeader title="系统设置" description="后端、订阅、安全、权限与通知策略" actions={<Button type="button" variant="secondary" aria-label="重新加载设置" title="重新加载设置" onClick={() => void load()} disabled={loading}><RefreshCw size={16} />刷新</Button>} />
     {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
     {loading ? <Surface className="center-state"><Spinner label="正在加载全部设置" /></Surface> : loaded ? <div className="settings-workbench">
       <nav className="settings-group-nav" aria-label="设置分组">

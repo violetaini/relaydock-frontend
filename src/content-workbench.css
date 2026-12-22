@@ -1125,3 +1125,27 @@
     flex: 1 1 100%;
   }
 }
+
+/* Mobile audit (443px): template filter scrolls instead of clipping. */
+@media (max-width: 760px) {
+  .cw-template-command-surface .cw-template-filter {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  }
+  .cw-template-command-surface .cw-template-filter::-webkit-scrollbar { display: none; }
+  .cw-template-command-surface .cw-template-filter > button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .cw-certificate-table .cw-table-note {
+    margin-top: 7px;
+    line-height: 1.55;
+  }
+  .cw-certificate-table td[data-label="状态 / CA"] .cw-status { margin-bottom: 2px; }
+}

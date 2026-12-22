@@ -287,3 +287,67 @@
 .sm-delivery-qr { display:grid;justify-items:center;gap:12px; }
 .sm-delivery-qr img { width:min(100%,320px);height:auto;background:#fff;border-radius:8px; }
 @media(max-width:760px){.sm-search{flex-wrap:wrap}.sm-search select{max-width:none}.sm-delivery-actions .button{flex:1;justify-content:center}}
+
+/* Mobile audit (443px): scrollable tabs, stacked toolbar, card table. */
+@media (max-width: 720px) {
+  .sm-list-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 10px;
+  }
+  .sm-tabs {
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  }
+  .sm-tabs::-webkit-scrollbar { display: none; }
+  .sm-tabs button { flex: 0 0 auto; white-space: nowrap; }
+  .sm-search {
+    width: 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .sm-search select { grid-column: 1 / -1; width: 100%; min-width: 0; }
+  .sm-search input { width: 100%; min-width: 0; }
+
+  .sm-table-wrap { overflow: visible; }
+  .sm-table { min-width: 0; width: 100%; }
+  .sm-table, .sm-table tbody { display: block; }
+  .sm-table thead { display: none; }
+  .sm-table tbody { display: grid; gap: 10px; padding: 10px; }
+  .sm-table tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px 12px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .sm-table tbody td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .sm-table td.sm-select { width: auto; padding: 2px 0 0; }
+  .sm-table tbody td:nth-child(3),
+  .sm-table tbody td:nth-child(4),
+  .sm-table td.sm-action-cell { grid-column: 1 / -1; }
+  .sm-table td.sm-action-cell {
+    width: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    text-align: left !important;
+  }
+  .sm-row-actions { justify-content: flex-end; flex-wrap: wrap; }
+}

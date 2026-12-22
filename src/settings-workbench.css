@@ -174,3 +174,12 @@
   white-space: nowrap;
   user-select: all;
 }
+
+/* Mobile audit (443px): settings tabs get a fade hint; refresh keeps its label. */
+@media (max-width: 720px) {
+  .settings-group-tabs {
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    -webkit-overflow-scrolling: touch;
+  }
+}

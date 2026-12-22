@@ -143,7 +143,7 @@ export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, on
       eyebrow="Extensions"
       title="插件市场"
       description="安装并统一管理 RelayDock 官方扩展插件；已安装插件可直接从对应功能区快捷调用。"
-      actions={<IconButton label="刷新插件状态" disabled={busy} onClick={refresh}><RefreshCw size={18} className={loading ? "plugin-marketplace-spin" : undefined} /></IconButton>}
+      actions={<Button type="button" variant="secondary" aria-label="刷新插件状态" title="刷新插件状态" disabled={busy} onClick={refresh}><RefreshCw size={16} className={loading ? "plugin-marketplace-spin" : undefined} />刷新</Button>}
     />
     {failed ? <ErrorState message="暂时无法读取插件状态。" onRetry={refresh} /> : null}
     {catalogUnavailable && !failed ? <ErrorState message="暂时无法连接 GitHub 插件目录，仍可管理已安装的插件。" /> : null}

@@ -3085,3 +3085,21 @@ body:has(.dialog-backdrop) :is(
 .service-address-inline .service-address-icon-btn { width: 20px; height: 20px; opacity: .55; }
 .service-address-inline:hover .service-address-icon-btn, .service-address-inline .service-address-icon-btn:focus-visible { opacity: 1; }
 @media (hover: none) { .service-address-inline .service-address-icon-btn { opacity: .8; } }
+
+/* Mobile audit (443px): Agent version text gets room instead of truncating. */
+@media (max-width: 720px) {
+  .service-agent-version {
+    min-width: 96px;
+    width: auto;
+    max-width: 100%;
+  }
+  .service-agent-version > span {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: nowrap;
+  }
+  .service-runtime-controls { grid-template-columns: minmax(44px, 1fr) auto minmax(96px, auto) minmax(76px, auto); }
+}
+@media (max-width: 720px) {
+  .service-runtime-controls.is-probe { grid-template-columns: minmax(44px, 1fr) auto minmax(96px, auto); }
+}

@@ -1866,3 +1866,74 @@
   .fm-hop-member-add { flex-direction: column; }
   .fm-hop-member-add .button { width: 100%; }
 }
+
+/* Mobile audit (443px): scrollable tabs, card tables, compact metrics. */
+@media (max-width: 720px) {
+  .fm-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  }
+  .fm-tabs::-webkit-scrollbar { display: none; }
+  .fm-tabs button {
+    min-width: max-content;
+    padding-inline: 14px;
+    scroll-snap-align: start;
+    white-space: nowrap;
+  }
+  .fm-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fm-metric {
+    min-height: 88px;
+    gap: 10px;
+    padding: 13px 14px;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .fm-metric:nth-child(even) { border-right: 0; }
+  .fm-metric:nth-last-child(-n + 2) { border-bottom: 0; }
+  .fm-metric-icon { width: 36px; height: 36px; flex-basis: 36px; }
+  .fm-metric strong { font-size: 22px; }
+  .fm-metric small, .fm-metric span { white-space: normal; overflow-wrap: anywhere; }
+
+  .fm-table-surface { overflow: visible; }
+  .fm-table-surface .table-wrap { overflow: visible; }
+  .fm-table, .fm-forward-table { min-width: 0; width: 100%; }
+  .fm-table, .fm-table tbody { display: block; }
+  .fm-table thead { display: none; }
+  .fm-table tbody { display: grid; gap: 10px; padding: 10px; }
+  .fm-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .fm-table tbody td {
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .fm-table td.fm-primary-cell,
+  .fm-table td:last-child { grid-column: 1 / -1; }
+  .fm-table td.fm-checkbox-col {
+    grid-column: 1 / -1;
+    width: auto;
+    text-align: left;
+  }
+  .fm-table td:last-child {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .fm-row-actions { justify-content: flex-end; flex-wrap: wrap; white-space: normal; }
+  .fm-route-line { flex-wrap: wrap; }
+}

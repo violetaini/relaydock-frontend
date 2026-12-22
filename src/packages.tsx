@@ -365,7 +365,7 @@ export function PackagesPage({ notify }: PackagesPageProps) {
                   <p>{item.description || "无套餐说明"}</p>
                   <div className="package-quota">
                     <strong>{item.traffic_limit_gb > 0 ? `${formatLimitGBValue(item.traffic_limit_gb)} GB` : `${item.cycle_days} 天`}</strong>
-                    <span>{item.traffic_limit_gb > 0 ? `总流量上限 · ${item.cycle_days} 天周期` : "天授权周期（总流量不限）"}</span>
+                    <span>{item.traffic_limit_gb > 0 ? `总流量上限 · ${item.cycle_days} 天周期` : "授权周期（总流量不限）"}</span>
                   </div>
                   <div className="package-meta">
                     <span>

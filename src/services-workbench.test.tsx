@@ -334,6 +334,9 @@ describe("service management workbench", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "列表视图" }));
     expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "Edge Hong Kong CPU 使用率" })).toHaveAttribute("aria-valuenow", "12");
+    expect(screen.getByRole("meter", { name: "Edge Hong Kong 内存使用率" })).toHaveTextContent("内存38%");
+    expect(screen.getByRole("meter", { name: "Edge Hong Kong 磁盘使用率" })).toHaveTextContent("磁盘40%");
     expect(localStorage.getItem("relaydock-services-view")).toBe("list");
   });
 
@@ -415,7 +418,7 @@ describe("service management workbench", () => {
   });
 
   it("shows country, live host resources, network speed and traffic on a service card", async () => {
-    mockServerReads([onlineServer]);
+    mockServerReads([{ ...onlineServer, cpu_pct: 95, mem_used: 6.4 * 1024 ** 3 }]);
     const { container } = render(<ServicesWorkbenchPage notify={vi.fn()} />);
 
     await screen.findByText("Edge Hong Kong");
@@ -425,9 +428,11 @@ describe("service management workbench", () => {
     expect(flag.querySelector("img")).toHaveAttribute("src", expect.stringMatching(/(?:data:image\/svg\+xml|\.svg(?:\?|$))/));
     expect(flag).not.toHaveTextContent("HK");
     expect(within(card).getByText("CPU")).toBeInTheDocument();
-    expect(within(card).getByText("12%")).toBeInTheDocument();
+    expect(within(card).getByText("95%")).toBeInTheDocument();
+    expect(within(card).getByRole("meter", { name: "CPU使用率" })).toHaveClass("is-critical");
     expect(within(card).getByText("内存")).toBeInTheDocument();
-    expect(within(card).getByText("38%")).toBeInTheDocument();
+    expect(within(card).getByText("80%")).toBeInTheDocument();
+    expect(within(card).getByRole("meter", { name: "内存使用率" })).toHaveClass("is-warning");
     expect(within(card).getByText("磁盘")).toBeInTheDocument();
     expect(within(card).getByText("40%")).toBeInTheDocument();
     expect(within(card).getByText("实时网速")).toBeInTheDocument();

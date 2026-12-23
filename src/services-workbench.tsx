@@ -2976,11 +2976,17 @@ function usageLabel(value?: number) {
   return value === undefined ? "--" : `${value >= 10 ? value.toFixed(0) : value.toFixed(1)}%`;
 }
 
+function usageLevelClass(value?: number) {
+  if (value === undefined) return " is-unknown";
+  if (value >= 90) return " is-critical";
+  if (value >= 75) return " is-warning";
+  return "";
+}
+
 function ServiceHostMetric({ icon, label, value, detail, tone = "blue" }: { icon: ReactNode; label: string; value?: number; detail?: string; tone?: "blue" | "green" | "amber" }) {
-  return <div className={`service-host-metric is-${tone}`} style={{ "--service-host-meter": `${value ?? 0}%` } as CSSProperties} title={detail || `${label} 暂无 Agent 上报`}>
-    <span className="service-host-metric-icon">{icon}</span>
-    <span className="service-host-metric-copy"><small>{label}</small><strong>{usageLabel(value)}</strong></span>
-    <i aria-hidden="true" />
+  return <div className={`service-host-metric is-${tone}${usageLevelClass(value)}`} style={{ "--service-host-meter": `${value ?? 0}%` } as CSSProperties} title={detail || `${label} 暂无 Agent 上报`} role="meter" aria-label={`${label}使用率`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value === undefined ? undefined : Math.round(value)} aria-valuetext={value === undefined ? "暂无数据" : usageLabel(value)}>
+    <span className="service-host-metric-head"><span className="service-host-metric-label"><span className="service-host-metric-icon">{icon}</span><small>{label}</small></span><strong>{usageLabel(value)}</strong></span>
+    <i aria-hidden="true"><em /></i>
   </div>;
 }
 
@@ -3135,9 +3141,9 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
         <td><div className="service-name-cell"><span className="service-status-icon-row"><span className={`service-server-icon ${connected ? "is-online" : ""}`} title={connected ? "在线" : "离线"}>{connected ? <Wifi size={15} /> : <WifiOff size={15} />}</span></span><button className="service-name-button" onClick={() => onOpen(server)}><strong><span className="service-country" title={server.country_code || "地区未知"}><CountryFlag countryCode={server.country_code} fallbackSize={13} /></span><span className="service-country-name">{server.name}</span></strong></button><ServerAddressInline server={server} /></div></td>
         <td><div className="service-table-conn"><Badge tone={connected ? "good" : statusTone(server.status)}>{connected ? transport : server.status || "离线"}</Badge></div></td>
         <td><div className="service-resource-compact">
-          <div className="service-res-item is-cpu"><span><Cpu size={12} /><b>{usageLabel(cpuUsage)}</b></span><i className="service-res-bar"><em style={{ width: `${cpuUsage ?? 0}%` }} /></i></div>
-          <div className="service-res-item is-mem"><span><MemoryStick size={12} /><b>{usageLabel(memoryUsage)}</b></span><i className="service-res-bar"><em style={{ width: `${memoryUsage ?? 0}%` }} /></i></div>
-          <div className="service-res-item is-disk"><span><HardDrive size={12} /><b>{usageLabel(diskUsage)}</b></span><i className="service-res-bar"><em style={{ width: `${diskUsage ?? 0}%` }} /></i></div>
+          <div className={`service-res-item is-cpu${usageLevelClass(cpuUsage)}`} role="meter" aria-label={`${server.name} CPU 使用率`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={cpuUsage === undefined ? undefined : Math.round(cpuUsage)}><span className="service-res-head"><span className="service-res-label"><Cpu size={12} />CPU</span><b>{usageLabel(cpuUsage)}</b></span><i className="service-res-bar" aria-hidden="true"><em style={{ width: `${cpuUsage ?? 0}%` }} /></i></div>
+          <div className={`service-res-item is-mem${usageLevelClass(memoryUsage)}`} role="meter" aria-label={`${server.name} 内存使用率`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={memoryUsage === undefined ? undefined : Math.round(memoryUsage)}><span className="service-res-head"><span className="service-res-label"><MemoryStick size={12} />内存</span><b>{usageLabel(memoryUsage)}</b></span><i className="service-res-bar" aria-hidden="true"><em style={{ width: `${memoryUsage ?? 0}%` }} /></i></div>
+          <div className={`service-res-item is-disk${usageLevelClass(diskUsage)}`} role="meter" aria-label={`${server.name} 磁盘使用率`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={diskUsage === undefined ? undefined : Math.round(diskUsage)}><span className="service-res-head"><span className="service-res-label"><HardDrive size={12} />磁盘</span><b>{usageLabel(diskUsage)}</b></span><i className="service-res-bar" aria-hidden="true"><em style={{ width: `${diskUsage ?? 0}%` }} /></i></div>
         </div></td>
         <td><span className="speed-pair"><small className="is-up"><ArrowUpFromLine size={12} />{formatBytes(server.current_upload_speed, true)}</small><small className="is-down"><ArrowDownToLine size={12} />{formatBytes(server.current_download_speed, true)}</small></span></td>
         <td><div className="service-table-traffic">

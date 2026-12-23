@@ -459,7 +459,7 @@ function ProbeWelcomeCard({ title, logoUrl }: { title: string; logoUrl?: string 
   );
 }
 
-const OFFICIAL_HITOKOTO_API = "https://v1.hitokoto.cn/";
+const OFFICIAL_HITOKOTO_API = "https://v1.hitokoto.cn/?c=a";
 
 // Built-in fallback quotes (Kyoto Animation) so the capsule never disappears
 // when both the configured API and the official endpoint are unreachable.
@@ -1565,7 +1565,7 @@ export function PublicProbeScreen({
         />
       ) : null}
       {probe.show_welcome !== false ? <ProbeWelcomeCard title={displayTitle} logoUrl={logoUrl} /> : null}
-      {probe.hitokoto_enabled !== false ? <ProbeHitokotoBar apiUrl={probe.hitokoto_api || "https://v1.hitokoto.cn/"} /> : null}
+      {probe.hitokoto_enabled !== false ? <ProbeHitokotoBar apiUrl={probe.hitokoto_api || "https://v1.hitokoto.cn/?c=a"} /> : null}
     </main>
   );
 }

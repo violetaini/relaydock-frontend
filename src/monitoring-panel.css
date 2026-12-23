@@ -364,3 +364,8 @@
   .monitoring-custom input { width: 100%; min-width: 0; box-sizing: border-box; }
   .monitoring-custom button { justify-content: center; min-height: 36px; }
 }
+
+@media (max-width: 900px) {
+  .monitoring-detail { grid-template-columns: minmax(0, 1fr) !important; width: 100% !important; }
+  .monitoring-chart-stage, .monitoring-panel-frame { width: 100% !important; max-width: 100% !important; }
+}

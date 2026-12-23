@@ -33,7 +33,7 @@ it("races configured API against official and uses first success", async () => {
     .resolves.toEqual({ text: "官方一句", from: "冰菓" });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "https://api.example.test/yiyan?c=b",
-    "https://v1.hitokoto.cn/",
+    "https://v1.hitokoto.cn/?c=a",
   ]);
 });
 

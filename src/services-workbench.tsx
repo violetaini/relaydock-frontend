@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getViewCache, setViewCache } from "./view-cache";
 import { parseOutboundShareURI } from "./outbound-uri";
 import {
@@ -159,6 +159,46 @@ function WebSSHLoadingShell({ serverName, label }: { serverName: string; label: 
 type Notify = (message: string, tone?: "success" | "error") => void;
 type ViewMode = "cards" | "list";
 type StatusFilter = "all" | "online" | "offline" | "xray";
+
+// Long-press drag reorder for server cards/rows. The backend has no server
+// sort field, so the order persists locally (same approach as the nav order):
+// stored ids first, unknown/new servers appended, deleted ids pruned.
+export const SERVER_ORDER_STORAGE_KEY = "relaydock-server-order";
+
+export function mergeServerOrder(serverIDs: number[], order: number[]): number[] {
+  const known = new Set(serverIDs);
+  const merged: number[] = [];
+  for (const id of order) {
+    if (known.has(id) && !merged.includes(id)) merged.push(id);
+  }
+  for (const id of serverIDs) {
+    if (!merged.includes(id)) merged.push(id);
+  }
+  return merged;
+}
+
+export function sortServersByOrder<T extends { id: number }>(servers: T[], order: number[]): T[] {
+  const rank = new Map(mergeServerOrder(servers.map((server) => server.id), order).map((id, index) => [id, index]));
+  return [...servers].sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+}
+
+export function moveServerInOrder(order: number[], fromID: number, toID: number): number[] {
+  const from = order.indexOf(fromID);
+  const to = order.indexOf(toID);
+  if (from < 0 || to < 0 || from === to) return order;
+  const next = [...order];
+  next.splice(to, 0, next.splice(from, 1)[0]);
+  return next;
+}
+
+function readStoredServerOrder(): number[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SERVER_ORDER_STORAGE_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "number" && Number.isFinite(id)) : [];
+  } catch {
+    return [];
+  }
+}
 
 // Keep the service-management fallback responsive when the dashboard WebSocket
 // is unavailable. Individual refreshes are deduplicated below, so a slow
@@ -1849,6 +1889,15 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StatusFilter>(() => focusServer === "offline" || focusServer === "xray" ? focusServer : "all");
   const [view, setView] = useState<ViewMode>(() => localStorage.getItem("relaydock-services-view") === "list" ? "list" : "cards");
+  const [serverOrder, setServerOrder] = useState<number[]>(readStoredServerOrder);
+  const [draggingServerID, setDraggingServerID] = useState<number | null>(null);
+  const serverPressTimer = useRef<number | null>(null);
+  const serverPressStart = useRef<{ id: number; x: number; y: number } | null>(null);
+  const serverDragLastOver = useRef<number | null>(null);
+  const suppressServerClickUntil = useRef(0);
+  const serverOrderRef = useRef<number[]>(serverOrder);
+  serverOrderRef.current = serverOrder;
+  const serverIDsRef = useRef<number[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [sharedOpen, setSharedOpen] = useState(false);
@@ -2097,9 +2146,12 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     return () => window.clearInterval(timer);
   }, [refreshAgentVersions, versionTargetKey]);
 
+  const orderedServers = useMemo(() => sortServersByOrder(servers, serverOrder), [servers, serverOrder]);
+  serverIDsRef.current = servers.map((server) => server.id);
+
   const visible = useMemo(() => {
     const keyword = query.trim().toLowerCase();
-    return servers.filter((server) => {
+    return orderedServers.filter((server) => {
       const online = isConnected(server);
       if (filter === "online" && !online) return false;
       if (filter === "offline" && online) return false;
@@ -2108,7 +2160,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
       return [server.name, server.ip_address, server.ip_address_v6, server.domain, server.pull_address, server.xray_version]
         .some((value) => value?.toLowerCase().includes(keyword));
     });
-  }, [filter, query, servers]);
+  }, [filter, orderedServers, query]);
 
   const online = servers.filter(isConnected);
   const stoppedXray = online.filter((server) => server.xray_mode !== "probe" && server.xray_running === false).length;
@@ -2127,6 +2179,93 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
   const changeView = (next: ViewMode) => {
     setView(next);
     localStorage.setItem("relaydock-services-view", next);
+  };
+
+  // Long-press (0.6s, same feel as the nav reorder) on a card/row starts a
+  // drag; moving over another server live-reorders, releasing persists.
+  // Presses starting on interactive elements never start a drag.
+  const cancelServerPress = useCallback(() => {
+    if (serverPressTimer.current) {
+      window.clearTimeout(serverPressTimer.current);
+      serverPressTimer.current = null;
+    }
+    serverPressStart.current = null;
+  }, []);
+
+  const startServerPress = useCallback((serverID: number) => (event: ReactPointerEvent) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    if ((event.target as HTMLElement).closest("button, input, select, textarea, a, label, [role='button']")) return;
+    cancelServerPress();
+    serverPressStart.current = { id: serverID, x: event.clientX, y: event.clientY };
+    serverPressTimer.current = window.setTimeout(() => {
+      serverPressTimer.current = null;
+      serverDragLastOver.current = null;
+      setDraggingServerID(serverID);
+      if (navigator.vibrate) navigator.vibrate(15);
+    }, 600);
+  }, [cancelServerPress]);
+
+  const moveServerDrag = useCallback((clientX: number, clientY: number) => {
+    setDraggingServerID((draggingID) => {
+      if (draggingID == null) return draggingID;
+      const over = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-server-id]");
+      const overID = over ? Number(over.dataset.serverId) : NaN;
+      if (!Number.isFinite(overID) || overID === draggingID || overID === serverDragLastOver.current) return draggingID;
+      serverDragLastOver.current = overID;
+      setServerOrder((current) => moveServerInOrder(mergeServerOrder(serverIDsRef.current, current), draggingID, overID));
+      return draggingID;
+    });
+  }, []);
+
+  const endServerDrag = useCallback(() => {
+    cancelServerPress();
+    setDraggingServerID((draggingID) => {
+      if (draggingID != null) {
+        const merged = mergeServerOrder(serverIDsRef.current, serverOrderRef.current);
+        setServerOrder(merged);
+        try { localStorage.setItem(SERVER_ORDER_STORAGE_KEY, JSON.stringify(merged)); } catch { /* storage unavailable */ }
+        suppressServerClickUntil.current = Date.now() + 400;
+      }
+      return null;
+    });
+  }, [cancelServerPress]);
+
+  useEffect(() => {
+    if (draggingServerID == null) return;
+    const onMove = (event: PointerEvent) => moveServerDrag(event.clientX, event.clientY);
+    const onUp = () => endServerDrag();
+    const preventScroll = (event: TouchEvent) => event.preventDefault();
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    document.addEventListener("touchmove", preventScroll, { passive: false });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      document.removeEventListener("touchmove", preventScroll);
+    };
+  }, [draggingServerID, endServerDrag, moveServerDrag]);
+
+  useEffect(() => cancelServerPress, [cancelServerPress]);
+
+  const serverDragContainerProps = {
+    onPointerMove: (event: ReactPointerEvent) => {
+      // Moving before the long-press fires means scrolling: cancel the press.
+      const start = serverPressStart.current;
+      if (start && draggingServerID == null && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) cancelServerPress();
+    },
+    onPointerUp: () => { if (draggingServerID == null) cancelServerPress(); },
+    onPointerCancel: () => { if (draggingServerID == null) cancelServerPress(); },
+    onClickCapture: (event: ReactPointerEvent | ReactMouseEvent) => {
+      if (Date.now() < suppressServerClickUntil.current) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    },
+    onContextMenu: (event: ReactMouseEvent) => {
+      if (draggingServerID != null || serverPressStart.current) event.preventDefault();
+    },
   };
 
   const revealCredentials = async (server: ManagedServer) => {
@@ -2322,7 +2461,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
       {loading ? <Surface className="center-state"><Spinner label="正在加载服务器" /></Surface> : visible.length === 0 ? (
         <Surface><EmptyState icon={<Server size={24} />} title={servers.length ? "没有匹配的服务器" : "尚未接入服务器"} description={servers.length ? "调整搜索词或状态筛选" : "创建服务器后会得到 Agent 安装命令"} action={!servers.length ? <Button onClick={() => setCreateOpen(true)}><Plus size={16} />添加服务器</Button> : undefined} /></Surface>
       ) : view === "cards" ? (
-        <div className="services-card-grid">
+        <div className={`services-card-grid${draggingServerID != null ? " is-server-dragging" : ""}`} {...serverDragContainerProps}>
           {visible.map((server, index) => <ServerCard
             key={server.id}
             server={server}
@@ -2335,6 +2474,8 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
             xrayWorking={quickWorking?.serverId === server.id}
             agentWorking={Boolean(upgrade?.running && upgrade.targets.some((target) => target.server.id === server.id))}
             style={{ "--service-card-index": Math.min(index, 8) } as CSSProperties}
+            dragging={draggingServerID === server.id}
+            onDragPointerDown={startServerPress(server.id)}
             onCheck={(checked) => setSelected((current) => checked ? [...new Set([...current, server.id])] : current.filter((id) => id !== server.id))}
             onOpen={(initialTab) => setDetails({ server, initialTab })}
             onXrayAction={(action) => requestXrayAction(server, action)}
@@ -2347,7 +2488,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
           />)}
         </div>
       ) : (
-        <ServerTable servers={visible} serviceStatuses={serviceStatuses} agentVersions={agentVersions} webSSHAvailable={webSSHAvailable} webSSHEnabled={webSSHEnabled} selected={selected} credentialsLoading={credentialsLoading} quickWorking={quickWorking} upgrade={upgrade} onSelect={setSelected} onOpen={(server, initialTab = "overview") => setDetails({ server, initialTab })} onXrayAction={requestXrayAction} onAgentUpgrade={(server) => requestAgentUpgrade([server])} onEdit={setEditing} onEditBilling={setEditingBilling} onEditTrafficDisplay={setEditingTrafficDisplay} onCredentials={(server) => void revealCredentials(server)} onDelete={openDeleteServer} />
+        <ServerTable servers={visible} draggingServerID={draggingServerID} onServerDragPointerDown={startServerPress} dragContainerProps={serverDragContainerProps} serviceStatuses={serviceStatuses} agentVersions={agentVersions} webSSHAvailable={webSSHAvailable} webSSHEnabled={webSSHEnabled} selected={selected} credentialsLoading={credentialsLoading} quickWorking={quickWorking} upgrade={upgrade} onSelect={setSelected} onOpen={(server, initialTab = "overview") => setDetails({ server, initialTab })} onXrayAction={requestXrayAction} onAgentUpgrade={(server) => requestAgentUpgrade([server])} onEdit={setEditing} onEditBilling={setEditingBilling} onEditTrafficDisplay={setEditingTrafficDisplay} onCredentials={(server) => void revealCredentials(server)} onDelete={openDeleteServer} />
       )}
 
       {createOpen ? <CreateServerDialog onClose={() => setCreateOpen(false)} onCreated={async (result, initialPlatform) => { setCreateOpen(false); await load(); if (result.server) setCredentials({ server: result.server, token: result.server.token ?? "", pullToken: result.server.pull_token ?? "", agentToken: result.server.agent_token ?? "", command: result.install_command ?? "", portableCommands: result.install_commands, initialPlatform }); notify("服务器已创建"); }} /> : null}
@@ -2843,7 +2984,7 @@ function ServiceHostMetric({ icon, label, value, detail, tone = "blue" }: { icon
   </div>;
 }
 
-function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = false, webSSHEnabled = false, checked, credentialsLoading, xrayWorking, agentWorking, style, onCheck, onOpen, onXrayAction, onAgentUpgrade, onEdit, onEditBilling, onEditTrafficDisplay, onCredentials, onDelete }: {
+function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = false, webSSHEnabled = false, checked, credentialsLoading, xrayWorking, agentWorking, style, dragging = false, onDragPointerDown, onCheck, onOpen, onXrayAction, onAgentUpgrade, onEdit, onEditBilling, onEditTrafficDisplay, onCredentials, onDelete }: {
   server: ManagedServer;
   serviceStatus?: CachedServiceStatus;
   agentVersion?: CachedAgentVersion;
@@ -2854,6 +2995,8 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
   xrayWorking: boolean;
   agentWorking: boolean;
   style?: CSSProperties;
+  dragging?: boolean;
+  onDragPointerDown?: (event: ReactPointerEvent) => void;
   onCheck: (checked: boolean) => void;
   onOpen: (initialTab: OperationTab) => void;
   onXrayAction: (action: XrayQuickAction) => void;
@@ -2879,7 +3022,7 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
   const memoryUsage = connected ? boundedUsage(server.mem_used, server.mem_total) : undefined;
   const diskUsage = connected ? boundedUsage(server.disk_used, server.disk_total) : undefined;
   return (
-    <Surface style={style} className={`service-card ${connected ? "is-online" : "is-offline"} ${checked ? "is-selected" : ""}`}>
+    <Surface style={style} data-server-id={server.id} onPointerDown={onDragPointerDown} title="长按可拖动排序" className={`service-card ${connected ? "is-online" : "is-offline"} ${checked ? "is-selected" : ""} ${dragging ? "is-dragging" : ""}`}>
       <div className="service-card-head">
         <label className="service-select" title="选择服务器"><input type="checkbox" checked={checked} onChange={(event) => onCheck(event.target.checked)} aria-label={`选择 ${server.name}`} /></label>
         <span className={`service-server-icon ${connected ? "is-online" : ""}`}>{connected ? <Wifi size={19} /> : <WifiOff size={19} />}</span>
@@ -2955,7 +3098,7 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
   );
 }
 
-function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable = false, webSSHEnabled = false, selected, credentialsLoading, quickWorking, upgrade, onSelect, onOpen, onXrayAction, onAgentUpgrade, onEdit, onEditBilling, onEditTrafficDisplay, onCredentials, onDelete }: {
+function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable = false, webSSHEnabled = false, selected, credentialsLoading, quickWorking, upgrade, draggingServerID = null, onServerDragPointerDown, dragContainerProps, onSelect, onOpen, onXrayAction, onAgentUpgrade, onEdit, onEditBilling, onEditTrafficDisplay, onCredentials, onDelete }: {
   servers: ManagedServer[];
   serviceStatuses: Record<number, CachedServiceStatus>;
   agentVersions: Record<number, CachedAgentVersion>;
@@ -2965,6 +3108,9 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
   credentialsLoading: number | null;
   quickWorking: { serverId: number; action: XrayQuickAction } | null;
   upgrade: UpgradeState | null;
+  draggingServerID?: number | null;
+  onServerDragPointerDown?: (serverID: number) => (event: ReactPointerEvent) => void;
+  dragContainerProps?: Record<string, unknown>;
   onSelect: (ids: number[]) => void;
   onOpen: (server: ManagedServer, initialTab?: OperationTab) => void;
   onXrayAction: (server: ManagedServer, action: XrayQuickAction) => void;
@@ -2977,14 +3123,14 @@ function ServerTable({ servers, serviceStatuses, agentVersions, webSSHAvailable 
 }) {
   const allChecked = servers.length > 0 && servers.every((server) => selected.includes(server.id));
   return (
-    <Surface className={`table-surface service-table-surface${webSSHAvailable ? " has-ssh" : ""}`}><div className="table-wrap"><table><thead><tr><th><input aria-label="选择全部服务器" type="checkbox" checked={allChecked} onChange={(event) => onSelect(event.target.checked ? Array.from(new Set([...selected, ...servers.map((server) => server.id)])) : selected.filter((id) => !servers.some((server) => server.id === id)))} /></th><th>服务器</th><th>连接</th><th>资源</th><th>实时速度</th><th>本期流量</th><th>核心 / Agent</th><th className="service-th-actions">操作</th></tr></thead><tbody>{servers.map((server) => {
+    <Surface className={`table-surface service-table-surface${webSSHAvailable ? " has-ssh" : ""}${draggingServerID != null ? " is-server-dragging" : ""}`} {...dragContainerProps}><div className="table-wrap"><table><thead><tr><th><input aria-label="选择全部服务器" type="checkbox" checked={allChecked} onChange={(event) => onSelect(event.target.checked ? Array.from(new Set([...selected, ...servers.map((server) => server.id)])) : selected.filter((id) => !servers.some((server) => server.id === id)))} /></th><th>服务器</th><th>连接</th><th>资源</th><th>实时速度</th><th>本期流量</th><th>核心 / Agent</th><th className="service-th-actions">操作</th></tr></thead><tbody>{servers.map((server) => {
       const connected = isConnected(server);
       const transport = activeTransport(server);
       const cpuUsage = connected ? boundedUsage(server.cpu_pct) : undefined;
       const memoryUsage = connected ? boundedUsage(server.mem_used, server.mem_total) : undefined;
       const diskUsage = connected ? boundedUsage(server.disk_used, server.disk_total) : undefined;
       const trafficRatio = server.traffic_limit > 0 ? Math.min(100, Math.max(0, (server.traffic_used / server.traffic_limit) * 100)) : undefined;
-      return <tr key={server.id}>
+      return <tr key={server.id} data-server-id={server.id} className={draggingServerID === server.id ? "is-dragging" : ""} title="长按可拖动排序" onPointerDown={onServerDragPointerDown?.(server.id)}>
         <td><input aria-label={`选择 ${server.name}`} type="checkbox" checked={selected.includes(server.id)} onChange={(event) => onSelect(event.target.checked ? [...new Set([...selected, server.id])] : selected.filter((id) => id !== server.id))} /></td>
         <td><div className="service-name-cell"><button className="service-name-button" onClick={() => onOpen(server)}><span className={`service-server-icon ${connected ? "is-online" : ""}`}>{connected ? <Wifi size={15} /> : <WifiOff size={15} />}</span><span className="service-name-meta"><strong><span className="service-country" title={server.country_code || "地区未知"}><CountryFlag countryCode={server.country_code} fallbackSize={13} /></span><span className="service-country-name">{server.name}</span></strong></span></button><ServerAddressInline server={server} /></div></td>
         <td><div className="service-table-conn"><Badge tone={connected ? "good" : statusTone(server.status)}>{connected ? transport : server.status || "离线"}</Badge><small className="cell-note">{connectionPolicyLabel(server.connection_mode)} · {relativeTime(server.last_heartbeat)}</small></div></td>

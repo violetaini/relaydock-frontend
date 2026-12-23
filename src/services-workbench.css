@@ -3103,3 +3103,24 @@ body:has(.dialog-backdrop) :is(
 @media (max-width: 720px) {
   .service-runtime-controls.is-probe { grid-template-columns: minmax(44px, 1fr) auto minmax(96px, auto); }
 }
+
+/* Long-press drag reorder (server cards / list rows) */
+.services-card-grid.is-server-dragging,
+.service-table-surface.is-server-dragging { user-select: none; cursor: grabbing; }
+.services-card-grid.is-server-dragging .service-card { transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.service-card { -webkit-touch-callout: none; }
+.service-card.is-dragging {
+  opacity: .88;
+  transform: scale(1.02);
+  outline: 1.5px dashed color-mix(in srgb, var(--accent) 65%, transparent);
+  outline-offset: 3px;
+  box-shadow: 10px 12px 0 color-mix(in srgb, var(--text) 16%, transparent);
+  cursor: grabbing;
+  z-index: 3;
+}
+.service-table-surface tr.is-dragging {
+  opacity: .85;
+  outline: 1.5px dashed color-mix(in srgb, var(--accent) 65%, transparent);
+  outline-offset: -1.5px;
+  cursor: grabbing;
+}

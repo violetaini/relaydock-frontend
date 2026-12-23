@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { applyInstallCommandOptions, normalizeGitHubProxyInput } from "./install-command-options";
 import { requestNavigation } from "./navigation-guard";
-import { consumeRemoteServiceStream, nextUpgradeTransfer, parseSSELog, ServicesWorkbenchPage } from "./services-workbench";
+import { consumeRemoteServiceStream, mergeServerOrder, moveServerInOrder, nextUpgradeTransfer, parseSSELog, ServicesWorkbenchPage, sortServersByOrder } from "./services-workbench";
 import type { RemoteServer } from "./types";
 
 vi.hoisted(() => {
@@ -335,6 +335,60 @@ describe("service management workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "列表视图" }));
     expect(screen.getByRole("table")).toBeInTheDocument();
     expect(localStorage.getItem("relaydock-services-view")).toBe("list");
+  });
+
+  it("merges stored server order with new and deleted servers", () => {
+    expect(mergeServerOrder([11, 12, 13], [13, 99, 11])).toEqual([13, 11, 12]);
+    expect(sortServersByOrder([{ id: 11 }, { id: 12 }, { id: 13 }], [12, 11]).map((s) => s.id)).toEqual([12, 11, 13]);
+    expect(moveServerInOrder([11, 12, 13], 11, 13)).toEqual([12, 13, 11]);
+    expect(moveServerInOrder([11, 12, 13], 11, 11)).toEqual([11, 12, 13]);
+  });
+
+  it("applies stored server order to cards and list view", async () => {
+    localStorage.setItem("relaydock-server-order", JSON.stringify([12, 11]));
+    mockServerReads();
+    const { container } = render(<ServicesWorkbenchPage notify={vi.fn()} />);
+    await screen.findByText("Edge Hong Kong");
+    const cardIDs = () => Array.from(container.querySelectorAll(".service-card")).map((el) => el.getAttribute("data-server-id"));
+    expect(cardIDs()).toEqual(["12", "11"]);
+    fireEvent.click(screen.getByRole("button", { name: "列表视图" }));
+    const rowIDs = Array.from(container.querySelectorAll("tbody tr")).map((el) => el.getAttribute("data-server-id"));
+    expect(rowIDs).toEqual(["12", "11"]);
+  });
+
+  it("long-press drag reorders server cards and persists the order", async () => {
+    const third = { ...onlineServer, id: 13, name: "Edge Singapore", ip_address: "203.0.113.13" };
+    mockServerReads([onlineServer, offlineServer, third]);
+    const { container } = render(<ServicesWorkbenchPage notify={vi.fn()} />);
+    await screen.findByText("Edge Singapore");
+    const cards = () => Array.from(container.querySelectorAll<HTMLElement>(".service-card"));
+    expect(cards().map((el) => el.dataset.serverId)).toEqual(["11", "12", "13"]);
+
+    vi.useFakeTimers();
+    // Long-press on the card body (non-interactive area) starts the drag.
+    fireEvent.pointerDown(cards()[0].querySelector(".service-card-title")!, { button: 0, clientX: 10, clientY: 10 });
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(cards()[0].className).toContain("is-dragging");
+
+    const target = cards()[2];
+    document.elementFromPoint = vi.fn(() => target);
+    fireEvent.pointerMove(window, { clientX: 300, clientY: 300 });
+    expect(cards().map((el) => el.dataset.serverId)).toEqual(["12", "13", "11"]);
+
+    fireEvent.pointerUp(window);
+    expect(JSON.parse(localStorage.getItem("relaydock-server-order") || "[]")).toEqual([12, 13, 11]);
+    vi.useRealTimers();
+  });
+
+  it("does not start a drag from interactive card elements", async () => {
+    mockServerReads([onlineServer, offlineServer]);
+    const { container } = render(<ServicesWorkbenchPage notify={vi.fn()} />);
+    await screen.findByText("Edge Hong Kong");
+    vi.useFakeTimers();
+    fireEvent.pointerDown(screen.getByRole("checkbox", { name: "选择 Edge Hong Kong" }), { button: 0, clientX: 10, clientY: 10 });
+    act(() => { vi.advanceTimersByTime(700); });
+    expect(container.querySelector(".service-card.is-dragging")).toBeNull();
+    vi.useRealTimers();
   });
 
   it("switches and copies card address family manually and persists the choice", async () => {

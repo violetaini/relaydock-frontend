@@ -702,7 +702,7 @@ export function BatchServiceAuthorizationDialog({
     [nodes],
   );
   const availableServers = useMemo(
-    () => servers.filter((server) => !server.is_federated),
+    () => servers.filter((server) => !server.is_federated && server.xray_mode !== "probe"),
     [servers],
   );
   const availableTunnels = useMemo(

@@ -611,14 +611,16 @@ function PackageEditorDialog({ item, nodes, servers, tunnels, onClose, onComplet
 
   const visibleServers = useMemo(() => {
     const query = serverSearch.trim().toLowerCase();
-    if (!query) return servers;
-    return servers.filter((server) => {
+    // 纯探针服务器不能创建节点，授权选择中自动剔除；已授权的保留以便取消。
+    const selectable = servers.filter((server) => server.xray_mode !== "probe" || form.serverGrants.some((grant) => grant.server_id === server.id));
+    if (!query) return selectable;
+    return selectable.filter((server) => {
       const nameMatch = (server.name || "").toLowerCase().includes(query);
       const ipMatch = (server.ip_address || "").toLowerCase().includes(query);
       const statusMatch = (server.status || "").toLowerCase().includes(query);
       return nameMatch || ipMatch || statusMatch;
     });
-  }, [serverSearch, servers]);
+  }, [serverSearch, servers, form.serverGrants]);
 
   const allVisibleServersSelected = visibleServers.length > 0 &&
     visibleServers.every((server) => form.serverGrants.some((g) => g.server_id === server.id));

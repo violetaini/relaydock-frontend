@@ -3412,7 +3412,7 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
       const nextServers = serverResponse.servers ?? [];
       setServers(nextServers);
       setCertificates(certificateResponse.certificates ?? []);
-      const preferred = nextServers.find(serverReady);
+      const preferred = nextServers.find((server) => serverCreateReady(server, true));
       if (preferred) chooseServer(preferred);
     }).catch((reason) => active && setError(reasonMessage(reason, "创建资源加载失败"))).finally(() => active && setLoading(false));
     return () => { active = false; };
@@ -3658,7 +3658,7 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
       {error ? <ErrorState message={error} /> : null}
       {loading ? <div className="center-state"><Spinner label="正在读取服务器与证书" /></div> : step === 1 ? <section className="managed-wizard-step">
         <div className="managed-step-heading"><span><Server size={19} /></span><div><h3>选择运行节点的服务器</h3><p>地址由服务器配置自动生成，不需要手工填写 IP 或域名。</p></div></div>
-        {servers.length ? <div className="managed-server-grid">{servers.map((server) => {
+        {readyServers.length ? <div className="managed-server-grid">{readyServers.map((server) => {
           const ready = serverCreateReady(server, isAdmin);
           const grant = userCreationGrant(server);
           const full = !isAdmin && Boolean(grant?.max_active_nodes) && (grant?.active_node_count ?? 0) >= (grant?.max_active_nodes ?? 0);
@@ -3666,8 +3666,7 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
           return <button key={server.id} type="button" aria-pressed={serverID === String(server.id)} className={serverID === String(server.id) ? "is-selected" : ""} disabled={!ready} onClick={() => chooseServer(server)}>
             <span className={`managed-server-icon ${ready ? "is-online" : ""}`}><Server size={18} /></span><span><strong>{server.name}</strong><small>{server.domain || server.ip_address || "地址待上报"}</small></span><Badge tone={ready ? "good" : "bad"}>{serverID === String(server.id) && inventoryWorking ? "读取配置" : ready ? "可创建" : inventoryFailed ? "读取入站失败" : full ? "名额已满" : "不可创建"}</Badge>
           </button>;
-        })}</div> : <EmptyState icon={<Server size={23} />} title={isAdmin ? "还没有受管服务器" : "当前没有可创建节点的服务器授权"} description={isAdmin ? "先在服务器管理添加并安装 Agent。" : "请联系管理员授权服务器、协议和节点名额。"} />}
-        {!readyServers.length && servers.length ? <div className="nw-inline-note"><Activity size={16} /><span>{isAdmin ? "当前没有 Xray 在线的服务器，恢复在线后才能继续。" : "授权服务器当前离线、处于纯探针模式、未运行 Xray 或节点名额已满。"}</span></div> : null}
+        })}</div> : <EmptyState icon={<Server size={23} />} title={isAdmin ? "没有可创建节点的服务器" : "当前没有可创建节点的服务器授权"} description={isAdmin ? "仅探针、离线或 Xray 未运行的服务器已自动剔除；请先在服务器管理添加并安装 Agent，或恢复 Xray 在线。" : "仅探针、离线、未运行 Xray 或节点名额已满的授权服务器已自动剔除，请联系管理员调整授权。"} />}
       </section> : step === 2 ? <section className="managed-wizard-step">
         <div className="managed-step-heading"><span><Network size={19} /></span><div><h3>选择协议与安全组合</h3><p>仅显示当前 Agent 可安全创建的协议组合。</p></div></div>
         {allowedProtocolOptions.length ? <div className="form-grid"><Field label="协议"><select aria-label="节点协议" value={selectedFamily} onChange={(event) => { const family = event.target.value as ManagedProtocolFamily; const first = allowedProtocolOptions.find((item) => item.family === family); if (first) chooseProtocol(first.value); }}>{(isAdmin ? managedProtocolFamilies : allowedProtocolFamilies).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field><Field label="传输与安全预设"><select aria-label="节点传输与安全预设" value={draft.protocol} onChange={(event) => chooseProtocol(event.target.value as ManagedProtocol)}>{familyProtocols.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Field></div> : <ErrorState message="当前授权没有可由面板创建的协议组合，请联系管理员调整授权。" />}
@@ -4101,7 +4100,7 @@ export function AnyDoorForwardDialog({ node, onClose, onComplete }: {
       try {
         const response = await api.get<ServerListResponse>("/api/admin/remote-servers");
         if (!active) return;
-        const ready = (response.servers ?? []).filter(serverReady);
+        const ready = (response.servers ?? []).filter((server) => server.xray_mode !== "probe" && serverReady(server));
         setServers(ready);
         setServerID(ready[0]?.id || 0);
       } catch (reason) {

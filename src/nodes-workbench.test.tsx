@@ -1407,7 +1407,7 @@ describe("node workbench permissions", () => {
     const dialog = screen.getByRole("dialog", { name: "在服务器创建节点" });
     expect(within(dialog).getByText("获授权香港入口")).toBeInTheDocument();
     expect(within(dialog).queryByText("未授权服务器")).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: /纯探针服务器/ })).toBeDisabled();
+    expect(within(dialog).queryByText("纯探针服务器")).not.toBeInTheDocument();
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "下一步" })).not.toBeDisabled());
     fireEvent.click(within(dialog).getByRole("button", { name: "下一步" }));
 

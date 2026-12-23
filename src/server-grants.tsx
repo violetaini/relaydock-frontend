@@ -340,7 +340,7 @@ export function ServerGrantsPanel({ username, notify }: { username: string; noti
     }
   };
 
-  const availableServers = useMemo(() => servers.filter((server) => !grants.some((grant) => grant.server_id === server.id)), [grants, servers]);
+  const availableServers = useMemo(() => servers.filter((server) => server.xray_mode !== "probe" && !grants.some((grant) => grant.server_id === server.id)), [grants, servers]);
 
   return (
     <>

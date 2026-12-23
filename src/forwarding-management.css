@@ -1975,3 +1975,48 @@
   .fm-entry-list-inline { margin-left: 0; }
   .fm-diag-entries { gap: 4px 10px; }
 }
+
+/* Parallel hop groups: stacked members in a dashed, colour-coded frame.
+   Violet = entry group, teal = load balance, amber = failover. No text labels. */
+.fm-route-line { align-items: center; }
+.fm-route-step { align-items: center; }
+.fm-route-arrow { display: inline-flex; color: var(--accent-readable); opacity: .75; flex: 0 0 auto; }
+.fm-hop-group {
+  display: inline-flex; flex-direction: column; gap: 4px;
+  padding: 5px; border: 1.5px dashed; border-radius: 10px;
+  animation: fmGroupGlow 3.2s ease-in-out infinite;
+}
+.fm-hop-group.is-entry-group { border-color: color-mix(in srgb, #a78bfa 65%, var(--border)); background: color-mix(in srgb, #a78bfa 8%, transparent); --fm-group: #a78bfa; }
+.fm-hop-group.is-balance-group { border-color: color-mix(in srgb, #2dd4bf 60%, var(--border)); background: color-mix(in srgb, #2dd4bf 7%, transparent); --fm-group: #2dd4bf; }
+.fm-hop-group.is-failover-group { border-color: color-mix(in srgb, var(--amber) 60%, var(--border)); background: color-mix(in srgb, var(--amber) 7%, transparent); --fm-group: var(--amber); }
+.fm-hop-member {
+  display: inline-flex; align-items: center; gap: 6px;
+  border-color: color-mix(in srgb, var(--fm-group) 45%, var(--border));
+  animation: fmMemberPulse 3.2s ease-in-out infinite;
+}
+.fm-hop-dot {
+  width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto;
+  background: var(--fm-group);
+  animation: fmDotPulse 3.2s ease-in-out infinite;
+}
+@keyframes fmGroupGlow {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 10px 0 color-mix(in srgb, var(--fm-group) 35%, transparent); }
+}
+@keyframes fmMemberPulse {
+  0%, 100% { opacity: .82; }
+  50% { opacity: 1; }
+}
+@keyframes fmDotPulse {
+  0%, 100% { transform: scale(.75); opacity: .55; }
+  50% { transform: scale(1.25); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fm-hop-group, .fm-hop-member, .fm-hop-dot { animation: none; }
+}
+@media (max-width: 720px) {
+  .fm-route-line { max-width: 100%; gap: 6px; overflow-x: visible; flex-wrap: wrap; }
+  .fm-hop { max-width: 132px; padding: 4px 8px; font-size: 12px; }
+  .fm-hop-group { padding: 4px; gap: 3px; border-radius: 9px; }
+  .fm-route-arrow svg { width: 13px; height: 13px; }
+}

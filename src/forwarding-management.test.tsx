@@ -1424,16 +1424,19 @@ describe("tunnel hop groups", () => {
     ],
   };
 
-  it("parses hop groups and renders A+D capsule", async () => {
+  it("parses hop groups and renders stacked parallel frame without text label", async () => {
     const { routeHopGroups, RouteLine } = await import("./forwarding-management");
     const groups = routeHopGroups(groupedTemplate as never);
     expect(groups).toHaveLength(2);
     expect(groups[0].strategy).toBe("failover");
     expect(groups[0].members.map((m) => m.name)).toEqual(["入口A", "入口D"]);
-    render(<RouteLine hops={groups.map((g) => ({ name: g.members[0].name, members: g.members, strategy: g.strategy }))} />);
-    const capsule = screen.getByText("入口A+入口D");
-    expect(capsule).toBeInTheDocument();
-    expect(capsule.getAttribute("title")).toContain("双入口双活");
+    const { container } = render(<RouteLine hops={groups.map((g) => ({ name: g.members[0].name, members: g.members, strategy: g.strategy }))} />);
+    const frame = container.querySelector(".fm-hop-group.is-entry-group");
+    expect(frame).not.toBeNull();
+    expect(frame!.querySelectorAll(".fm-hop-member")).toHaveLength(2);
+    expect(screen.getByText("入口A")).toBeInTheDocument();
+    expect(screen.getByText("入口D")).toBeInTheDocument();
+    expect(screen.queryByText(/双入口|负载均衡|故障转移/)).not.toBeInTheDocument();
     expect(screen.getByText("出口C")).toBeInTheDocument();
   });
 
@@ -1616,8 +1619,10 @@ describe("dual entry (entry hop group)", () => {
     expect(await screen.findByText("akari-dual")).toBeInTheDocument();
     expect(screen.getByText("203.0.113.11:2056")).toBeInTheDocument();
     expect(screen.getByText("203.0.113.13:2056")).toBeInTheDocument();
-    expect(screen.getByText("双入口双活 · 任一可连")).toBeInTheDocument();
-    expect(screen.getByText("Bestvm HK+DMIT HK")).toBeInTheDocument();
+    expect(screen.queryByText(/双入口双活/)).not.toBeInTheDocument();
+    expect(document.querySelector(".fm-hop-group.is-entry-group")).not.toBeNull();
+    expect(screen.getByText("Bestvm HK")).toBeInTheDocument();
+    expect(screen.getByText("DMIT HK")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "复制入口 203.0.113.13:2056" }));
     await waitFor(() => {
       expect(written).toBe("203.0.113.13:2056");

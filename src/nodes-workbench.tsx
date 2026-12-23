@@ -1975,14 +1975,14 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
                                   key={`${item.host}:${item.port}`}
                                   type="button"
                                   className="nw-entry-address"
-                                  title={`复制入口 ${item.host}:${item.port}${entries.length > 1 ? "（双入口双活，任一可连）" : ""}`}
+                                  title={`复制入口 ${item.host}:${item.port}`}
                                   aria-label={`复制入口 ${item.host}:${item.port}`}
                                   onClick={() => void copyForwardEntry(fwd, item)}
                                 >
                                   <code className="nw-address">{item.host}:{item.port}</code>
                                 </button>
                               ))}
-                              {entries.length > 1 ? <small className="cell-note">双入口双活 · 任一可连</small> : null}
+                              
                             </span>
                           ) : (
                             <span className="muted">入口尚未可用</span>

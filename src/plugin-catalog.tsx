@@ -152,10 +152,10 @@ export function PluginsMarketplacePage({ onOpenAgents, onOpenProbeManagement, on
     {plugins?.length ? <>
       <div className="plugin-marketplace-toolbar">
         <div className="plugin-marketplace-summary" aria-label="插件统计">
-          <span><Puzzle size={15} aria-hidden="true" />共 {plugins.length} 个扩展</span>
-          <span><CheckCircle2 size={15} aria-hidden="true" />已安装 {installedCount}</span>
-          <span><Power size={15} aria-hidden="true" />运行中 {enabledCount}</span>
-          {panelVersion ? <span>主控 v{panelVersion}</span> : null}
+          <span><strong>{plugins.length}</strong><small>扩展总数</small></span>
+          <span><strong>{installedCount}</strong><small>已安装</small></span>
+          <span><strong>{enabledCount}</strong><small>运行中</small></span>
+          {panelVersion ? <span><strong>v{panelVersion}</strong><small>主控版本</small></span> : null}
         </div>
         <div className="plugin-marketplace-autoupdate-pill" aria-label="插件自动更新策略">
           {canManagePlugins ? (

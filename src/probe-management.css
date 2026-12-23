@@ -950,8 +950,8 @@
   letter-spacing: 0.02em;
 }
 
-/* Mobile audit (443px): one-row main tabs, full-width subtabs, card tables. */
-@media (max-width: 720px) {
+/* Mobile: one-row main tabs, full-width subtabs, card tables. */
+@media (max-width: 900px) {
   .probe-mgmt-tabs {
     display: flex;
     width: 100%;
@@ -998,4 +998,56 @@
   .probe-mgmt-servers-cell { max-width: none; white-space: normal; overflow: visible; }
   .probe-mgmt-mono, .probe-mgmt-target-cell { white-space: normal; overflow-wrap: anywhere; }
   .probe-mgmt-row-actions { justify-content: flex-end; }
+}
+
+@media (max-width: 900px) {
+  .probe-mgmt { width: 100%; min-width: 0; overflow-x: clip; }
+  .probe-mgmt .page-header { flex-wrap: wrap; min-width: 0; }
+  .probe-mgmt-header-actions { flex-wrap: wrap; }
+  .probe-mgmt-table-card, .probe-mgmt-table-scroll { width: 100%; min-width: 0; box-sizing: border-box; }
+  .probe-mgmt-table tbody tr { border-radius: 12px; }
+}
+
+@media (max-width: 900px) {
+  .probe-mgmt-table tbody { grid-template-columns: minmax(0, 1fr); box-sizing: border-box; }
+  .probe-mgmt-table tbody tr { width: 100%; min-width: 0; box-sizing: border-box; gap: 8px 14px; padding: 12px 14px; }
+  .probe-mgmt-table tbody td { width: auto !important; max-width: 100%; box-sizing: border-box; line-height: 1.45; }
+  .probe-mgmt-table td.probe-mgmt-col-actions { width: auto !important; }
+  .probe-mgmt-servers-cell, .probe-mgmt-mono { white-space: normal; overflow-wrap: anywhere; }
+}
+
+@media (max-width: 900px) {
+  .probe-mgmt-table, .probe-mgmt-table tbody { min-width: 0 !important; max-width: 100%; box-sizing: border-box; }
+  .probe-mgmt-table tbody td { height: auto !important; min-height: 0 !important; }
+}
+
+/* Mobile aesthetic pass: Material stat-card language */
+@media (max-width: 900px) {
+  .probe-mgmt { gap: 14px; }
+  .probe-mgmt-header-actions .button { min-height: 44px; border-radius: 12px; padding-inline: 20px; }
+  .probe-mgmt-header-actions .icon-button { width: 44px; height: 44px; border-radius: 12px; }
+  .probe-mgmt-tabs, .probe-mgmt-subtabs { border-radius: 14px; padding: 4px; gap: 4px; }
+  .probe-mgmt-tab, .probe-mgmt-subtab { border-radius: 10px; min-height: 42px; }
+  .probe-mgmt-search-input-wrap { border-radius: 12px; min-height: 46px; }
+  .probe-mgmt-table-card { border: 0 !important; background: transparent !important; box-shadow: none !important; padding: 0 !important; }
+  .probe-mgmt-table tbody { gap: 12px; padding: 0; }
+  .probe-mgmt-table tbody tr { border-radius: 18px; padding: 18px; gap: 14px 16px; box-shadow: var(--shadow-low); }
+  .probe-mgmt-name-cell { font-size: 16px; font-weight: 700; }
+  .probe-mgmt-table tbody td:nth-child(2)::before,
+  .probe-mgmt-table tbody td:nth-child(3)::before,
+  .probe-mgmt-table tbody td:nth-child(4)::before,
+  .probe-mgmt-table tbody td:nth-child(5)::before {
+    display: block; margin-bottom: 5px; color: var(--text-soft);
+    font-size: 11px; letter-spacing: .06em;
+  }
+  .probe-mgmt-table tbody td:nth-child(2)::before { content: "服务器"; }
+  .probe-mgmt-table tbody td:nth-child(3)::before { content: "目标"; }
+  .probe-mgmt-table tbody td:nth-child(4)::before { content: "类型"; }
+  .probe-mgmt-table tbody td:nth-child(5)::before { content: "间隔"; }
+  .probe-mgmt-num { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .probe-mgmt-table td.probe-mgmt-col-actions { padding-top: 12px; }
+  .probe-mgmt-row-actions { gap: 6px; }
+  .probe-mgmt-row-actions button { width: 40px; height: 40px; border-radius: 10px; }
+  .probe-mgmt-list-footer { border-radius: 18px; padding: 16px 18px; box-shadow: var(--shadow-low); }
+  .probe-mgmt-list-overview strong { font-size: 17px; }
 }

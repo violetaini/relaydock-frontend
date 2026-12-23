@@ -3704,6 +3704,16 @@ td { min-height: 62px; }
   opacity: 0.68;
 }
 
+/* Unsupported (platform endpoint has no AAAA): neutral grey, never blocked red. */
+.probe-stream-tile.is-unsupported {
+  background: rgba(148, 163, 184, 0.06);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+.probe-stream-tile.is-unsupported .probe-stream-tile-brand {
+  opacity: 0.85;
+}
+
 [data-theme="light"] .probe-stream-tile {
   border-color: rgba(15, 23, 42, 0.08);
   background: rgba(255, 255, 255, 0.8);
@@ -3812,6 +3822,19 @@ td { min-height: 62px; }
   border-color: rgba(15, 23, 42, 0.08);
 }
 
+.probe-stream-tile-pill.is-unsupported {
+  color: rgba(203, 213, 225, 0.82);
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  white-space: nowrap;
+}
+
+[data-theme="light"] .probe-stream-tile-pill.is-unsupported {
+  color: #64748b;
+  background: rgba(100, 116, 139, 0.09);
+  border-color: rgba(100, 116, 139, 0.26);
+}
+
 .probe-stream-tile-pill .country-flag-svg {
   width: 16px;
   height: 11.5px;
@@ -3857,6 +3880,15 @@ td { min-height: 62px; }
 
 .probe-detail-streaming-item.is-unavailable .probe-detail-streaming-brand {
   opacity: 0.68;
+}
+
+.probe-detail-streaming-item.is-unsupported {
+  background: rgba(148, 163, 184, 0.06);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+.probe-detail-streaming-item.is-unsupported .probe-detail-streaming-brand {
+  opacity: 0.85;
 }
 
 [data-theme="light"] .probe-detail-streaming-item {
@@ -3927,6 +3959,18 @@ td { min-height: 62px; }
   color: rgba(148, 163, 184, 0.72);
   background: rgba(148, 163, 184, 0.08);
   border-color: rgba(148, 163, 184, 0.16);
+}
+
+.probe-detail-streaming-state.is-unsupported {
+  color: rgba(203, 213, 225, 0.82);
+  background: rgba(148, 163, 184, 0.1);
+  border-color: rgba(148, 163, 184, 0.26);
+}
+
+[data-theme="light"] .probe-detail-streaming-state.is-unsupported {
+  color: #64748b;
+  background: rgba(100, 116, 139, 0.09);
+  border-color: rgba(100, 116, 139, 0.26);
 }
 
 [data-theme="light"] .probe-detail-streaming-item.is-unlocked .probe-detail-streaming-state {
@@ -4370,6 +4414,18 @@ td { min-height: 62px; }
   border-color: rgba(15, 23, 42, 0.08);
 }
 
+.probe-stream-pill.is-unsupported {
+  color: rgba(203, 213, 225, 0.82);
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+}
+
+[data-theme="light"] .probe-stream-pill.is-unsupported {
+  color: #64748b;
+  background: rgba(100, 116, 139, 0.09);
+  border-color: rgba(100, 116, 139, 0.26);
+}
+
 .probe-streaming-mobile-list {
   display: none;
 }
@@ -4416,6 +4472,12 @@ td { min-height: 62px; }
 
 .probe-streaming-dot.is-unavailable {
   background: #64748b;
+}
+
+.probe-streaming-dot.is-unsupported {
+  background: transparent;
+  border: 1.5px solid #94a3b8;
+  box-sizing: border-box;
 }
 
 @media (max-width: 680px) {

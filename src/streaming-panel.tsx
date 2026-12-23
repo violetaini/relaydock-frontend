@@ -29,7 +29,10 @@ export interface StreamingResult {
   server_id: number;
   service: string;
   stack: string;
-  status: "unlocked" | "originals" | "blocked" | "error";
+  // "unsupported": the platform endpoint has no AAAA record (no IPv6), e.g.
+  // TikTok / Prime Video / Bilibili on IPv6. It is neither blocked nor an
+  // error and is excluded from the unlocked-count denominator.
+  status: "unlocked" | "originals" | "blocked" | "error" | "unsupported";
   region?: string;
   detail?: string;
   at: number;
@@ -46,6 +49,32 @@ type StackView = "both" | "ipv4" | "ipv6";
 
 function resultKey(serverId: number, service: string, stack: string) {
   return `${serverId}:${service}:${stack}`;
+}
+
+function isUnsupported(result?: StreamingResult): boolean {
+  return result?.status === "unsupported";
+}
+
+/** A real probe outcome (unlocked / originals / blocked), not error/unsupported/missing. */
+function hasOutcome(result?: StreamingResult): boolean {
+  return Boolean(result && result.status !== "error" && result.status !== "unsupported");
+}
+
+/**
+ * Whether a service counts toward the unlocked denominator in this view.
+ * Unsupported (no IPv6) never counts on its own stack; in the dual view it
+ * only drops out when no stack produced a testable result — if the other
+ * stack errored, that failure still counts.
+ */
+function countsTowardTotal(
+  v4: StreamingResult | undefined,
+  v6: StreamingResult | undefined,
+  view: StackView,
+): boolean {
+  if (view === "ipv4") return !isUnsupported(v4);
+  if (view === "ipv6") return !isUnsupported(v6);
+  const present = [v4, v6].filter((item): item is StreamingResult => Boolean(item));
+  return !(present.length > 0 && present.every((item) => isUnsupported(item)));
 }
 
 function StatusPill({
@@ -71,6 +100,23 @@ function StatusPill({
       <span className="streaming-pill is-unavailable" title={title}>
         {stackTag ? <em className="streaming-stack-tag">{stackTag}</em> : null}
         <span className="streaming-dash">—</span>
+      </span>
+    );
+  }
+
+  if (result.status === "unsupported") {
+    const title = [
+      "IPv6",
+      "无 IPv6（该平台端点无 AAAA 记录，不计入解锁分母）",
+      extraTitle,
+      result.detail,
+      result.at ? new Date(result.at * 1000).toLocaleString("zh-CN") : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <span className="streaming-pill is-unsupported" title={title}>
+        <span className="streaming-unsupported-text">无 IPv6</span>
       </span>
     );
   }
@@ -149,17 +195,27 @@ function CombinedStatusCell({
     );
   }
 
-  const hasV4 = Boolean(v4 && v4.status !== "error");
-  const hasV6 = Boolean(v6 && v6.status !== "error");
+  const hasV4 = hasOutcome(v4);
+  const hasV6 = hasOutcome(v6);
 
   if (!hasV4 && !hasV6) {
+    // Prefer the explicit 无 IPv6 over a bare — when one stack is unsupported.
+    const unsupported = isUnsupported(v6) ? v6 : isUnsupported(v4) ? v4 : undefined;
     return (
       <div className="streaming-stack-pair is-single">
-        <StatusPill result={v4 ?? v6} />
+        <StatusPill result={unsupported ?? v4 ?? v6} />
       </div>
     );
   }
   if (hasV4 && !hasV6) {
+    if (isUnsupported(v6)) {
+      return (
+        <div className="streaming-stack-pair">
+          <StatusPill result={v4} stackTag="v4" />
+          <StatusPill result={v6} />
+        </div>
+      );
+    }
     return (
       <div className="streaming-stack-pair is-single">
         <StatusPill result={v4} stackTag="v4" />
@@ -167,6 +223,14 @@ function CombinedStatusCell({
     );
   }
   if (!hasV4 && hasV6) {
+    if (isUnsupported(v4)) {
+      return (
+        <div className="streaming-stack-pair">
+          <StatusPill result={v4} />
+          <StatusPill result={v6} stackTag="v6" />
+        </div>
+      );
+    }
     return (
       <div className="streaming-stack-pair is-single">
         <StatusPill result={v6} stackTag="v6" />
@@ -303,11 +367,14 @@ export function StreamingPanel() {
         : prev,
     );
 
-  const countUnlockedForServer = (serverId: number) => {
+  const countForServer = (serverId: number) => {
     let unlocked = 0;
+    let total = 0;
     for (const service of activeServices) {
       const v4 = latestMap.get(resultKey(serverId, service, "ipv4"));
       const v6 = latestMap.get(resultKey(serverId, service, "ipv6"));
+      if (!countsTowardTotal(v4, v6, stackView)) continue;
+      total++;
       const isOk = (item?: StreamingResult) =>
         item?.status === "unlocked" || item?.status === "originals";
       const ok =
@@ -318,7 +385,7 @@ export function StreamingPanel() {
             : isOk(v4) || isOk(v6);
       if (ok) unlocked++;
     }
-    return unlocked;
+    return { unlocked, total };
   };
 
   return (
@@ -498,8 +565,9 @@ export function StreamingPanel() {
               </thead>
               <tbody>
                 {filteredServers.map((server) => {
-                  const unlockedCount = countUnlockedForServer(server.id);
-                  const ratio = activeServices.length ? unlockedCount / activeServices.length : 0;
+                  const { unlocked: unlockedCount, total: totalCount } = countForServer(server.id);
+                  const excludedCount = activeServices.length - totalCount;
+                  const ratio = totalCount ? unlockedCount / totalCount : 0;
                   const scoreTone = ratio >= 0.7 ? "is-high" : ratio >= 0.4 ? "is-mid" : "is-low";
                   return (
                     <tr key={server.id}>
@@ -509,8 +577,11 @@ export function StreamingPanel() {
                           <span className="streaming-server-title" title={server.name}>
                             {server.name}
                           </span>
-                          <span className={`streaming-score-badge ${scoreTone}`} title={`已解锁 ${unlockedCount} / ${activeServices.length} 项`}>
-                            {unlockedCount}/{activeServices.length}
+                          <span
+                            className={`streaming-score-badge ${scoreTone}`}
+                            title={`已解锁 ${unlockedCount} / ${totalCount} 项${excludedCount > 0 ? `（${excludedCount} 项无 IPv6 不计入）` : ""}`}
+                          >
+                            {unlockedCount}/{totalCount}
                           </span>
                         </div>
                       </td>
@@ -547,6 +618,10 @@ export function StreamingPanel() {
           <span className="streaming-legend-item">
             <i className="streaming-dot is-blocked" />
             红底 ✕ = 平台封锁
+          </span>
+          <span className="streaming-legend-item">
+            <i className="streaming-dot is-unsupported" />
+            灰底「无 IPv6」= 平台端点无 AAAA 记录，不计入解锁分母
           </span>
           <span className="streaming-legend-item">
             <i className="streaming-dot is-muted" />

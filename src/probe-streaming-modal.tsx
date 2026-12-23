@@ -13,6 +13,10 @@ import {
 export type ProbeStreamingStackMode = "dual" | "ipv4" | "ipv6";
 
 export interface ProbeStreamingStack {
+  // "unlocked" | "originals" | "blocked" | "error" | "unsupported".
+  // "unsupported": the platform endpoint has no AAAA record (no IPv6), e.g.
+  // TikTok / Prime Video / Bilibili on IPv6. Shown as 无 IPv6 in neutral
+  // grey and excluded from the unlocked-count denominator.
   status: string;
   region?: string;
   detail?: string;
@@ -45,11 +49,46 @@ function isUnlockLike(status?: string): boolean {
   return status === "unlocked" || status === "originals";
 }
 
+function isUnsupported(state?: ProbeStreamingStack): boolean {
+  return state?.status === "unsupported";
+}
+
+/** A real probe outcome (unlocked / originals / blocked), not error/unsupported/missing. */
+function hasOutcome(state?: ProbeStreamingStack): boolean {
+  return Boolean(state && state.status !== "error" && state.status !== "unsupported");
+}
+
 function pickEntryForView(item: ProbeStreamingEntry | undefined, view: StackView): ProbeStreamingStack | undefined {
   if (!item) return undefined;
   if (view === "ipv4") return item.ipv4 ?? (!item.ipv6 ? item : undefined);
-  if (view === "ipv6") return item.ipv6;
+  if (view === "ipv6") return item.ipv6 ?? (!item.ipv4 ? item : undefined);
   return item;
+}
+
+/**
+ * Whether a service counts toward the unlocked denominator in this view.
+ * Unsupported (no IPv6) never counts on its own stack; in the dual view it
+ * only drops out when no stack produced a testable result — if the other
+ * stack errored, that failure still counts. A missing entry still counts
+ * (shown as —), matching the previous behaviour.
+ */
+function countsTowardTotal(item: ProbeStreamingEntry | undefined, view: StackView): boolean {
+  if (!item) return true;
+  if (view !== "both") return !isUnsupported(pickEntryForView(item, view));
+  const present = [item.ipv4, item.ipv6].filter(
+    (state): state is ProbeStreamingStack => Boolean(state),
+  );
+  if (present.length === 0) return !isUnsupported(item);
+  return !present.every((state) => isUnsupported(state));
+}
+
+function isUnlockedForView(item: ProbeStreamingEntry | undefined, view: StackView): boolean {
+  if (!item) return false;
+  if (view !== "both") return isUnlockLike(pickEntryForView(item, view)?.status);
+  if (item.ipv4 || item.ipv6) {
+    return isUnlockLike(item.ipv4?.status) || isUnlockLike(item.ipv6?.status);
+  }
+  return isUnlockLike(item.status);
 }
 
 function hasDualStackData(items: Array<ProbeStreamingEntry | undefined>): boolean {
@@ -72,6 +111,21 @@ function renderSinglePill(
       <span className={`${compactClass} is-unavailable`} title={title}>
         {stackTag && stackTag !== "4·6" ? <em className="probe-stream-stack-tag">{stackTag}</em> : null}
         <span>—</span>
+      </span>
+    );
+  }
+  if (state.status === "unsupported") {
+    const title = [
+      "IPv6",
+      serviceName,
+      "无 IPv6（该平台端点无 AAAA 记录，不计入解锁分母）",
+      state.detail,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <span className={`${compactClass} is-unsupported`} title={title}>
+        <span>无 IPv6</span>
       </span>
     );
   }
@@ -128,7 +182,7 @@ function PublicDualStatusPill({
     return renderSinglePill(item.service, item.ipv4 ?? (!item.ipv6 ? item : undefined), undefined, compactClass);
   }
   if (stackView === "ipv6") {
-    return renderSinglePill(item.service, item.ipv6, undefined, compactClass);
+    return renderSinglePill(item.service, item.ipv6 ?? (!item.ipv4 ? item : undefined), undefined, compactClass);
   }
 
   const v4 = item.ipv4;
@@ -136,11 +190,35 @@ function PublicDualStatusPill({
   if (!v4 && !v6) {
     return renderSinglePill(item.service, item, undefined, compactClass);
   }
-  const hasV4 = Boolean(v4 && v4.status !== "error");
-  const hasV6 = Boolean(v6 && v6.status !== "error");
-  if (!hasV4 && !hasV6) return renderSinglePill(item.service, v4 ?? v6, undefined, compactClass);
-  if (hasV4 && !hasV6) return renderSinglePill(item.service, v4, "v4", compactClass);
-  if (!hasV4 && hasV6) return renderSinglePill(item.service, v6, "v6", compactClass);
+  const hasV4 = hasOutcome(v4);
+  const hasV6 = hasOutcome(v6);
+  if (!hasV4 && !hasV6) {
+    // Prefer the explicit 无 IPv6 over a bare — when one stack is unsupported.
+    const unsupported = isUnsupported(v6) ? v6 : isUnsupported(v4) ? v4 : undefined;
+    return renderSinglePill(item.service, unsupported ?? v4 ?? v6, undefined, compactClass);
+  }
+  if (hasV4 && !hasV6) {
+    if (isUnsupported(v6)) {
+      return (
+        <span className="probe-stream-stack-pair">
+          {renderSinglePill(item.service, v4, "v4", compactClass)}
+          {renderSinglePill(item.service, v6, undefined, compactClass)}
+        </span>
+      );
+    }
+    return renderSinglePill(item.service, v4, "v4", compactClass);
+  }
+  if (!hasV4 && hasV6) {
+    if (isUnsupported(v4)) {
+      return (
+        <span className="probe-stream-stack-pair">
+          {renderSinglePill(item.service, v4, undefined, compactClass)}
+          {renderSinglePill(item.service, v6, "v6", compactClass)}
+        </span>
+      );
+    }
+    return renderSinglePill(item.service, v6, "v6", compactClass);
+  }
 
   const r4 = resolveStreamingRegion(v4!.region);
   const r6 = resolveStreamingRegion(v6!.region);
@@ -175,11 +253,11 @@ export function ProbeStreamingGrid({
   );
 
   const hasV4Data = useMemo(
-    () => ordered.some((item) => Boolean(item.ipv4 && item.ipv4.status !== "error")),
+    () => ordered.some((item) => hasOutcome(item.ipv4)),
     [ordered],
   );
   const hasV6Data = useMemo(
-    () => ordered.some((item) => Boolean(item.ipv6 && item.ipv6.status !== "error")),
+    () => ordered.some((item) => hasOutcome(item.ipv6)),
     [ordered],
   );
   const defaultSingleStack: "ipv4" | "ipv6" =
@@ -199,6 +277,9 @@ export function ProbeStreamingGrid({
   const fullCount = activeStates.filter((s) => s?.status === "unlocked").length;
   const origCount = activeStates.filter((s) => s?.status === "originals").length;
   const blockedCount = activeStates.filter((s) => s?.status === "blocked").length;
+  // 无 IPv6 (unsupported) platforms are not the node's fault: drop them from
+  // the denominator so e.g. 7 unlocked of 7 supported reads 7/7, not 7/10.
+  const totalCount = activeStates.filter((s) => !isUnsupported(s)).length;
 
   return (
     <section
@@ -239,14 +320,19 @@ export function ProbeStreamingGrid({
           ) : null}
           <span
             className={`probe-detail-streaming-summary${
-              fullCount + origCount === ordered.length
+              totalCount > 0 && fullCount + origCount === totalCount
                 ? " is-full"
                 : fullCount + origCount > 0
                   ? " is-partial"
                   : " is-none"
             }`}
+            title={
+              ordered.length > totalCount
+                ? `${ordered.length - totalCount} 项无 IPv6 不计入分母`
+                : undefined
+            }
           >
-            已解锁 {fullCount + origCount} / {ordered.length}
+            已解锁 {fullCount + origCount} / {totalCount}
           </span>
           {origCount > 0 ? (
             <span className="probe-detail-streaming-summary is-originals-count">
@@ -268,7 +354,15 @@ export function ProbeStreamingGrid({
           const isUnlocked = active?.status === "unlocked";
           const isOrig = active?.status === "originals";
           const isBlocked = active?.status === "blocked";
-          const tileTone = isUnlocked ? "unlocked" : isOrig ? "originals" : isBlocked ? "blocked" : "unavailable";
+          const tileTone = isUnlocked
+            ? "unlocked"
+            : isOrig
+              ? "originals"
+              : isBlocked
+                ? "blocked"
+                : isUnsupported(active)
+                  ? "unsupported"
+                  : "unavailable";
           if (variant === "panel") {
             return (
               <div key={item.service} className={`probe-stream-tile is-${tileTone}`}>
@@ -344,16 +438,20 @@ export function ProbeStreamingModal({
           allItems.push(item);
         }
         const displayName = showName && server.name?.trim() ? server.name.trim() : `节点 #${idx + 1}`;
-        const unlockedCount = list.filter((item) => {
-          const st = pickEntryForView(item, stackView);
-          return isUnlockLike(st?.status);
-        }).length;
+        const unlockedCount = list.filter((item) => isUnlockedForView(item, stackView)).length;
+        // Services this node reports as 无 IPv6 (unsupported) in this view
+        // drop out of its denominator; services it does not report at all
+        // still count (shown as —).
+        const unsupportedCount = list.filter(
+          (item) => !countsTowardTotal(item, stackView),
+        ).length;
         return {
           key: `${displayName}-${idx}`,
           server,
           displayName,
           byService,
           unlockedCount,
+          unsupportedCount,
           hasData: list.length > 0,
         };
       })
@@ -363,11 +461,15 @@ export function ProbeStreamingModal({
     const orderedServices = Array.from(serviceSet).sort(
       (a, b) => (rank.get(a) ?? 99) - (rank.get(b) ?? 99),
     );
-    const unlockedNodes = rawRows.filter((row) => row.unlockedCount > 0).length;
+    const rowsWithTotals = rawRows.map((row) => ({
+      ...row,
+      totalCount: Math.max(0, orderedServices.length - row.unsupportedCount),
+    }));
+    const unlockedNodes = rowsWithTotals.filter((row) => row.unlockedCount > 0).length;
 
     return {
       services: orderedServices,
-      rows: rawRows,
+      rows: rowsWithTotals,
       totalUnlockedNodes: unlockedNodes,
       anyDual: hasDualStackData(allItems),
     };
@@ -503,7 +605,7 @@ export function ProbeStreamingModal({
                   </thead>
                   <tbody>
                     {filteredRows.map((row) => {
-                      const ratio = services.length > 0 ? row.unlockedCount / services.length : 0;
+                      const ratio = row.totalCount > 0 ? row.unlockedCount / row.totalCount : 0;
                       const scoreTone =
                         row.unlockedCount === 0
                           ? "is-none"
@@ -523,9 +625,9 @@ export function ProbeStreamingModal({
                               </span>
                               <span
                                 className={`probe-streaming-score ${scoreTone}`}
-                                title={`已解锁 ${row.unlockedCount} / ${services.length} 项`}
+                                title={`已解锁 ${row.unlockedCount} / ${row.totalCount} 项${row.unsupportedCount > 0 ? `（${row.unsupportedCount} 项无 IPv6 不计入）` : ""}`}
                               >
-                                {row.unlockedCount}/{services.length}
+                                {row.unlockedCount}/{row.totalCount}
                               </span>
                             </div>
                           </td>
@@ -543,7 +645,7 @@ export function ProbeStreamingModal({
 
               <div className="probe-streaming-mobile-list">
                 {filteredRows.map((row) => {
-                  const ratio = services.length > 0 ? row.unlockedCount / services.length : 0;
+                  const ratio = row.totalCount > 0 ? row.unlockedCount / row.totalCount : 0;
                   const scoreTone =
                     row.unlockedCount === 0 ? "is-none" : ratio >= 0.7 ? "is-high" : "is-mid";
                   return (
@@ -556,8 +658,11 @@ export function ProbeStreamingModal({
                           />
                           <strong>{row.displayName}</strong>
                         </div>
-                        <span className={`probe-streaming-score ${scoreTone}`}>
-                          {row.unlockedCount}/{services.length}
+                        <span
+                          className={`probe-streaming-score ${scoreTone}`}
+                          title={`已解锁 ${row.unlockedCount} / ${row.totalCount} 项${row.unsupportedCount > 0 ? `（${row.unsupportedCount} 项无 IPv6 不计入）` : ""}`}
+                        >
+                          {row.unlockedCount}/{row.totalCount}
                         </span>
                       </div>
                       <div className="probe-streaming-mobile-grid">
@@ -572,7 +677,14 @@ export function ProbeStreamingModal({
                                 ? "originals"
                                 : active?.status === "blocked"
                                   ? "blocked"
-                                  : "unavailable";
+                                  : isUnsupported(active) ||
+                                      (stackView === "both" &&
+                                        item &&
+                                        !hasOutcome(item.ipv4) &&
+                                        !hasOutcome(item.ipv6) &&
+                                        (isUnsupported(item.ipv4) || isUnsupported(item.ipv6)))
+                                    ? "unsupported"
+                                    : "unavailable";
                           return (
                             <div
                               key={service}
@@ -608,6 +720,9 @@ export function ProbeStreamingModal({
           </span>
           <span className="probe-streaming-legend">
             <i className="probe-streaming-dot is-blocked" /> ✕ 地区封锁
+          </span>
+          <span className="probe-streaming-legend">
+            <i className="probe-streaming-dot is-unsupported" /> 无 IPv6（平台无 AAAA，不计入分母）
           </span>
           <span className="probe-streaming-legend">
             <i className="probe-streaming-dot is-unavailable" /> — 不可用 / 未检测

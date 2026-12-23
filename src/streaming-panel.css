@@ -518,6 +518,25 @@
   border-color: rgba(148, 163, 184, 0.16);
 }
 
+/* Unsupported (platform endpoint has no AAAA): neutral grey, more legible
+   than the unavailable dash but never the blocked red. */
+.streaming-pill.is-unsupported {
+  color: #64748b;
+  background: rgba(100, 116, 139, 0.1);
+  border-color: rgba(100, 116, 139, 0.28);
+}
+
+:root[data-theme="dark"] .streaming-pill.is-unsupported {
+  color: rgba(203, 213, 225, 0.78);
+  background: rgba(148, 163, 184, 0.1);
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+.streaming-unsupported-text {
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+
 .streaming-dash {
   font-size: 12px;
 }
@@ -555,6 +574,11 @@
 .streaming-dot.is-unlocked { background: #34d399; }
 .streaming-dot.is-blocked { background: #fb7185; }
 .streaming-dot.is-muted { background: #64748b; }
+.streaming-dot.is-unsupported {
+  background: transparent;
+  border: 1.5px solid #94a3b8;
+  box-sizing: border-box;
+}
 
 @media (max-width: 680px) {
   .streaming-toolbar {

@@ -60,3 +60,12 @@ it("capsule shows the winning API quote with its source", async () => {
   expect(await screen.findByText(/竞速胜出/)).toBeTruthy();
   expect(screen.getByText(/《紫罗兰永恒花园》/)).toBeTruthy();
 });
+
+it("ships 100 unique short built-in quotes with sources", () => {
+  expect(BUILTIN_HITOKOTO_QUOTES).toHaveLength(100);
+  expect(new Set(BUILTIN_HITOKOTO_QUOTES.map((q) => q.text)).size).toBe(100);
+  for (const q of BUILTIN_HITOKOTO_QUOTES) {
+    expect(q.text.length).toBeLessThanOrEqual(30);
+    expect(q.from.length).toBeGreaterThan(0);
+  }
+});

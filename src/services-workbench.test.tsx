@@ -456,12 +456,12 @@ describe("service management workbench", () => {
     expect(get.mock.calls.some(([path]) => path.includes("reveal-token"))).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "列表视图" }));
-    expect(screen.getByText("展示额度 20.0 GB")).toBeInTheDocument();
+    expect(screen.getByText("额度 20.0 GB")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name }));
     const edit = screen.getByRole("dialog", { name: "Edge Hong Kong 流量展示额度" });
     fireEvent.change(within(edit).getByRole("spinbutton", { name: /流量展示额度（GB）/ }), { target: { value: "" } });
     fireEvent.click(within(edit).getByRole("button", { name: "保存展示额度" }));
-    await waitFor(() => expect(screen.queryByText("展示额度 20.0 GB")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("额度 20.0 GB")).not.toBeInTheDocument());
     expect(screen.queryByText("未设展示额度")).not.toBeInTheDocument();
     expect(patch).toHaveBeenLastCalledWith("/api/admin/remote-servers/update", { id: onlineServer.id, traffic_limit: 0 });
   });

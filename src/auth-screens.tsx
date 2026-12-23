@@ -459,31 +459,77 @@ function ProbeWelcomeCard({ title, logoUrl }: { title: string; logoUrl?: string 
   );
 }
 
+const OFFICIAL_HITOKOTO_API = "https://v1.hitokoto.cn/";
+
+// Built-in fallback quotes (Kyoto Animation) so the capsule never disappears
+// when both the configured API and the official endpoint are unreachable.
+export const BUILTIN_HITOKOTO_QUOTES: { text: string; from: string }[] = [
+  { text: "我对普通的人类没有兴趣。", from: "凉宫春日的忧郁" },
+  { text: "我很好奇！", from: "冰菓" },
+  { text: "只要是客人的愿望，无论身在何处都能到达。", from: "紫罗兰永恒花园" },
+  { text: "我想变得特别。", from: "吹响吧！上低音号" },
+  { text: "能哭的地方，只有厕所和爸爸的怀里。", from: "CLANNAD" },
+  { text: "爆裂吧现实！粉碎吧精神！放逐这个世界！", from: "中二病也要谈恋爱" },
+  { text: "我只游自由泳。", from: "Free!" },
+  { text: "放学后的茶会，是我们最重要的时间。", from: "轻音少女" },
+];
+
+type HitokotoQuote = { text: string; from: string };
+
+async function fetchHitokotoQuote(url: string, signal: AbortSignal): Promise<HitokotoQuote> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`hitokoto ${res.status}`);
+  const raw = await res.text();
+  let data: { hitokoto?: unknown; text?: unknown; from?: unknown; from_who?: unknown };
+  try { data = JSON.parse(raw); } catch { data = { hitokoto: raw.trim() }; }
+  const text = typeof data.hitokoto === "string" ? data.hitokoto.trim() : typeof data.text === "string" ? data.text.trim() : "";
+  if (!text) throw new Error("hitokoto empty");
+  const from = typeof data.from === "string" && data.from ? data.from : typeof data.from_who === "string" ? data.from_who : "";
+  return { text, from };
+}
+
+// Race the configured API against the official endpoint; first success wins.
+// A single slow/failing source (e.g. a CDN edge returning 522) no longer
+// hides the capsule.
+export async function raceHitokotoQuotes(apiUrl: string): Promise<HitokotoQuote> {
+  const urls = [...new Set([apiUrl, OFFICIAL_HITOKOTO_API].filter(Boolean))];
+  const controllers = urls.map(() => new AbortController());
+  const timers = controllers.map((controller) => setTimeout(() => controller.abort(), 6000));
+  try {
+    return await new Promise<HitokotoQuote>((resolve, reject) => {
+      let failures = 0;
+      urls.forEach((url, index) => {
+        fetchHitokotoQuote(url, controllers[index].signal).then(resolve, () => {
+          failures += 1;
+          if (failures === urls.length) reject(new Error("hitokoto unavailable"));
+        });
+      });
+    });
+  } finally {
+    timers.forEach(clearTimeout);
+    controllers.forEach((controller) => controller.abort());
+  }
+}
+
 function ProbeHitokotoBar({ apiUrl }: { apiUrl: string }) {
-  const [text, setText] = useState("");
-  const [from, setFrom] = useState("");
+  const builtinIndex = useRef(Math.floor(Math.random() * BUILTIN_HITOKOTO_QUOTES.length));
+  const loadSeq = useRef(0);
+  const [quote, setQuote] = useState<HitokotoQuote>(() => BUILTIN_HITOKOTO_QUOTES[builtinIndex.current]);
   const load = () => {
-    fetch(apiUrl)
-      .then(async (res) => {
-        if (!res.ok) return null;
-        const raw = await res.text();
-        try { return JSON.parse(raw); } catch { return { hitokoto: raw.trim() }; }
-      })
-      .then((data) => {
-        if (!data) return;
-        const hitokoto = typeof data.hitokoto === "string" ? data.hitokoto : typeof data.text === "string" ? data.text : "";
-        if (hitokoto) {
-          setText(hitokoto);
-          setFrom(typeof data.from === "string" ? data.from : typeof data.from_who === "string" ? data.from_who : "");
-        }
-      })
-      .catch(() => {});
+    const seq = ++loadSeq.current;
+    raceHitokotoQuotes(apiUrl).then(
+      (next) => { if (loadSeq.current === seq) setQuote(next); },
+      () => {
+        if (loadSeq.current !== seq) return;
+        builtinIndex.current = (builtinIndex.current + 1) % BUILTIN_HITOKOTO_QUOTES.length;
+        setQuote(BUILTIN_HITOKOTO_QUOTES[builtinIndex.current]);
+      },
+    );
   };
   useEffect(load, [apiUrl]);
-  if (!text) return null;
   return (
     <button type="button" className="public-probe-hitokoto" title="点击换一句" onClick={load}>
-      {text}{from ? <span> —— {from}</span> : null}
+      {quote.text}{quote.from ? <span> —— 《{quote.from}》</span> : null}
     </button>
   );
 }

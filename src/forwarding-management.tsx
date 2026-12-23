@@ -303,6 +303,36 @@ interface ConfirmState {
   run: () => Promise<void>;
 }
 
+interface TunnelDeleteImpact {
+  templates?: Array<{ name?: string; partner?: boolean }>;
+  forwards?: Array<{ name?: string; username?: string }>;
+  grants?: Array<{ username?: string; source_type?: string }>;
+  packages?: Array<{ name?: string; remaining_grants?: number }>;
+}
+
+function describeTunnelDeleteImpact(name: string, bidirectional: boolean, impact: TunnelDeleteImpact): string {
+  const forwards = impact.forwards ?? [];
+  const grants = impact.grants ?? [];
+  const packages = impact.packages ?? [];
+  const parts = [bidirectional ? `将同时删除“${name}”的正反两条隧道模板` : `将删除“${name}”`];
+  if (forwards.length) {
+    const names = forwards.slice(0, 8).map((f) => `“${f.name || "未命名转发"}”${f.username ? `（${f.username}）` : ""}`).join("、");
+    parts.push(`其下 ${forwards.length} 条转发将一并删除并清理各节点配置：${names}${forwards.length > 8 ? ` 等 ${forwards.length} 条` : ""}`);
+  } else {
+    parts.push("其下没有转发");
+  }
+  if (grants.length) {
+    const users = [...new Set(grants.map((g) => g.username).filter(Boolean))].join("、");
+    parts.push(`${grants.length} 份用户分配（${users}）将一并撤销`);
+  }
+  if (packages.length) {
+    const detail = packages.map((pkg) => `“${pkg.name || "未命名套餐"}”${(pkg.remaining_grants ?? 0) > 0 ? `（保留其余 ${pkg.remaining_grants} 项转发授权）` : "（转发授权将清空，套餐保留）"}`).join("、");
+    parts.push(`套餐 ${detail} 中的该隧道授权将被移除`);
+  }
+  parts.push("此操作无法撤销");
+  return `${parts.join("；")}。`;
+}
+
 interface GrantDraft {
   username: string;
   tunnelID: string;
@@ -1105,30 +1135,24 @@ function AdminForwarding({ notify, currentUsername = "admin" }: { notify: Notify
     await load(true);
   };
 
-  const deleteTemplateGroup = (group: TunnelTemplateGroup) => {
-    if (group.isBidirectional) {
-      setConfirm({
-        title: "删除双向隧道模板",
-        description: `将同时删除“${group.name}”的正反两条隧道模板。存在转发时后端会拒绝删除，不会留下未托管配置。`,
-        confirmLabel: "确认删除",
-        run: async () => {
-          for (const template of group.templates) {
-            await api.delete(`/api/admin/tunnel-templates/${encodeURIComponent(resourceID(template))}`, undefined, { idempotencyKey: idempotencyKey() });
-          }
-          notify("双向隧道模板已删除");
-        },
-      });
-    } else {
-      setConfirm({
-        title: "删除隧道模板",
-        description: `将删除“${group.name}”。存在转发时后端会拒绝删除，不会留下未托管配置。`,
-        confirmLabel: "确认删除",
-        run: async () => {
-          await api.delete(`/api/admin/tunnel-templates/${encodeURIComponent(resourceID(group.primary))}`, undefined, { idempotencyKey: idempotencyKey() });
-          notify("隧道模板已删除");
-        },
-      });
+  const deleteTemplateGroup = async (group: TunnelTemplateGroup) => {
+    let impact: TunnelDeleteImpact;
+    try {
+      const data = await api.get<{ impact?: TunnelDeleteImpact }>(`/api/admin/tunnel-templates/${encodeURIComponent(resourceID(group.primary))}/delete-impact`);
+      impact = data.impact ?? {};
+    } catch (reason) {
+      notify(reason instanceof Error ? `删除影响检查失败：${reason.message}` : "删除影响检查失败", "error");
+      return;
     }
+    setConfirm({
+      title: group.isBidirectional ? "删除双向隧道模板" : "删除隧道模板",
+      description: describeTunnelDeleteImpact(group.name, group.isBidirectional, impact),
+      confirmLabel: "确认删除",
+      run: async () => {
+        await api.delete(`/api/admin/tunnel-templates/${encodeURIComponent(resourceID(group.primary))}`, undefined, { idempotencyKey: idempotencyKey() });
+        notify(group.isBidirectional ? "双向隧道模板已删除" : "隧道模板已删除");
+      },
+    });
   };
 
   const runForwardAction = async (forward: ForwardRule, action: "suspend" | "resume" | "retry") => {

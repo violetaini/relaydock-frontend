@@ -584,6 +584,12 @@ describe("administrator tunnel composition", () => {
       ] } as T;
       if (path === "/api/admin/users") return { users: [] } as T;
       if (path === "/api/admin/forwards") return { forwards: [] } as T;
+      if (path.endsWith("/delete-impact")) return { impact: {
+        templates: [{ name: "港台" }, { name: "港台", partner: true }],
+        forwards: [{ name: "bestvmhk-tw", username: "alice" }],
+        grants: [{ username: "alice", source_type: "package" }],
+        packages: [{ name: "港台套餐", remaining_grants: 0 }],
+      } } as T;
       throw new Error(`unexpected GET ${path}`);
     });
 
@@ -671,17 +677,18 @@ describe("administrator tunnel composition", () => {
     const confirmDialog = await screen.findByRole("dialog", { name: "删除双向隧道模板" });
     expect(confirmDialog).toBeInTheDocument();
     expect(within(confirmDialog).getByText(/将同时删除“港台”的正反两条隧道模板/)).toBeInTheDocument();
+    expect(within(confirmDialog).getByText(/1 条转发将一并删除/)).toBeInTheDocument();
+    expect(within(confirmDialog).getByText(/bestvmhk-tw/)).toBeInTheDocument();
+    expect(within(confirmDialog).getByText(/1 份用户分配（alice）将一并撤销/)).toBeInTheDocument();
+    expect(within(confirmDialog).getByText(/港台套餐.*转发授权将清空，套餐保留/)).toBeInTheDocument();
 
     fireEvent.click(within(confirmDialog).getByRole("button", { name: "确认删除" }));
 
     await waitFor(() => {
+      // One cascade call: backend removes partner, forwards, grants, package refs.
+      expect(del).toHaveBeenCalledTimes(1);
       expect(del).toHaveBeenCalledWith(
         "/api/admin/tunnel-templates/tun_tw_hk",
-        undefined,
-        { idempotencyKey: expect.any(String) },
-      );
-      expect(del).toHaveBeenCalledWith(
-        "/api/admin/tunnel-templates/tun_hk_tw",
         undefined,
         { idempotencyKey: expect.any(String) },
       );

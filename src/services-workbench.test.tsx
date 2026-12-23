@@ -456,7 +456,7 @@ describe("service management workbench", () => {
     fireEvent.change(value, { target: { value: "20" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "保存展示额度" }));
     await waitFor(() => expect(screen.getByRole("meter", { name: "Edge Hong Kong 流量展示额度使用比例" })).toHaveAttribute("aria-valuetext", "已使用展示额度的 125.0%"));
-    expect(patch).toHaveBeenCalledWith("/api/admin/remote-servers/update", { id: onlineServer.id, traffic_limit: 20 * 1024 ** 3 });
+    expect(patch).toHaveBeenCalledWith("/api/admin/remote-servers/update", { id: onlineServer.id, traffic_limit: 20 * 1024 ** 3, traffic_stats_mode: "both" });
     expect(notify).toHaveBeenCalledWith("流量展示额度已保存");
     expect(get.mock.calls.some(([path]) => path.includes("reveal-token"))).toBe(false);
 
@@ -465,10 +465,11 @@ describe("service management workbench", () => {
     fireEvent.click(screen.getByRole("button", { name }));
     const edit = screen.getByRole("dialog", { name: "Edge Hong Kong 流量展示额度" });
     fireEvent.change(within(edit).getByRole("spinbutton", { name: /流量展示额度（GB）/ }), { target: { value: "" } });
+    fireEvent.change(within(edit).getByRole("combobox", { name: /计费方式/ }), { target: { value: "max" } });
     fireEvent.click(within(edit).getByRole("button", { name: "保存展示额度" }));
     await waitFor(() => expect(screen.queryByText("额度 20.0 GB")).not.toBeInTheDocument());
     expect(screen.queryByText("未设展示额度")).not.toBeInTheDocument();
-    expect(patch).toHaveBeenLastCalledWith("/api/admin/remote-servers/update", { id: onlineServer.id, traffic_limit: 0 });
+    expect(patch).toHaveBeenLastCalledWith("/api/admin/remote-servers/update", { id: onlineServer.id, traffic_limit: 0, traffic_stats_mode: "max" });
   });
 
   it("never falls back to unselected online servers when an offline server is selected", async () => {

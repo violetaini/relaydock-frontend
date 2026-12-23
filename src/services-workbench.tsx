@@ -3025,8 +3025,8 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
     <Surface style={style} data-server-id={server.id} onPointerDown={onDragPointerDown} title="长按可拖动排序" className={`service-card ${connected ? "is-online" : "is-offline"} ${checked ? "is-selected" : ""} ${dragging ? "is-dragging" : ""}`}>
       <div className="service-card-head">
         <label className="service-select" title="选择服务器"><input type="checkbox" checked={checked} onChange={(event) => onCheck(event.target.checked)} aria-label={`选择 ${server.name}`} /></label>
-        <span className={`service-server-icon ${connected ? "is-online" : ""}`}>{connected ? <Wifi size={19} /> : <WifiOff size={19} />}</span>
-        <div className="service-card-title"><strong><span className="service-country" title={server.country_code || "地区未知"}><CountryFlag countryCode={server.country_code} /></span><span className="service-country-name">{server.name}</span></strong>{server.domain ? <small>{server.domain}</small> : null}</div>
+        <div className="service-card-identity"><span className={`service-server-icon ${connected ? "is-online" : ""}`}>{connected ? <Wifi size={19} /> : <WifiOff size={19} />}</span>
+        <div className="service-card-title"><strong><span className="service-country" title={server.country_code || "地区未知"}><CountryFlag countryCode={server.country_code} /></span><span className="service-country-name">{server.name}</span></strong>{server.domain ? <small>{server.domain}</small> : null}</div></div>
         <Badge tone={connected ? "good" : statusTone(server.status)}>{connected ? "在线" : "离线"}</Badge>
       </div>
       <div className="service-badges">

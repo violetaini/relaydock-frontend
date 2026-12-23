@@ -76,6 +76,11 @@ export interface TunnelHop {
   status?: string;
   strategy?: TunnelHopStrategy;
   members?: TunnelHopMember[];
+  // Flat member-row shape (one row per member, grouped by position).
+  member_index?: number;
+  priority?: number;
+  weight?: number;
+  connect_host?: string;
 }
 
 export interface RouteHopMember { id: number; name: string; status?: string; weight: number; priority: number; host?: string }
@@ -217,6 +222,9 @@ interface ForwardHopMember extends ForwardEndpoint {
 
 interface ForwardHop {
   position?: number;
+  member_index?: number;
+  priority?: number;
+  weight?: number;
   server_id?: number;
   server_name?: string;
   host?: string;
@@ -442,8 +450,15 @@ function routeHops(template: TunnelTemplate | undefined, servers: RemoteServer[]
   if (!template) return [];
   const serverMap = new Map(servers.map((server) => [server.id, server]));
   if (Array.isArray(template.hops) && template.hops.length) {
+    const seenPositions = new Set<number>();
     return [...template.hops]
-      .sort((left, right) => Number(left.position ?? 0) - Number(right.position ?? 0))
+      .sort((left, right) => Number(left.position ?? 0) - Number(right.position ?? 0) || Number(left.member_index ?? 0) - Number(right.member_index ?? 0))
+      .filter((hop) => {
+        const position = Number(hop.position ?? 0);
+        if (seenPositions.has(position)) return false;
+        seenPositions.add(position);
+        return true;
+      })
       .map((hop) => ({
         id: hop.server_id,
         name: hop.server_name || hop.name || serverMap.get(hop.server_id)?.name || `服务器 #${hop.server_id}`,
@@ -470,14 +485,29 @@ export function routeHopGroups(template: TunnelTemplate | undefined, servers: Re
     host: m.connect_host || serverMap.get(m.server_id)?.ip_address || serverMap.get(m.server_id)?.domain || undefined,
   });
   if (Array.isArray(template.hops) && template.hops.length) {
-    return [...template.hops]
-      .sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
-      .map((hop) => {
-        const members = (hop.members?.length ? hop.members : [{ server_id: hop.server_id, server_name: hop.server_name || hop.name, status: hop.status, weight: 1 }])
+    // Hops may arrive grouped (one row per position with members[]) or flat
+    // (one row per member, same position + member_index). Group by position
+    // either way so parallel members never render as serial hops.
+    const byPosition = new Map<number, TunnelHop[]>();
+    for (const hop of template.hops) {
+      const position = Number(hop.position ?? 0);
+      byPosition.set(position, [...(byPosition.get(position) ?? []), hop]);
+    }
+    return [...byPosition.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, rows]) => {
+        const sortedRows = [...rows].sort((a, b) => Number(a.member_index ?? 0) - Number(b.member_index ?? 0));
+        const seen = new Set<number>();
+        const members = sortedRows
+          .flatMap((hop) => hop.members?.length
+            ? hop.members
+            : [{ server_id: hop.server_id, server_name: hop.server_name || hop.name, status: hop.status, weight: hop.weight ?? 1, priority: hop.priority ?? hop.member_index ?? 0, connect_host: hop.connect_host }])
+          .filter((m) => (seen.has(m.server_id) ? false : (seen.add(m.server_id), true)))
           .map(memberOf)
           .sort((a, b) => a.priority - b.priority);
-        const strategy: TunnelHopStrategy = hop.strategy && hop.strategy !== "single" && members.length > 1
-          ? hop.strategy
+        const declared = sortedRows.map((hop) => hop.strategy).find((s) => s && s !== "single");
+        const strategy: TunnelHopStrategy = declared && members.length > 1
+          ? declared
           : members.length > 1 ? "failover" : "single";
         return { strategy, members };
       });
@@ -1427,8 +1457,49 @@ export function routeLineHops(template: TunnelTemplate | undefined, servers: Rem
   }));
 }
 
-export function forwardRouteLineHops(template: TunnelTemplate, entries: Array<{ name?: string }>) {
+export function forwardRouteLineHops(
+  template: TunnelTemplate,
+  entries: Array<{ name?: string }>,
+  forwardHops?: ForwardHop[],
+) {
   const hops = routeLineHops(template);
+  // The forward's own hops are flat member rows (position + member_index).
+  // When the template could not be matched (only a flat route placeholder)
+  // or does not describe this forward, group those rows by position so an
+  // exit/middle failover group renders as a frame, not serial hops.
+  if (forwardHops?.length) {
+    const grouped = routeLineHops({
+      ...template,
+      route: undefined,
+      hops: forwardHops.map((hop) => ({
+        position: hop.position,
+        member_index: hop.member_index,
+        priority: hop.priority,
+        weight: hop.weight,
+        strategy: hop.strategy,
+        server_id: hop.server_id ?? 0,
+        server_name: hop.server_name,
+        connect_host: hop.connect_host,
+        members: hop.members?.map((m) => ({
+          server_id: m.server_id ?? 0,
+          server_name: m.server_name || m.name,
+          priority: m.priority,
+          weight: m.weight,
+          connect_host: m.connect_host,
+          status: m.status,
+        })),
+      })),
+    });
+    const flatNames = (list: typeof hops) => list.flatMap((h) => (h.members?.length ? h.members.map((m) => m.name) : [h.name]));
+    const templateNames = flatNames(hops);
+    const forwardNames = flatNames(grouped);
+    const templateGrouped = hops.some((h) => (h.members?.length ?? 0) > 1);
+    const forwardGrouped = grouped.some((h) => (h.members?.length ?? 0) > 1);
+    const describesForward = templateNames.length === forwardNames.length
+      && templateNames.every((name, i) => name === forwardNames[i]);
+    if (forwardGrouped && (!templateGrouped || !describesForward)) return grouped;
+    if (!hops.length) return grouped;
+  }
   const entryNames = entries.map((e) => e.name).filter((n): n is string => Boolean(n));
   if (entryNames.length > 1 && !hops.some((h) => (h.members?.length ?? 0) > 1)) {
     const rest = hops.filter((h) => !entryNames.includes(h.name));
@@ -3072,12 +3143,12 @@ function ForwardTable({ forwards, templates, servers = [], admin = false, onActi
     const entries = forwardEntries(forward, servers, templates);
     const entry = entries[0] ?? forwardEntry(forward, servers, templates);
     const route = forwardRoute(forward);
-    const template = forward.tunnel || templates.find((item) => sameID(resourceID(item), forward.tunnel_id)) || templates.find((item) => forward.tunnel_name && item.name === forward.tunnel_name) || (route.length ? { id: forward.grant_id, name: forward.tunnel_name || "", state: "active", route } : undefined);
+    const template = forward.tunnel || templates.find((item) => sameID(resourceID(item), forward.tunnel_id) || sameID(item.id, forward.tunnel_id)) || templates.find((item) => forward.tunnel_name && item.name === forward.tunnel_name) || (route.length ? { id: forward.grant_id, name: forward.tunnel_name || "", state: "active", route } : undefined);
     const rawTunnelName = forward.tunnel_name || template?.name || "";
     const isGrantPlaceholder = !rawTunnelName || rawTunnelName.startsWith("授权") || rawTunnelName.startsWith("grt_");
     const tunnelTitle = isGrantPlaceholder ? "" : rawTunnelName;
     const health = healthMap[String(id)];
-    return <tr key={String(id)}>{admin ? <td><strong>{forward.username || "-"}</strong></td> : null}<td className="fm-primary-cell"><strong>{forward.name}</strong>{state === "active" && entries.length ? <span className="fm-entry-list">{entries.map((item) => <span className="fm-entry-address" key={`${item.host}:${item.port}`}><small title={item.name || undefined}>{item.host}:{item.port}</small>{onCopy ? <button type="button" className="fm-entry-copy" aria-label={`复制入口 ${item.host}:${item.port}`} title={`复制 ${item.host}:${item.port}`} onClick={() => void onCopy(forward, item)}><Copy size={12} /></button> : null}</span>)}</span> : <small>入口尚未可用</small>}</td><td>{tunnelTitle ? <span>{tunnelTitle}</span> : null}{template ? <RouteLine hops={forwardRouteLineHops(template, entries)} /> : null}</td><td><span>{forward.target_type === "custom" || !forward.target_node_id ? (forward.target_host ? `${forward.target_host}:${forward.target_port}` : forward.target_name || "自定义目标") : (forward.target_node_name || forward.target_name || forward.target_host || `节点 #${forward.target_node_id || "-"}`)}</span><small className="fm-cell-note">{forward.target_type === "custom" || !forward.target_node_id ? "自定义目标 · TCP + UDP" : `TCP + UDP · ${forward.target_port || "节点服务端口"}`}</small></td><td><span>{formatBytes(forward.traffic_used_bytes)}</span><small className="fm-cell-note">{forward.speed_limit_mbps ? `${forward.speed_limit_mbps} Mbps` : "不限速"} · {forward.connection_limit ? `${forward.connection_limit} 连接` : "不限连接"}</small></td><td className="fm-cell-health">{state === "active" && entry.host && entry.port ? <button type="button" className={`fm-health-button ${health?.loading ? "is-loading" : health?.success ? "is-good" : health?.status === "error" ? "is-bad" : ""}`} disabled={health?.loading} title={formatHealthTooltip(health, entry.host, entry.port, entries)} onClick={() => { if (health?.segments && health.segments.length > 0) { setDiagForward(forward); } else { void probeForward(forward); } }}>{health?.loading ? <Spinner label="" /> : <Zap size={14} />}<span>{health?.loading ? "检测中" : health?.success ? `${Math.round(health.tunnel_latency || health.latency || 0)} ms` : health?.status === "error" ? "异常" : "测健康"}</span></button> : <span className="muted" title="入口尚未生效">-</span>}</td><td><Badge tone={stateTone(state)}>{stateLabel(state)}</Badge>{forward.effective_expires_at ? <small className="fm-cell-note">至 {displayDate(forward.effective_expires_at)}</small> : null}</td><td><div className="fm-row-actions">{onCopy ? <IconButton label={`复制 ${forward.name} 入口`} disabled={state !== "active" || !entry.host || !entry.port} onClick={() => void onCopy(forward)}><Copy size={18} /></IconButton> : null}{state === "active" && entry.host && entry.port ? <IconButton label={`链路诊断 ${forward.name}`} onClick={() => { setDiagForward(forward); if (!health || !health.segments) { void probeForward(forward); } }}><Activity size={18} /></IconButton> : null}{onEdit ? <IconButton label={`编辑 ${forward.name}`} onClick={() => onEdit(forward)}><Pencil size={18} /></IconButton> : null}{state === "active" ? <IconButton label={`暂停 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "suspend")}><CirclePause size={18} /></IconButton> : <IconButton label={`恢复 ${forward.name}`} disabled={sameID(workingID, id) || ["pending", "provisioning", "cleanup_pending"].includes(state)} onClick={() => void act(forward, "resume")}><CirclePlay size={18} /></IconButton>}{["error", "degraded"].includes(state) ? <IconButton label={`重试 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "retry")}><RefreshCw size={18} /></IconButton> : null}<IconButton label={`删除 ${forward.name}`} onClick={() => onDelete(forward)}><Trash2 size={18} /></IconButton></div></td></tr>;
+    return <tr key={String(id)}>{admin ? <td><strong>{forward.username || "-"}</strong></td> : null}<td className="fm-primary-cell"><strong>{forward.name}</strong>{state === "active" && entries.length ? <span className="fm-entry-list">{entries.map((item) => <span className="fm-entry-address" key={`${item.host}:${item.port}`}><small title={item.name || undefined}>{item.host}:{item.port}</small>{onCopy ? <button type="button" className="fm-entry-copy" aria-label={`复制入口 ${item.host}:${item.port}`} title={`复制 ${item.host}:${item.port}`} onClick={() => void onCopy(forward, item)}><Copy size={12} /></button> : null}</span>)}</span> : <small>入口尚未可用</small>}</td><td>{tunnelTitle ? <span>{tunnelTitle}</span> : null}{template ? <RouteLine hops={forwardRouteLineHops(template, entries, forward.hops)} /> : null}</td><td><span>{forward.target_type === "custom" || !forward.target_node_id ? (forward.target_host ? `${forward.target_host}:${forward.target_port}` : forward.target_name || "自定义目标") : (forward.target_node_name || forward.target_name || forward.target_host || `节点 #${forward.target_node_id || "-"}`)}</span><small className="fm-cell-note">{forward.target_type === "custom" || !forward.target_node_id ? "自定义目标 · TCP + UDP" : `TCP + UDP · ${forward.target_port || "节点服务端口"}`}</small></td><td><span>{formatBytes(forward.traffic_used_bytes)}</span><small className="fm-cell-note">{forward.speed_limit_mbps ? `${forward.speed_limit_mbps} Mbps` : "不限速"} · {forward.connection_limit ? `${forward.connection_limit} 连接` : "不限连接"}</small></td><td className="fm-cell-health">{state === "active" && entry.host && entry.port ? <button type="button" className={`fm-health-button ${health?.loading ? "is-loading" : health?.success ? "is-good" : health?.status === "error" ? "is-bad" : ""}`} disabled={health?.loading} title={formatHealthTooltip(health, entry.host, entry.port, entries)} onClick={() => { if (health?.segments && health.segments.length > 0) { setDiagForward(forward); } else { void probeForward(forward); } }}>{health?.loading ? <Spinner label="" /> : <Zap size={14} />}<span>{health?.loading ? "检测中" : health?.success ? `${Math.round(health.tunnel_latency || health.latency || 0)} ms` : health?.status === "error" ? "异常" : "测健康"}</span></button> : <span className="muted" title="入口尚未生效">-</span>}</td><td><Badge tone={stateTone(state)}>{stateLabel(state)}</Badge>{forward.effective_expires_at ? <small className="fm-cell-note">至 {displayDate(forward.effective_expires_at)}</small> : null}</td><td><div className="fm-row-actions">{onCopy ? <IconButton label={`复制 ${forward.name} 入口`} disabled={state !== "active" || !entry.host || !entry.port} onClick={() => void onCopy(forward)}><Copy size={18} /></IconButton> : null}{state === "active" && entry.host && entry.port ? <IconButton label={`链路诊断 ${forward.name}`} onClick={() => { setDiagForward(forward); if (!health || !health.segments) { void probeForward(forward); } }}><Activity size={18} /></IconButton> : null}{onEdit ? <IconButton label={`编辑 ${forward.name}`} onClick={() => onEdit(forward)}><Pencil size={18} /></IconButton> : null}{state === "active" ? <IconButton label={`暂停 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "suspend")}><CirclePause size={18} /></IconButton> : <IconButton label={`恢复 ${forward.name}`} disabled={sameID(workingID, id) || ["pending", "provisioning", "cleanup_pending"].includes(state)} onClick={() => void act(forward, "resume")}><CirclePlay size={18} /></IconButton>}{["error", "degraded"].includes(state) ? <IconButton label={`重试 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "retry")}><RefreshCw size={18} /></IconButton> : null}<IconButton label={`删除 ${forward.name}`} onClick={() => onDelete(forward)}><Trash2 size={18} /></IconButton></div></td></tr>;
   })}</tbody></table></div></Surface>}
   {diagForward ? <ForwardDiagnosticDialog forward={diagForward} entries={forwardEntries(diagForward, servers, templates)} health={healthMap[String(resourceID(diagForward))]} onClose={() => setDiagForward(null)} onRecheck={() => void probeForward(diagForward)} /> : null}
   </div>;

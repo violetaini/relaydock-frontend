@@ -1440,6 +1440,41 @@ describe("tunnel hop groups", () => {
     expect(screen.getByText("出口C")).toBeInTheDocument();
   });
 
+  it("groups flat template hop rows by position (reverse dual-exit failover)", async () => {
+    const { routeHopGroups, RouteLine } = await import("./forwarding-management");
+    const reverse = {
+      id: 43, name: "akari-港台双入口", state: "active",
+      hops: [
+        { position: 0, member_index: 0, server_id: 8, server_name: "Bestvm TW", strategy: "single" as const },
+        { position: 1, member_index: 0, server_id: 7, server_name: "Bestvm HK", strategy: "failover" as const, priority: 0 },
+        { position: 1, member_index: 1, server_id: 9, server_name: "DMIT HK", strategy: "failover" as const, priority: 1 },
+      ],
+    };
+    const groups = routeHopGroups(reverse as never);
+    expect(groups).toHaveLength(2);
+    expect(groups[1].strategy).toBe("failover");
+    expect(groups[1].members.map((m) => m.name)).toEqual(["Bestvm HK", "DMIT HK"]);
+    const { container } = render(<RouteLine hops={groups.map((g) => ({ name: g.members[0].name, members: g.members, strategy: g.strategy }))} />);
+    const frame = container.querySelector(".fm-hop-group.is-failover-group");
+    expect(frame).not.toBeNull();
+    expect(frame!.querySelectorAll(".fm-hop-member")).toHaveLength(2);
+  });
+
+  it("forward list groups exit members from forward hops when template unmatched", async () => {
+    const { forwardRouteLineHops } = await import("./forwarding-management");
+    // Template 43 not in the loaded list: only a flat route placeholder.
+    const placeholder = { id: 43, name: "akari-港台双入口", state: "active", route: ["Bestvm TW", "Bestvm HK", "DMIT HK"] };
+    const hops = forwardRouteLineHops(placeholder as never, [{ name: "Bestvm TW" }], [
+      { position: 0, member_index: 0, server_id: 8, server_name: "Bestvm TW", strategy: "single" as const },
+      { position: 1, member_index: 0, server_id: 7, server_name: "Bestvm HK", strategy: "failover" as const, priority: 0 },
+      { position: 1, member_index: 1, server_id: 9, server_name: "DMIT HK", strategy: "failover" as const, priority: 1 },
+    ] as never);
+    expect(hops).toHaveLength(2);
+    expect(hops[0].name).toBe("Bestvm TW");
+    expect(hops[1].strategy).toBe("failover");
+    expect(hops[1].members?.map((m) => m.name)).toEqual(["Bestvm HK", "DMIT HK"]);
+  });
+
   it("legacy single hops stay single-member groups", async () => {
     const { routeHopGroups } = await import("./forwarding-management");
     const groups = routeHopGroups(tunnel as never);

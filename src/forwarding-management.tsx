@@ -1606,7 +1606,7 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
               <strong>{group.members.map((m) => eligible.find((sv) => sv.id === m.serverID)?.name || `服务器 #${m.serverID}`).join(" + ")}</strong>
               <small>{role}{group.members.length > 1 ? (isEntry ? ` · ${group.members.length} 台同端口双活` : ` · ${strategyLabel(group.strategy)} · ${group.members.length} 台并行`) : first ? ` · ${isServerOnline(first) ? "Agent 在线" : "Agent 离线"}` : ""}</small>
               {expanded ? <span className="fm-hop-group-body">
-                {isEntry ? <small className="fm-strategy-hint fm-entry-group-hint">双入口双活：每台入口成员都监听同一入口端口，客户端连任一入口地址都通，无主备之分；一台入口故障时改连另一台即可。</small> : <>
+                {isEntry ? null : <>
                 <span className="fm-strategy-switch" role="group" aria-label={`第 ${index + 1} 跳策略`}>
                   <button type="button" className={group.strategy !== "round_robin" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "failover" } : g))}>故障转移</button>
                   <button type="button" className={group.strategy === "round_robin" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "round_robin" } : g))}>负载均衡</button>

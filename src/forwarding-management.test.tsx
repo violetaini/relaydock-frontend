@@ -1474,7 +1474,7 @@ describe("hop group editor", () => {
     // Entry group is dual-active: no failover/round-robin switch, clear note.
     expect(screen.queryByRole("button", { name: "故障转移" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "负载均衡" })).not.toBeInTheDocument();
-    expect(screen.getByText(/双入口双活：每台入口成员都监听同一入口端口/)).toBeInTheDocument();
+    expect(screen.queryByText(/双入口双活：每台入口成员都监听同一入口端口/)).not.toBeInTheDocument();
     expect(screen.getByText(/入口成员 1 · 双活/)).toBeInTheDocument();
     expect(screen.getByText(/入口成员 2 · 双活/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "加入路线" })); // 出口C

@@ -103,7 +103,6 @@ import {
   isShadowsocksClassicMultiUserCipher,
   isShadowsocks2022Cipher,
   shadowsocks2022ChaChaCipher,
-  managedInboundSupportsPublishing,
   managedProtocolOptions,
   newManagedInboundDraft,
   protocolBadgeText,
@@ -363,15 +362,6 @@ interface UserRoutedOutboundStatus {
   daily: { used: number; max: number };
 }
 
-export interface ManagedNodeOffer {
-  id: number;
-  node_id: number;
-  server_id: number;
-  inbound_tag: string;
-  enabled: boolean;
-  sort_order: number;
-}
-
 const protocols = ["vmess", "vless", "trojan", "ss", "socks5", "http", "hysteria2", "tuic", "anytls", "wireguard", "chitanda"];
 
 function isSnellProxy(proxy: Record<string, unknown>): boolean {
@@ -489,21 +479,6 @@ export function nodeDuplicateIdentity(node: WorkbenchNode): string {
   delete config.name;
   if (Object.keys(config).length === 0) return `unknown-node:${node.id}`;
   return JSON.stringify(stableJSONValue(config));
-}
-
-function managedSelfServiceConfigSupported(protocol: string, rawConfig: string, managedMultiUser = false): boolean {
-  const normalizedProtocol = nodeProtocolKey(protocol);
-  if (normalizedProtocol === "wireguard") return false;
-  if (normalizedProtocol === "chitanda") return managedMultiUser;
-  if (normalizedProtocol !== "ss") return true;
-  try {
-    const config = parseClashProxyInput(rawConfig || "{}");
-    const cipher = String(config?.cipher || config?.method || "").trim().toLowerCase();
-    return cipher.startsWith("2022-")
-      || ((cipher === "aes-128-gcm" || cipher === "aes-256-gcm") && managedMultiUser);
-  } catch {
-    return false;
-  }
 }
 
 function nodeAddress(node: WorkbenchNode): { host: string; port: number } {
@@ -895,7 +870,6 @@ function downloadText(filename: string, content: string): void {
 
 interface NodesWorkbenchCache {
   nodes: WorkbenchNode[];
-  offers: ManagedNodeOffer[];
   latest: Record<number, SpeedResult>;
   userConfig: UserNodeConfig | null;
   userRouted: UserRoutedOutboundStatus | null;
@@ -911,7 +885,6 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
   const initialCache = useMemo(() => getViewCache<NodesWorkbenchCache>(cacheKey), [cacheKey]);
   const cacheDraftRef = useRef<NodesWorkbenchCache>(initialCache ?? {
     nodes: [],
-    offers: [],
     latest: {},
     userConfig: null,
     userRouted: null,
@@ -922,7 +895,6 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
     userGrants: [],
   });
   const [nodes, setNodes] = useState<WorkbenchNode[]>(() => initialCache?.nodes ?? []);
-  const [offers, setOffers] = useState<ManagedNodeOffer[]>(() => initialCache?.offers ?? []);
   const [latest, setLatest] = useState<Record<number, SpeedResult>>(() => initialCache?.latest ?? {});
   const [tcping, setTCPing] = useState<Record<string | number, TCPingResult>>({});
   const [userConfig, setUserConfig] = useState<UserNodeConfig | null>(() => initialCache?.userConfig ?? null);
@@ -965,7 +937,6 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [working, setWorking] = useState(false);
   const [showTools, setShowTools] = useState(false);
-  const [userView, setUserView] = useState<"mine" | "catalog">("mine");
   const toolMenuRef = useRef<HTMLDivElement>(null);
   const toolButtonRef = useRef<HTMLButtonElement>(null);
   const loadRequestRef = useRef(0);
@@ -982,16 +953,13 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
     };
 
     // 全部请求同时发出，但只阻塞首屏渲染所必需的核心数据（节点列表 + 用户配置），
-    // 测速/托管目录/服务器/转发/隧道模板到达后渐进回填，避免任一慢接口拖慢整个模块打开。
+    // 测速/服务器/转发/隧道模板到达后渐进回填，避免任一慢接口拖慢整个模块打开。
     const nodePromise = api.get<{ nodes?: WorkbenchNode[] }>("/api/admin/nodes");
     const configPromise = api.get<UserNodeConfig>("/api/user/config");
     const routedPromise = isAdmin ? Promise.resolve(null) : api.get<UserRoutedOutboundStatus>("/api/user/routed-outbound");
     const speedPromise = isAdmin
       ? api.get<{ results?: SpeedResult[] | null }>("/api/admin/speedtest/results?latest=1").catch(() => ({ results: [] }))
       : Promise.resolve({ results: [] as SpeedResult[] });
-    const offerPromise = isAdmin
-      ? api.get<{ offers?: ManagedNodeOffer[] } | ManagedNodeOffer[]>("/api/admin/managed-node-offers").catch(() => ({ offers: [] }))
-      : Promise.resolve({ offers: [] as ManagedNodeOffer[] });
     const creationPromise = isAdmin
       ? Promise.resolve({ context: null as UserManagedCreationContext | null, error: "" })
       : api.get<UserManagedCreationContext>("/api/user/managed-node-creation")
@@ -1010,12 +978,6 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
       const nextLatest = Object.fromEntries((speedResponse.results ?? []).map((item) => [item.node_id, item]));
       setLatest(nextLatest);
       persistCache({ latest: nextLatest });
-    });
-    void offerPromise.then((offerResponse) => {
-      if (requestID !== loadRequestRef.current) return;
-      const nextOffers = Array.isArray(offerResponse) ? offerResponse : offerResponse.offers ?? [];
-      setOffers(nextOffers);
-      persistCache({ offers: nextOffers });
     });
     void Promise.all([serverPromise, creationPromise]).then(([serverResponse, creationResponse]) => {
       if (requestID !== loadRequestRef.current) return;
@@ -1764,7 +1726,6 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
               const address = nodeAddress(node);
               const ping = tcping[node.id];
               const speed = latest[node.id];
-              const offer = offers.find((item) => item.node_id === node.id);
               const orderIndex = orderGroups.findIndex(group => group[0]?.id === node.id);
 
               const isFamilyEnd = index === allRows.length - 1 || allRows[index + 1].depth === 0;
@@ -1824,7 +1785,6 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
                     </td>
                     <td className="nw-cell-owner">
                       <div className="nw-node-tags">
-                        {offer?.enabled ? <Badge tone="good">自助发布</Badge> : null}
                         {nodeTags(node).length ? nodeTags(node).slice(0, 3).map((item) => <Badge key={item}>{item}</Badge>) : <span className="muted">未分类</span>}
                       </div>
                       <small className="cell-note">{node.original_server || node.created_by || "外部导入"}{node.inbound_tag ? ` · ${node.inbound_tag}` : ""}</small>
@@ -2070,21 +2030,18 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
         title="节点管理"
         description={isAdmin
           ? `${nodes.length} 个节点 · 管理、连通性与测速工作台`
-          : userView === "mine" ? `${nodes.length} 个可用节点 · ${nodes.filter((node) => node.enabled).length} 个启用` : "按服务器授权开通独立节点凭据"}
-        actions={isAdmin || userView === "mine" ? <>
+          : `${nodes.length} 个可用节点 · ${nodes.filter((node) => node.enabled).length} 个启用`}
+        actions={<>
           <IconButton label="刷新节点数据" onClick={() => void load()} disabled={loading}><RefreshCw size={18} /></IconButton>
           <Button variant="secondary" onClick={() => { location.hash = "/forwarding"; }}><Network size={17} />转发管理</Button>
           <Button variant="secondary" onClick={() => setDialog({ kind: "import" })}><Upload size={17} />导入已有节点</Button>
           {isAdmin || canCreateOnGrantedServer ? <Button onClick={() => setDialog({ kind: "managed-create" })}><Server size={17} />在服务器创建</Button> : null}
-        </> : undefined}
+        </>}
       />
-
-      {!isAdmin ? <div className="nw-user-views segmented-control" role="tablist" aria-label="用户节点视图"><button role="tab" aria-selected={userView === "mine"} className={userView === "mine" ? "is-active" : ""} onClick={() => setUserView("mine")}><Route size={15} />我的节点</button><button role="tab" aria-selected={userView === "catalog"} className={userView === "catalog" ? "is-active" : ""} onClick={() => setUserView("catalog")}><Plus size={15} />可开通节点</button><button role="tab" aria-selected={false} onClick={() => { location.hash = "/forwarding"; }}><Network size={15} />转发管理</button></div> : null}
 
       {!isAdmin && userCreationError ? <ErrorState message={`${userCreationError}；服务器创建入口暂不可用，不能据此判断账号没有授权。`} onRetry={() => void load()} /> : null}
 
-      {!isAdmin && userView === "catalog" ? <SelfServiceNodes view="catalog" notify={notify} onChanged={() => load(true)} /> : <>
-      {!isAdmin ? <SelfServiceNodes view="mine" notify={notify} onChanged={() => load(true)} onBrowseCatalog={() => setUserView("catalog")} /> : null}
+      {!isAdmin ? <SelfServiceNodes notify={notify} onChanged={() => load(true)} /> : null}
       {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
       <Surface className="nw-command-surface">
         <div className="nw-command-row">
@@ -2393,10 +2350,9 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
           </div>
         )}
       </Surface>
-      </>}
 
       {dialog?.kind === "managed-create" ? <ManagedNodeWizard nodes={nodes} isAdmin={isAdmin} initialServerID={dialog.initialServerID} userContext={userCreationContext ?? undefined} onClose={closeDialog} onComplete={async (message, tone) => { closeDialog(); if (tone) notify(message, tone); else notify(message); await load(true); }} /> : null}
-      {dialog?.kind === "edit" ? <NodeEditor node={dialog.node} isAdmin={isAdmin} forwardTarget={nodes.find(item => item.id === forwardingTargetID(dialog.node))} availableNodes={nodes} availableServers={remoteServers} offer={offers.find((item) => item.node_id === dialog.node.id)} availableTags={knownTags} onClose={closeDialog} onComplete={async (message) => { closeDialog(); notify(message); await load(true); }} /> : null}
+      {dialog?.kind === "edit" ? <NodeEditor node={dialog.node} isAdmin={isAdmin} forwardTarget={nodes.find(item => item.id === forwardingTargetID(dialog.node))} availableNodes={nodes} availableServers={remoteServers} availableTags={knownTags} onClose={closeDialog} onComplete={async (message) => { closeDialog(); notify(message); await load(true); }} /> : null}
       {dialog?.kind === "config" ? <ConfigDialog node={dialog.node} editable={isAdmin && !dialog.readOnly} server={getServerForNode(dialog.node)} servers={remoteServers} onClose={closeDialog} onComplete={async () => { closeDialog(); notify("节点配置已更新"); await load(true); }} /> : null}
       {dialog?.kind === "import" ? <ImportDialog onClose={closeDialog} onComplete={async (count) => { closeDialog(); notify(`已导入 ${count} 个节点`); await load(true); }} /> : null}
       {dialog?.kind === "relay" ? <RelayDialog node={dialog.node} onClose={closeDialog} onComplete={async () => { closeDialog(); notify("节点中转已更新"); await load(true); }} /> : null}
@@ -2820,7 +2776,7 @@ function ForwardRowActions({
   );
 }
 
-export function NodeEditor({ node, isAdmin = false, forwardTarget, availableNodes = [], availableServers = [], offer, availableTags = [], onClose, onComplete }: { node?: WorkbenchNode; isAdmin?: boolean; forwardTarget?: WorkbenchNode; availableNodes?: WorkbenchNode[]; availableServers?: Array<Pick<RemoteServer, "id" | "name" | "domain" | "ip_address">>; offer?: ManagedNodeOffer; availableTags?: string[]; onClose: () => void; onComplete: (message: string) => void }) {
+export function NodeEditor({ node, isAdmin = false, forwardTarget, availableNodes = [], availableServers = [], availableTags = [], onClose, onComplete }: { node?: WorkbenchNode; isAdmin?: boolean; forwardTarget?: WorkbenchNode; availableNodes?: WorkbenchNode[]; availableServers?: Array<Pick<RemoteServer, "id" | "name" | "domain" | "ip_address">>; availableTags?: string[]; onClose: () => void; onComplete: (message: string) => void }) {
   const initial = node ? readConfig(node) : { name: "", type: "vless", server: "", port: 443 };
   const [editorTab, setEditorTab] = useState<"meta" | "inbound">("meta");
   const [configFormat, setConfigFormat] = useState<"yaml" | "json">("yaml");
@@ -2863,8 +2819,6 @@ export function NodeEditor({ node, isAdmin = false, forwardTarget, availableNode
     });
   };
   const protocolOptions = form.protocol && !protocols.includes(form.protocol.toLowerCase()) ? [form.protocol, ...protocols] : protocols;
-  const managedMultiUser = node?.managed_multi_user === true;
-  const selfServiceProtocolReady = !tunnelNode && managedSelfServiceConfigSupported(form.protocol, form.config, managedMultiUser);
   const switchConfigFormat = (nextFormat: "yaml" | "json") => {
     if (nextFormat === configFormat) return;
     setError("");
@@ -2925,26 +2879,6 @@ export function NodeEditor({ node, isAdmin = false, forwardTarget, availableNode
         ? await api.put<{ outbound_policy_warning?: string }>(`/api/admin/nodes/${node.id}`, payload)
         : await api.post<{ outbound_policy_warning?: string }>("/api/admin/nodes", payload);
 
-      const shouldSelfService = Boolean(
-        node &&
-        node.original_server &&
-        node.inbound_tag &&
-        !tunnelNode &&
-        managedSelfServiceConfigSupported(form.protocol, configJSON, managedMultiUser)
-      );
-
-      if (node && offer) {
-        await api.put(`/api/admin/managed-node-offers/${offer.id}`, {
-          enabled: shouldSelfService,
-          sort_order: offer.sort_order ?? 0,
-        });
-      } else if (node && shouldSelfService) {
-        await api.post("/api/admin/managed-node-offers", {
-          node_id: node.id,
-          enabled: true,
-          sort_order: 0,
-        });
-      }
       if (result.outbound_policy_warning) {
         setError(result.outbound_policy_warning);
         return;
@@ -3010,7 +2944,7 @@ export function NodeEditor({ node, isAdmin = false, forwardTarget, availableNode
         <button type="button" role="tab" aria-selected={configFormat === "json"} className={configFormat === "json" ? "is-active" : ""} onClick={() => switchConfigFormat("json")}>JSON</button>
       </div>
       <Field label={configFormat === "yaml" ? "标准 Clash 节点配置 (YAML)" : "Clash JSON 配置"} hint="支持标准 Clash YAML（proxies: - ...）或 JSON 格式，保存前自动以顶部基础字段覆盖 name/type/server/port"><textarea className="nw-code-editor" rows={14} spellCheck={false} value={form.config} onChange={(event) => setForm({ ...form, config: event.target.value })} /></Field></>}
-      <div className="nw-managed-offer"><Toggle checked={form.enabled} onChange={(enabled) => setForm({ ...form, enabled })} label="启用节点" /></div>
+      <div className="nw-node-enabled-toggle"><Toggle checked={form.enabled} onChange={(enabled) => setForm({ ...form, enabled })} label="启用节点" /></div>
       <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={working}>取消</Button><Button type="submit" disabled={working}>{working ? <Spinner label="正在保存" /> : <><Check size={16} />保存节点</>}</Button></div>
     </form>}
   </Dialog>;
@@ -3263,17 +3197,6 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
   const isWireGuard = draft.protocol === "wireguard";
   const wireGuardEndpoint = selectedServer?.domain?.trim() || selectedServer?.ip_address?.trim() || selectedServer?.ip_address_v6?.trim() || "";
   const isDedicatedShadowsocks2022 = draft.protocol === "shadowsocks" && draft.ssCipher === shadowsocks2022ChaChaCipher;
-  const isLegacySharedShadowsocks = draft.protocol === "shadowsocks" && draft.ssCipher === "chacha20-ietf-poly1305";
-  const canPublish = isAdmin && selectedServer?.xray_mode !== "probe" && managedInboundSupportsPublishing(draft);
-  const publishDisabledReason = isTunnel
-    ? "任意门是端口转发入站，不提供独立用户凭据，不能发布到用户目录。"
-    : isWireGuard
-    ? "WireGuard 暂不支持普通用户自助开通，管理员创建后仍会作为正常节点使用。"
-    : isDedicatedShadowsocks2022
-    ? "Shadowsocks 2022 ChaCha20 每个端口使用一组密钥，仅用于独立节点。"
-    : isLegacySharedShadowsocks
-    ? "经典 ChaCha20 Shadowsocks 只有一组共享密码，不能安全下发独立用户凭据；请使用经典 AES-GCM 或 SS2022。"
-    : "当前入站配置暂不支持直接发布到用户目录。";
 
   useEffect(() => {
     const dialogBody = wizardRef.current?.closest<HTMLElement>(".dialog-body");
@@ -3444,8 +3367,7 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
         wssSiteValue: isAdmin ? (current.wssSiteValue ?? (selectedServer.site_value || "")) : undefined,
       }));
     }
-    if ((selectedServer.xray_mode !== "embedded" || !managedInboundSupportsPublishing(draft)) && draft.publish) setDraft((current) => ({ ...current, publish: false }));
-  }, [draft.protocol, draft.publish, draft.ssCipher, isAdmin, selectedServer]);
+  }, [draft.protocol, isAdmin, selectedServer]);
 
   const chooseProtocol = (protocol: ManagedProtocol) => {
     if (!isAdmin && !managedGrantAllowsProtocol(selectedGrant, protocol)) {
@@ -3486,7 +3408,7 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
         targetAddress: protocol === "anydoor" ? forwardAddress.host : current.targetAddress,
         targetPort: protocol === "anydoor" ? String(forwardAddress.port || 2033) : current.targetPort,
       };
-      return { ...next, publish: managedInboundSupportsPublishing(next) ? current.publish : false };
+      return next;
     });
   };
 
@@ -3508,14 +3430,12 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
     }
     setError("");
     const is2022 = isShadowsocks2022Cipher(cipher);
-    const supportsPublishing = managedInboundSupportsPublishing({ protocol: "shadowsocks", ssCipher: cipher });
     const keyLength = cipher === "2022-blake3-aes-128-gcm" ? 16 : 32;
     setDraft((current) => ({
       ...current,
       ssCipher: cipher,
       password: randomBase64(is2022 ? keyLength : 32),
-      ssUserPassword: supportsPublishing && is2022 ? randomBase64(keyLength) : current.ssUserPassword,
-      publish: supportsPublishing ? current.publish : false,
+      ssUserPassword: is2022 && cipher !== shadowsocks2022ChaChaCipher ? randomBase64(keyLength) : current.ssUserPassword,
     }));
   };
 
@@ -3611,7 +3531,6 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
       if (isAdmin && !isTunnel && !isWireGuard && hasOutboundPolicy(outboundPolicy)) {
         (payload as unknown as Record<string, unknown>).outbound_policy = outboundPolicy;
       }
-      const willPublish = draft.publish && canPublish;
       const createEndpoint = isAdmin ? "/api/admin/managed-nodes/create" : "/api/user/managed-node-creation";
       const response = await api.post<ManagedCreateResponse>(`${createEndpoint}?server_id=${selectedServer.id}`, payload);
       if (isTunnel && response.success !== true) throw new Error(response.error || response.message || "任意门转发创建失败：服务端未确认事务成功");
@@ -3622,19 +3541,7 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
         onComplete(response.outbound_policy_warning, "error");
         return;
       }
-      if (willPublish) {
-        try {
-          await api.post("/api/admin/managed-node-offers", {
-            node_id: nodeID,
-            enabled: true,
-            sort_order: Math.max(0, Math.floor(Number(draft.sortOrder) || 0)),
-          });
-        } catch (reason) {
-          onComplete(`节点已创建，但发布到用户目录失败：${reasonMessage(reason, "请在节点编辑中重试发布")}`, "error");
-          return;
-        }
-      }
-      onComplete(isTunnel ? "任意门转发已创建" : willPublish ? "受管节点已创建并发布给用户" : isAdmin ? "受管节点已创建" : "节点已在授权服务器创建");
+      onComplete(isTunnel ? "任意门转发已创建" : isAdmin ? "受管节点已创建" : "节点已在授权服务器创建");
     } catch (reason) { setError(reasonMessage(reason, isTunnel ? "任意门转发创建失败" : isWireGuard ? "WireGuard 节点创建失败" : isAdmin ? "受管节点创建失败" : "节点创建失败")); }
     finally { setWorking(false); }
   };
@@ -3748,7 +3655,7 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
           ) : isShadowsocksClassicMultiUserCipher(draft.ssCipher) ? (
             <Field label="初始用户密码" hint="管理员节点凭据；后续用户使用独立密码"><input value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} /></Field>
           ) : (
-            <Field label="节点共享密码" hint="旧式共享凭据，不能发布到用户自助目录"><input value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} /></Field>
+            <Field label="节点共享密码" hint="旧式共享凭据"><input value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} /></Field>
           ) : null}
         </> : null}
         {isAdmin && (draft.protocol === "socks5" || draft.protocol === "http") ? <div className="form-grid"><Field label="初始用户名"><input value={draft.accountUsername} onChange={(event) => setDraft({ ...draft, accountUsername: event.target.value.trim() })} /></Field><Field label="初始密码"><input value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} /></Field></div> : null}
@@ -3890,7 +3797,6 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
         {isAdmin && !isTunnel && !isWireGuard ? (
           <OutboundPolicyEditor value={outboundPolicy} onChange={setOutboundPolicy} disabled={working} />
         ) : null}
-        {isAdmin && !isTunnel ? <div className="managed-publish-panel"><Toggle checked={draft.publish && canPublish} disabled={!canPublish} onChange={(publish) => setDraft({ ...draft, publish })} label="创建后发布到用户自助目录" />{draft.publish && canPublish ? <Field label="目录排序" hint="数值越小越靠前"><input type="number" min="0" value={draft.sortOrder} onChange={(event) => setDraft({ ...draft, sortOrder: event.target.value })} /></Field> : <small>{canPublish ? "稍后也可以在节点编辑中发布。" : publishDisabledReason}</small>}</div> : null}
       </section> : <section className="managed-wizard-step">
         <div className="managed-step-heading"><span><ShieldCheck size={19} /></span><div><h3>确认创建</h3><p>创建会写入远程 Xray，并在控制端生成对应节点。</p></div></div>
         <dl className="managed-review">
@@ -3901,7 +3807,7 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
           <div><dt>入站标识（Tag）</dt><dd><code>{draft.tag}</code></dd></div>
           {draft.protocol === "chitanda" ? <div><dt>传输模式</dt><dd><code>{draft.chitandaTransport || "h2"}</code> ({draft.chitandaTransport === "stream" ? "RawStream 专线极速 · 免证书" : draft.chitandaTransport === "h1" ? "纯 IP 全双工 · 免证书" : "TLS 1.3 传输加密"})</dd></div> : null}
           {draft.protocol === "chitanda" && draft.chitandaTransport !== "stream" ? <div><dt>回退防探测</dt><dd><code>{draft.fallbackSite || "default"}</code> {chitandaFallbackType(draft.fallbackSite) === "default" ? "(Vanguard ERP 内置页)" : ""}</dd></div> : null}
-          {isTunnel ? <div><dt>目标节点</dt><dd>{selectedForwardNode?.node_name} · <code>{draft.targetAddress}:{draft.targetPort}</code></dd></div> : isAdmin ? <div><dt>用户目录</dt><dd>{draft.publish && canPublish ? "创建后发布" : "暂不发布"}</dd></div> : <div><dt>授权归属</dt><dd>当前账号专用</dd></div>}
+          {isTunnel ? <div><dt>目标节点</dt><dd>{selectedForwardNode?.node_name} · <code>{draft.targetAddress}:{draft.targetPort}</code></dd></div> : !isAdmin ? <div><dt>授权归属</dt><dd>当前账号专用</dd></div> : null}
         </dl>
         <details className="secure-inbound-preview"><summary>{isAdmin ? "查看将提交的 Xray JSON" : "查看入站结构（凭据由服务端替换）"}</summary><textarea className="nw-code-editor" aria-label="受管节点 Xray JSON" rows={16} readOnly spellCheck={false} value={JSON.stringify(managedInboundPreview(draft, isAdmin), null, 2)} /></details>
       </section>}

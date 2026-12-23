@@ -182,7 +182,6 @@ describe("duplicate node review", () => {
       if (path === "/api/admin/nodes") return { nodes: [second, first] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([8, 3]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
     const post = vi.spyOn(api, "post").mockResolvedValue({ deleted: 1, total: 1 });
@@ -223,7 +222,6 @@ describe("WireGuard nodes", () => {
       if (path === "/api/admin/nodes") return { nodes: [wireGuard] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([12]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
     const post = vi.spyOn(api, "post").mockImplementation(async <T,>(path: string): Promise<T> => {
@@ -252,7 +250,6 @@ describe("WireGuard nodes", () => {
       if (path === "/api/admin/nodes") return { nodes: [vless] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([13]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
     vi.spyOn(api, "post").mockResolvedValue({ success: true, latency: 8.14, probe: "mihomo_url_test" });
@@ -273,7 +270,6 @@ describe("WireGuard nodes", () => {
       if (path === "/api/admin/nodes") return { nodes: [wireGuard, vless] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([12, 13]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
     const post = vi.spyOn(api, "post").mockResolvedValue([
@@ -292,7 +288,7 @@ describe("WireGuard nodes", () => {
   });
 });
 
-describe("managed offer protocol guard", () => {
+describe("node editor", () => {
   it("edits a forwarding entry without changing inherited client credentials or type", async () => {
     const target = node(41, "friend", "shadowsocks");
     const config = { name: "friend | Tunnel", type: "ss", server: "entry.example.test", port: 20335, cipher: "aes-128-gcm", password: "fixture-shared" };
@@ -374,7 +370,7 @@ describe("managed offer protocol guard", () => {
     })));
   });
 
-  it("keeps unverified imported classic Shadowsocks unavailable without creating offer", async () => {
+  it("edits unverified imported classic Shadowsocks without publishing it", async () => {
     const classic = node(7, "Classic SS", "ss");
     const config = { name: "Classic SS", type: "ss", server: "edge.example.com", port: 8388, cipher: "aes-128-gcm", password: "shared", "x-arcway-managed-users": true };
     classic.clash_config = JSON.stringify(config);
@@ -390,16 +386,16 @@ describe("managed offer protocol guard", () => {
     expect(post).not.toHaveBeenCalledWith("/api/admin/managed-node-offers", expect.anything());
   });
 
-  it("automatically forces self-service offer enabled for verified managed classic AES node", async () => {
+  it("does not publish a verified managed classic AES node on save", async () => {
     const classic = node(8, "Managed Classic SS", "ss");
     const config = { name: "Managed Classic SS", type: "ss", server: "edge.example.com", port: 8388, cipher: "aes-256-gcm", password: "admin-password" };
     classic.clash_config = JSON.stringify(config);
     classic.parsed_config = JSON.stringify(config);
     classic.managed_multi_user = true;
     const put = vi.spyOn(api, "put").mockResolvedValue({ success: true });
+    const post = vi.spyOn(api, "post").mockResolvedValue({ success: true });
     render(<NodeEditor
       node={classic}
-      offer={{ id: 12, node_id: 8, server_id: 3, inbound_tag: "in-8", enabled: true, sort_order: 0 }}
       onClose={vi.fn()}
       onComplete={vi.fn()}
     />);
@@ -409,7 +405,8 @@ describe("managed offer protocol guard", () => {
     fireEvent.click(screen.getByRole("button", { name: "保存节点" }));
 
     await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/nodes/8", expect.objectContaining({ node_name: "Managed Classic SS 2" })));
-    expect(put).toHaveBeenCalledWith("/api/admin/managed-node-offers/12", { enabled: true, sort_order: 0 });
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalledWith("/api/admin/managed-node-offers", expect.anything());
   });
 });
 
@@ -419,7 +416,6 @@ describe("unsupported Snell imports", () => {
       if (path === "/api/admin/nodes") return { nodes: [node(1, "香港 A")] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([1]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
     const post = vi.spyOn(api, "post").mockImplementation(async <T,>(path: string, body?: unknown): Promise<T> => {
@@ -750,7 +746,6 @@ describe("node batch reconciliation", () => {
     if (path === "/api/admin/nodes") return { nodes: items } as T;
     if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
     if (path === "/api/user/config") return userConfig(items.map((item) => item.id)) as T;
-    if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
     throw new Error(`unexpected GET ${path}`);
   });
 
@@ -809,7 +804,6 @@ describe("node batch reconciliation", () => {
       }
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([1, 2]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
     vi.spyOn(api, "post").mockRejectedValue(new Error("已删除 1 个节点，另 1 个删除失败"));
@@ -847,7 +841,6 @@ describe("node any-door forwarding", () => {
       if (path === "/api/admin/nodes") return { nodes: [source] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([7]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       if (path === "/api/admin/remote-servers") return { servers: [managedServer] } as T;
       if (path === "/api/admin/certificates") return { certificates: [] } as T;
       if (path === "/api/admin/remote/inbounds?server_id=3") return { inbounds: [] } as T;
@@ -901,7 +894,7 @@ describe("node any-door forwarding", () => {
     vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
       if (path === "/api/admin/nodes") return { nodes: [entry, node(43, "unrelated"), target] } as T;
       if (path === "/api/user/config") return userConfig([42, 43, 41]) as T;
-      return { results: [], offers: [], servers: [] } as T;
+      return { results: [], servers: [] } as T;
     });
     render(<NodesWorkbench isAdmin notify={vi.fn()} />);
     const parentRow = (await screen.findByText("friend", { exact: true })).closest("tr");
@@ -946,7 +939,7 @@ describe("node any-door forwarding", () => {
       if (path === "/api/user/config") return userConfig([41]) as T;
       if (path === "/api/admin/forwards") return { forwards: [forwardRule] } as T;
       if (path === "/api/admin/tunnel-templates") return { templates: [template] } as T;
-      return { results: [], offers: [], servers: [] } as T;
+      return { results: [], servers: [] } as T;
     });
 
     render(<NodesWorkbench isAdmin notify={vi.fn()} />);
@@ -986,7 +979,7 @@ describe("node any-door forwarding", () => {
       if (path === "/api/user/config") return userConfig([41]) as T;
       if (path === "/api/admin/forwards") return { forwards: [] } as T;
       if (path === "/api/admin/tunnel-templates") return { templates: [template] } as T;
-      return { results: [], offers: [], servers: [] } as T;
+      return { results: [], servers: [] } as T;
     });
 
     render(<NodesWorkbench isAdmin notify={vi.fn()} />);
@@ -1005,7 +998,6 @@ describe("node any-door forwarding", () => {
       if (path === "/api/admin/nodes") return { nodes: [tunnel] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([41]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
     render(<NodesWorkbench isAdmin notify={vi.fn()} />);
@@ -1066,7 +1058,6 @@ describe("node any-door forwarding", () => {
       if (path === "/api/admin/nodes") return { nodes: [nodeA, nodeB] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([41, 42]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       if (path === "/api/admin/remote-servers") return { servers } as T;
       throw new Error(`unexpected GET ${path}`);
     });
@@ -1125,7 +1116,6 @@ describe("node any-door forwarding", () => {
       if (path === "/api/admin/nodes") return { nodes: [nodeA, nodeB] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([51, 52]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       if (path === "/api/admin/remote-servers") return { servers } as T;
       throw new Error(`unexpected GET ${path}`);
     });
@@ -1146,7 +1136,6 @@ describe("node any-door forwarding", () => {
       if (path === "/api/admin/nodes") return { nodes: [source] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([7]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       if (path === "/api/admin/remote-servers") return { servers: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
@@ -1163,7 +1152,6 @@ describe("node any-door forwarding", () => {
       if (path === "/api/admin/nodes") return { nodes: [imported] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([8]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
     render(<NodesWorkbench isAdmin notify={vi.fn()} />);
@@ -1307,13 +1295,14 @@ describe("node workbench permissions", () => {
       if (path === "/api/user/config") return userConfig([1]) as T;
       if (path === "/api/user/routed-outbound") return { items: [], enabled: false, quota: { used: 0, max: 2 }, daily: { used: 0, max: 5 } } as T;
       if (path === "/api/user/managed-node-creation") return { servers: [], certificates: [], creations: [] } as T;
-      if (path === "/api/user/managed-nodes") return { grants: [], selected: [], catalog: [] } as T;
+      if (path === "/api/user/managed-nodes") return { grants: [], selected: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
     render(<NodesWorkbench isAdmin={false} notify={vi.fn()} />);
 
     expect(await screen.findByText("香港 A")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "在服务器创建" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /可开通节点/ })).not.toBeInTheDocument();
     expect(get).not.toHaveBeenCalledWith("/api/admin/speedtest/results?latest=1");
     fireEvent.click(screen.getByRole("button", { name: "工具" }));
     expect(screen.queryByRole("menuitem", { name: "节点测速" })).not.toBeInTheDocument();
@@ -1335,7 +1324,7 @@ describe("node workbench permissions", () => {
       if (path === "/api/admin/nodes") return { nodes: [node(1, "香港 A")] } as T;
       if (path === "/api/user/config") return userConfig([1]) as T;
       if (path === "/api/user/routed-outbound") return { items: [], enabled: false, quota: { used: 0, max: 2 }, daily: { used: 0, max: 5 } } as T;
-      if (path === "/api/user/managed-nodes") return { grants: [], selected: [], catalog: [] } as T;
+      if (path === "/api/user/managed-nodes") return { grants: [], selected: [] } as T;
       if (path === "/api/user/managed-node-creation") throw new Error("创建上下文暂不可用");
       throw new Error(`unexpected GET ${path}`);
     });
@@ -1393,7 +1382,7 @@ describe("node workbench permissions", () => {
       if (path === "/api/user/config") return userConfig([1]) as T;
       if (path === "/api/user/routed-outbound") return { items: [], enabled: false, quota: { used: 0, max: 2 }, daily: { used: 0, max: 5 } } as T;
       if (path === "/api/user/managed-node-creation") return creationContext as T;
-      if (path === "/api/user/managed-nodes") return { grants: [], selected: [], catalog: [] } as T;
+      if (path === "/api/user/managed-nodes") return { grants: [], selected: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
     const post = vi.spyOn(api, "post").mockImplementation(async <T,>(path: string): Promise<T> => {
@@ -1449,7 +1438,7 @@ describe("node workbench permissions", () => {
       if (path === "/api/user/config") return userConfig([22, 23]) as T;
       if (path === "/api/user/routed-outbound") return { items: [], enabled: false, quota: { used: 0, max: 2 }, daily: { used: 0, max: 5 } } as T;
       if (path === "/api/user/managed-node-creation") return { servers: [], certificates: [], creations: [{ id: 31, node_id: 22, node_name: created.node_name, server_id: 3 }] } as T;
-      if (path === "/api/user/managed-nodes") return { grants: [], selected: [], catalog: [] } as T;
+      if (path === "/api/user/managed-nodes") return { grants: [], selected: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
     const remove = vi.spyOn(api, "delete").mockResolvedValue({ success: true });
@@ -1474,7 +1463,6 @@ describe("node workbench permissions", () => {
       if (path === "/api/admin/nodes") return { nodes: [node(1, "香港 A")] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([1]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       throw new Error(`unexpected GET ${path}`);
     });
     render(<NodesWorkbench isAdmin notify={vi.fn()} />);
@@ -1501,7 +1489,6 @@ describe("managed server node creation", () => {
       if (path === "/api/admin/nodes") return { nodes: [existing] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([1]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       if (path === "/api/admin/remote-servers") return { servers: [{ id: 3, name: "香港入口", status: "online", ws_connected: true, xray_running: true, xray_mode: "embedded", ipv6_enabled: false, domain: "edge.example.com", current_upload_speed: 0, current_download_speed: 0, traffic_limit: 0, traffic_used: 0, traffic_stats_mode: "both", traffic_source: "xray", connection_mode: "websocket", encrypted: true, inbounds: [] }] } as T;
       if (path === "/api/admin/remote/inbounds?server_id=3") return { success: true, inbounds: [{ tag: "existing", protocol: "vless", port: 443 }] } as T;
       if (path === "/api/admin/certificates") return { certificates: [{ id: 9, domain: "*.example.com", status: "valid", expiry_date: "2030-01-01T00:00:00Z", remote_server_id: 3 }] } as T;
@@ -1553,7 +1540,6 @@ describe("managed server node creation", () => {
       if (path === "/api/admin/nodes") return { nodes: [existing] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([1]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       if (path === "/api/admin/remote-servers") return { servers: [{ id: 3, name: "香港入口", status: "online", ws_connected: true, xray_running: true, xray_mode: "embedded", ipv6_enabled: false, domain: "edge.example.com", current_upload_speed: 0, current_download_speed: 0, traffic_limit: 0, traffic_used: 0, traffic_stats_mode: "both", traffic_source: "xray", connection_mode: "websocket", encrypted: true, inbounds: [] }] } as T;
       if (path === "/api/admin/remote/inbounds?server_id=3") return { success: true, inbounds: [] } as T;
       if (path === "/api/admin/certificates") return { certificates: [{ id: 9, domain: "*.example.com", status: "valid", expiry_date: "2030-01-01T00:00:00Z", remote_server_id: 3 }] } as T;
@@ -1601,7 +1587,6 @@ describe("managed server node creation", () => {
       if (path === "/api/admin/nodes") return { nodes: [existing] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([1]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       if (path === "/api/admin/remote-servers") return { servers: [{ id: 3, name: "香港入口", status: "online", ws_connected: true, xray_running: true, xray_mode: "embedded", ipv6_enabled: false, domain: "edge.example.com", current_upload_speed: 0, current_download_speed: 0, traffic_limit: 0, traffic_used: 0, traffic_stats_mode: "both", traffic_source: "xray", connection_mode: "websocket", encrypted: true, inbounds: [] }] } as T;
       if (path === "/api/admin/remote/inbounds?server_id=3") return { success: true, inbounds: [] } as T;
       if (path === "/api/admin/certificates") return { certificates: [] } as T;
@@ -1662,7 +1647,6 @@ describe("managed server node creation", () => {
       if (path === "/api/admin/nodes") return { nodes: [existing] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([1]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       if (path === "/api/admin/remote-servers") return { servers: [{ id: 3, name: "香港入口", status: "online", ws_connected: true, xray_running: true, xray_mode: "embedded", ipv6_enabled: false, domain: "", ip_address: "203.0.113.8", current_upload_speed: 0, current_download_speed: 0, traffic_limit: 0, traffic_used: 0, traffic_stats_mode: "both", traffic_source: "xray", connection_mode: "websocket", encrypted: true, inbounds: [] }] } as T;
       if (path === "/api/admin/remote/inbounds?server_id=3") return { success: true, inbounds: [] } as T;
       if (path === "/api/admin/certificates") return { certificates: [
@@ -1698,13 +1682,12 @@ describe("managed server node creation", () => {
     expect(certSelect).toHaveValue("12");
   });
 
-  it("publishes managed classic AES but turns publishing off for shared classic ChaCha20", async () => {
+  it("does not offer self-service publishing for classic AES or shared classic ChaCha20", async () => {
     const existing = node(1, "香港 A");
     vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
       if (path === "/api/admin/nodes") return { nodes: [existing] } as T;
       if (path === "/api/admin/speedtest/results?latest=1") return { results: [] } as T;
       if (path === "/api/user/config") return userConfig([1]) as T;
-      if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
       if (path === "/api/admin/remote-servers") return { servers: [{ id: 3, name: "香港入口", status: "online", ws_connected: true, xray_running: true, xray_mode: "embedded", ipv6_enabled: false, domain: "edge.example.com", current_upload_speed: 0, current_download_speed: 0, traffic_limit: 0, traffic_used: 0, traffic_stats_mode: "both", traffic_source: "xray", connection_mode: "websocket", encrypted: true, inbounds: [] }] } as T;
       if (path === "/api/admin/remote/inbounds?server_id=3") return { success: true, inbounds: [] } as T;
       if (path === "/api/admin/certificates") return { certificates: [] } as T;
@@ -1723,16 +1706,15 @@ describe("managed server node creation", () => {
     fireEvent.change(await screen.findByRole("combobox", { name: "节点协议" }), { target: { value: "shadowsocks" } });
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
 
-    const publish = await screen.findByRole("switch", { name: "创建后发布到用户自助目录" });
-    fireEvent.click(publish);
-    expect(publish).toBeChecked();
+    expect(await screen.findByText("初始用户密钥")).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "创建后发布到用户自助目录" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("combobox", { name: "Shadowsocks 加密方式" }), { target: { value: "aes-128-gcm" } });
-    expect(publish).toBeChecked();
-    expect(publish).not.toBeDisabled();
+    expect(screen.getByText("初始用户密码")).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "创建后发布到用户自助目录" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("combobox", { name: "Shadowsocks 加密方式" }), { target: { value: "chacha20-ietf-poly1305" } });
-    expect(publish).not.toBeChecked();
-    expect(publish).toBeDisabled();
-    expect(screen.getByText(/经典 ChaCha20 Shadowsocks 只有一组共享密码/)).toBeInTheDocument();
+    expect(screen.getByText("节点共享密码")).toBeInTheDocument();
+    expect(screen.getByText("旧式共享凭据")).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "创建后发布到用户自助目录" })).not.toBeInTheDocument();
   });
 });
 
@@ -2203,7 +2185,6 @@ describe("single node QR import", () => {
           };
         }
         if (path.startsWith("/api/admin/speedtest/results")) return { results: [] };
-        if (path === "/api/admin/managed-node-offers") return { offers: [] };
         if (path === "/api/user/config") return userConfig([41]);
         if (path === "/api/user/routed-outbound") return { items: [], enabled: false, quota: { used: 0, max: 2 }, daily: { used: 0, max: 5 } };
         throw new Error("unexpected GET " + path);
@@ -2256,7 +2237,6 @@ describe("single node QR import", () => {
       vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
         if (path === "/api/admin/nodes") return { nodes: [node1, node2, node3, node4, node5, node6] } as T;
         if (path.startsWith("/api/admin/speedtest/results")) return { results: [] } as T;
-        if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
         if (path === "/api/user/config") return userConfig([1, 2, 3, 4, 5, 6]) as T;
         throw new Error(`unexpected GET ${path}`);
       });
@@ -2326,7 +2306,6 @@ describe("single node QR import", () => {
       vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
         if (path === "/api/admin/nodes") return { nodes: [node1, node2, node3, node4] } as T;
         if (path.startsWith("/api/admin/speedtest/results")) return { results: [] } as T;
-        if (path === "/api/admin/managed-node-offers") return { offers: [] } as T;
         if (path === "/api/user/config") return userConfig([1, 2, 3, 4]) as T;
         if (path === "/api/admin/remote-servers") {
           return {

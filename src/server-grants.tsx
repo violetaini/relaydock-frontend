@@ -63,7 +63,6 @@ export interface ServerGrant {
   allowed_protocol_profiles?: string[];
   version: number;
   state: string;
-  offer_count: number;
   active_node_count: number;
   used_uplink_bytes: number;
   used_downlink_bytes: number;
@@ -355,13 +354,13 @@ export function ServerGrantsPanel({ username, notify }: { username: string; noti
         {loading ? <div className="sg-center"><Spinner label="正在加载授权" /></div> : tab === "grants" ? (
           <div className="sg-stack">
             <div className="sg-section-actions"><span>每台服务器单独计算有效期和流量</span><Button onClick={() => setEditor("new")} disabled={!availableServers.length}><Plus size={16} />新增授权</Button></div>
-            {!grants.length ? <EmptyState icon={<Server size={23} />} title="尚无服务器节点授权" description="新增后，账号才能在该服务器创建节点或开通已发布节点" /> : (
+            {!grants.length ? <EmptyState icon={<Server size={23} />} title="尚无服务器节点授权" description="新增后，账号才能在该服务器创建节点" /> : (
               <div className="sg-card-list">{grants.map((grant) => <GrantCard key={grant.id} grant={grant} busy={working === `grant-${grant.id}`} onEdit={() => setEditor(grant)} onToggle={() => void updateEnabled(grant)} onRetry={() => void retry(grant.id, "grant")} onRemove={() => setRemoveGrant(grant)} />)}</div>
             )}
           </div>
         ) : (
           <div className="sg-stack">
-            {!nodes.length ? <EmptyState icon={<Unplug size={23} />} title="用户尚未开通节点" description="用户从获授权服务器的目录开通后会显示在这里" /> : (
+            {!nodes.length ? <EmptyState icon={<Unplug size={23} />} title="用户尚未开通节点" description="已开通的自助节点会显示在这里" /> : (
               <div className="sg-node-list">{nodes.map((node) => <ManagedNodeRow key={node.id} node={node} busy={working === `node-${node.id}`} onLimits={() => setLimitsEditor(node)} onRetry={() => void retry(node.id, "node")} />)}</div>
             )}
           </div>
@@ -376,7 +375,7 @@ export function ServerGrantsPanel({ username, notify }: { username: string; noti
 }
 
 export function ServerGrantsDialog({ username, notify, onClose }: { username: string; notify: Notify; onClose: () => void }) {
-  return <Dialog title={`服务器授权 · ${username}`} description="授权用户在指定服务器的发布节点上开通自己的凭据" onClose={onClose} wide><ServerGrantsPanel username={username} notify={notify} /></Dialog>;
+  return <Dialog title={`服务器授权 · ${username}`} description="授权用户在指定服务器创建自己的节点" onClose={onClose} wide><ServerGrantsPanel username={username} notify={notify} /></Dialog>;
 }
 
 function GrantCard({ grant, busy, onEdit, onToggle, onRetry, onRemove }: { grant: ServerGrant; busy: boolean; onEdit: () => void; onToggle: () => void; onRetry: () => void; onRemove: () => void }) {
@@ -385,7 +384,7 @@ function GrantCard({ grant, busy, onEdit, onToggle, onRetry, onRemove }: { grant
   const quotaPercent = grant.traffic_limit_bytes > 0 ? Math.min(100, grant.billed_bytes / grant.traffic_limit_bytes * 100) : 0;
   const online = grant.server_status === "connected" || grant.server_status === "online";
   return <article className="sg-grant-card">
-    <div className="sg-grant-head"><span className={`sg-server-state ${online ? "is-online" : ""}`}><Server size={18} /></span><span><strong>{grant.server_name}</strong><small>{online ? "服务器在线" : "服务器离线"} · {grant.offer_count} 个可发布节点{packageManaged ? " · 套餐来源" : ""}</small></span><Badge tone={state.tone}>{state.label}</Badge></div>
+    <div className="sg-grant-head"><span className={`sg-server-state ${online ? "is-online" : ""}`}><Server size={18} /></span><span><strong>{grant.server_name}</strong><small>{online ? "服务器在线" : "服务器离线"}{packageManaged ? " · 套餐来源" : ""}</small></span><Badge tone={state.tone}>{state.label}</Badge></div>
     <div className="sg-policy-grid">
       <span><small>有效期</small><strong>{formatDate(grant.expires_at)}</strong></span>
       <span><small>节点名额</small><strong>{grant.active_node_count} / {grant.max_active_nodes || "不限"}</strong></span>

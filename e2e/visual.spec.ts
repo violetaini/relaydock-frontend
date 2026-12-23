@@ -312,7 +312,6 @@ async function mockAPI(
         home: { online: 6, reporting_servers: 2, attention: { renewal: [{ username: "alice", name: "Alice", detail: "标准套餐 · 12/02 到期" }], exhausted: [{ username: "alice", name: "Alice", detail: "节点模块" }] }, top_usage: [{ username: "alice", name: "Alice", used: 34 * 1024 ** 3 }] },
       },
       "/api/admin/users/alice/management": { user: { username: "alice", nickname: "Alice", role: "user", is_active: true, traffic_used: 34 * 1024 ** 3 }, resources: [], records: [] },
-      "/api/admin/managed-node-offers": { offers: [] },
       "/api/admin/managed-inbound-resources": { success: true, resources: [] },
       "/api/admin/managed-inbound-resources/wireguard": {
         success: true,

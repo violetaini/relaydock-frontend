@@ -263,7 +263,6 @@ test("parses node URIs, previews them, and sends the complete batch payload", as
   ];
   mock
     .on("GET", "/api/admin/nodes", () => json({ nodes: storedNodes }))
-    .on("GET", "/api/admin/managed-node-offers", () => json({ offers: [] }))
     .on("GET", "/api/admin/speedtest/results", () => json({ results: [] }))
     .on("GET", "/api/user/config", () => json({
       force_sync_external: false,
@@ -321,7 +320,7 @@ test("parses node URIs, previews them, and sends the complete batch payload", as
   expect(mock.callsFor("POST", "/api/admin/nodes/batch").map((call) => call.body)).toEqual([{ nodes: expectedNodes }]);
 });
 
-test("creates and publishes a managed Shadowsocks 2022 node with exact payload and source classification", async ({ page }) => {
+test("creates a managed Shadowsocks 2022 node with exact payload and source classification", async ({ page }) => {
   const mock = await createMock(page);
   const embeddedServer = server(7, "Hong Kong Embedded", "198.51.100.27", {
     domain: "hk-edge.example.com",
@@ -339,13 +338,11 @@ test("creates and publishes a managed Shadowsocks 2022 node with exact payload a
     clash_config: JSON.stringify({ name: "Private Route", type: "socks5", server: "127.0.0.1", port: 18080 }),
   });
   const storedNodes: JsonObject[] = [importedNode, routedNode];
-  const offers: JsonObject[] = [];
   const serverKey = "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=";
   const userKey = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=";
 
   mock
     .on("GET", "/api/admin/nodes", () => json({ nodes: storedNodes }))
-    .on("GET", "/api/admin/managed-node-offers", () => json({ offers }))
     .on("GET", "/api/admin/speedtest/results", () => json({ results: [] }))
     .on("GET", "/api/user/config", () => json({
       force_sync_external: false,
@@ -391,11 +388,6 @@ test("creates and publishes a managed Shadowsocks 2022 node with exact payload a
       });
       storedNodes.push(created);
       return json({ success: true, node_id: 42, node: created });
-    })
-    .on("POST", "/api/admin/managed-node-offers", (call) => {
-      const body = call.body as { node_id: number; enabled: boolean; sort_order: number };
-      offers.push({ id: 9, server_id: 7, inbound_tag: "ss2022-hk-user", ...body });
-      return json({ success: true, offer: offers[0] });
     });
 
   await page.goto("/#/nodes");
@@ -419,17 +411,16 @@ test("creates and publishes a managed Shadowsocks 2022 node with exact payload a
   await dialog.getByLabel("Shadowsocks 加密方式").selectOption("2022-blake3-aes-256-gcm");
   await dialog.getByLabel("服务端主密钥").fill(serverKey);
   await dialog.getByLabel("初始用户密钥").fill(userKey);
-  await dialog.getByRole("switch", { name: "创建后发布到用户自助目录" }).click();
-  await dialog.getByLabel("目录排序").fill("8");
+  await expect(dialog.getByRole("switch", { name: "创建后发布到用户自助目录" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "下一步" }).click();
 
   await expect(dialog.getByText("HK SS 2022", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Shadowsocks", { exact: true })).toBeVisible();
   await expect(dialog.getByText("18443 · V4", { exact: true })).toBeVisible();
-  await expect(dialog.getByText("创建后发布", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("用户目录", { exact: true })).toHaveCount(0);
   await dialog.getByRole("button", { name: "创建节点" }).click();
 
-  await expect(page.getByRole("status").filter({ hasText: "受管节点已创建并发布给用户" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "受管节点已创建" })).toBeVisible();
   await expect(sourceFilters.getByRole("button", { name: /全部节点\s+3/ })).toBeVisible();
   await expect(sourceFilters.getByRole("button", { name: /服务器创建\s+1/ })).toBeVisible();
   await sourceFilters.getByRole("button", { name: /服务器创建\s+1/ }).click();
@@ -460,11 +451,7 @@ test("creates and publishes a managed Shadowsocks 2022 node with exact payload a
       sniffing: { enabled: true, destOverride: ["http", "tls", "quic"], routeOnly: false },
     },
   }]);
-  expect(mock.callsFor("POST", "/api/admin/managed-node-offers").map((call) => call.body)).toEqual([{
-    node_id: 42,
-    enabled: true,
-    sort_order: 8,
-  }]);
+  expect(mock.callsFor("POST", "/api/admin/managed-node-offers")).toEqual([]);
 });
 
 test("creates plain VLESS WebSocket on an IP-only server without a domain or TLS rewrite", async ({ page }) => {
@@ -477,7 +464,6 @@ test("creates plain VLESS WebSocket on an IP-only server without a domain or TLS
 
   mock
     .on("GET", "/api/admin/nodes", () => json({ nodes: storedNodes }))
-    .on("GET", "/api/admin/managed-node-offers", () => json({ offers: [] }))
     .on("GET", "/api/admin/speedtest/results", () => json({ results: [] }))
     .on("GET", "/api/user/config", () => json({
       force_sync_external: false,
@@ -687,7 +673,6 @@ test("submits node speed parameters and polls a running result to completion", a
   let postSubmitResultRequests = 0;
   mock
     .on("GET", "/api/admin/nodes", () => json({ nodes }))
-    .on("GET", "/api/admin/managed-node-offers", () => json({ offers: [] }))
     .on("GET", "/api/user/config", () => json({
       force_sync_external: false,
       match_rule: "node_name",

@@ -5,7 +5,6 @@ import {
   buildManagedWireGuardClientConfig,
   buildManagedWireGuardInbound,
   isPackageNodeEligible,
-  managedInboundSupportsPublishing,
   managedProtocolOptions,
   newManagedInboundDraft,
   protocolBadgeText,
@@ -355,10 +354,9 @@ describe("managed node protocol presets", () => {
     });
     expect(request.inbound.settings).not.toHaveProperty("method");
     expect(request.inbound.settings).not.toHaveProperty("password");
-    expect(managedInboundSupportsPublishing({ protocol: "shadowsocks", ssCipher: cipher })).toBe(true);
   });
 
-  it("keeps legacy classic ChaCha20 Shadowsocks shared and non-publishable", () => {
+  it("keeps legacy classic ChaCha20 Shadowsocks on a shared password", () => {
     const request = buildManagedInboundRequest({
       ...newManagedInboundDraft(),
       name: "Legacy Classic SS",
@@ -377,13 +375,6 @@ describe("managed node protocol presets", () => {
       },
     });
     expect(request.inbound.settings).not.toHaveProperty("clients");
-    expect(managedInboundSupportsPublishing({ protocol: "shadowsocks", ssCipher: "chacha20-ietf-poly1305" })).toBe(false);
-  });
-
-  it("keeps Shadowsocks 2022 and classic AES eligible for isolated user publishing", () => {
-    expect(managedInboundSupportsPublishing({ protocol: "shadowsocks", ssCipher: "2022-blake3-aes-128-gcm" })).toBe(true);
-    expect(managedInboundSupportsPublishing({ protocol: "shadowsocks", ssCipher: "aes-128-gcm" })).toBe(true);
-    expect(managedInboundSupportsPublishing({ protocol: "vmess-ws", ssCipher: "aes-128-gcm" })).toBe(true);
   });
 
   it("determines package node eligibility based on multi-user protocol capability", () => {
@@ -435,7 +426,6 @@ describe("managed node protocol presets", () => {
       allowed_ips: ["0.0.0.0/0"],
     });
     expect(buildManagedWireGuardClientConfig(draft, "edge.example.com")).toContain(`PrivateKey = ${clientPrivateKey}`);
-    expect(managedInboundSupportsPublishing({ protocol: "wireguard", ssCipher: "2022-blake3-aes-128-gcm" })).toBe(false);
     expect(() => buildManagedInboundRequest(draft)).toThrow("加密客户端凭据");
   });
 
@@ -449,7 +439,6 @@ describe("managed node protocol presets", () => {
       forwardNodeId: "7",
       targetAddress: "target.example.com",
       targetPort: "443",
-      publish: true,
     });
 
     expect(request).toEqual({
@@ -469,7 +458,6 @@ describe("managed node protocol presets", () => {
         },
       },
     });
-    expect(managedInboundSupportsPublishing({ protocol: "anydoor", ssCipher: "2022-blake3-aes-128-gcm" })).toBe(false);
   });
 
   it("uses Xray's canonical hysteria protocol with version 2 and a managed certificate", () => {

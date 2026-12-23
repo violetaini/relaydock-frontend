@@ -76,7 +76,7 @@ describe("server grants", () => {
       enabled: true, starts_at: "2026-07-01T00:00:00Z", expires_at: null, max_active_nodes: 0,
       speed_limit_mbps: 0, connection_limit: 0, traffic_limit_bytes: 0, billing_mode: "download",
       reset_policy: "none", reset_day: 1, allowed_protocols: ["hysteria", "socks"], version: 4,
-      state: "active", offer_count: 2, active_node_count: 0, used_uplink_bytes: 0,
+      state: "active", active_node_count: 0, used_uplink_bytes: 0,
       used_downlink_bytes: 0, billed_bytes: 0,
     };
     vi.spyOn(api, "get").mockImplementation(async (path) => {
@@ -109,7 +109,7 @@ describe("server grants", () => {
       speed_limit_mbps: 0, connection_limit: 0, traffic_limit_bytes: 0, billing_mode: "download",
       reset_policy: "none", reset_day: 1, allowed_protocols: ["shadowsocks"],
       allowed_protocol_profiles: ["shadowsocks-2022"], version: 4,
-      state: "active", offer_count: 1, active_node_count: 0, used_uplink_bytes: 0,
+      state: "active", active_node_count: 0, used_uplink_bytes: 0,
       used_downlink_bytes: 0, billed_bytes: 0,
     };
     vi.spyOn(api, "get").mockImplementation(async (path) => {
@@ -141,7 +141,7 @@ describe("server grants", () => {
       enabled: true, starts_at: "2026-07-01T00:00:00Z", expires_at: null, max_active_nodes: 0,
       speed_limit_mbps: 0, connection_limit: 0, traffic_limit_bytes: 0, billing_mode: "download",
       reset_policy: "none", reset_day: 1, version: 4,
-      state: "active", offer_count: 2, active_node_count: 1, used_uplink_bytes: 0,
+      state: "active", active_node_count: 1, used_uplink_bytes: 0,
       used_downlink_bytes: 0, billed_bytes: 0,
     };
     vi.spyOn(api, "get").mockImplementation(async (path) => {
@@ -209,7 +209,7 @@ describe("server grants", () => {
       speed_limit_mbps: 0, connection_limit: 0, traffic_limit_bytes: 0, billing_mode: "download",
       reset_policy: "none", reset_day: 1, allowed_protocols: ["anytls"],
       allowed_protocol_profiles: ["anytls"], version: 4,
-      state: "active", offer_count: 1, active_node_count: 0, used_uplink_bytes: 0,
+      state: "active", active_node_count: 0, used_uplink_bytes: 0,
       used_downlink_bytes: 0, billed_bytes: 0,
     };
     vi.spyOn(api, "get").mockImplementation(async (path) => {
@@ -242,7 +242,7 @@ describe("server grants", () => {
       speed_limit_mbps: 0, connection_limit: 0, traffic_limit_bytes: 0, billing_mode: "download",
       reset_policy: "none", reset_day: 1, allowed_protocols: ["anytls"],
       allowed_protocol_profiles: ["anytls"], version: 4,
-      state: "active", offer_count: 1, active_node_count: 0, used_uplink_bytes: 0,
+      state: "active", active_node_count: 0, used_uplink_bytes: 0,
       used_downlink_bytes: 0, billed_bytes: 0,
     };
     vi.spyOn(api, "get").mockImplementation(async (path) => {

@@ -78,8 +78,6 @@ export interface ManagedInboundDraft {
   wssSiteValue?: string;
   serverID?: string;
   chitandaTransport?: "h2" | "h3" | "auto" | "stream" | "h1";
-  publish: boolean;
-  sortOrder: string;
 }
 
 export interface ManagedInboundRequest {
@@ -155,14 +153,6 @@ export function isShadowsocks2022Cipher(cipher: ShadowsocksCipher): boolean {
 
 export function isShadowsocksClassicMultiUserCipher(cipher: ShadowsocksCipher): boolean {
   return cipher === "aes-128-gcm" || cipher === "aes-256-gcm";
-}
-
-export function managedInboundSupportsPublishing(draft: Pick<ManagedInboundDraft, "protocol" | "ssCipher">): boolean {
-  if (draft.protocol === "anydoor" || draft.protocol === "wireguard") return false;
-  if (draft.protocol === "shadowsocks" && draft.ssCipher === shadowsocks2022ChaChaCipher) return false;
-  return draft.protocol !== "shadowsocks"
-    || isShadowsocks2022Cipher(draft.ssCipher)
-    || isShadowsocksClassicMultiUserCipher(draft.ssCipher);
 }
 
 export function isAnyDoorNode(node: {
@@ -285,8 +275,6 @@ export function newManagedInboundDraft(): ManagedInboundDraft {
     targetPort: "2033",
     wssSiteType: "static",
     wssSiteValue: "",
-    publish: false,
-    sortOrder: "0",
   };
 }
 
@@ -313,8 +301,8 @@ export function protocolDefaults(protocol: ManagedProtocol): Partial<ManagedInbo
     case "hysteria2": return { ...base, tag: "hysteria2", flow: "" };
     case "socks5": return { ...base, tag: "socks5", flow: "" };
     case "http": return { ...base, tag: "http-proxy", flow: "" };
-    case "wireguard": return { ...base, port: "51820", tag: "wireguard", flow: "", publish: false };
-    case "anydoor": return { ...base, port: "2033", tag: "anydoor", flow: "", publish: false };
+    case "wireguard": return { ...base, port: "51820", tag: "wireguard", flow: "" };
+    case "anydoor": return { ...base, port: "2033", tag: "anydoor", flow: "" };
   }
 }
 

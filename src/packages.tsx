@@ -1141,7 +1141,7 @@ function PackageEditorDialog({ item, nodes, servers, tunnels, onClose, onComplet
           <summary className="package-module-summary">
             <div>
               <h2>服务器节点授权（{form.serverGrants.length}）</h2>
-              <small>允许账号在指定服务器创建自己的节点，也可开通管理员发布的节点</small>
+              <small>允许账号在指定服务器创建自己的节点</small>
             </div>
             <div className="page-actions" onClick={(event) => event.stopPropagation()}>
               {visibleServers.length > 0 ? (

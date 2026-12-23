@@ -2787,6 +2787,7 @@ function ForwardTable({ forwards, templates, servers = [], admin = false, onActi
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
+  const [tunnelFilter, setTunnelFilter] = useState("all");
   const [workingID, setWorkingID] = useState<ResourceID | null>(null);
   const [healthMap, setHealthMap] = useState<Record<string, ForwardHealthResult>>({});
   const [testingAll, setTestingAll] = useState(false);
@@ -2863,17 +2864,37 @@ function ForwardTable({ forwards, templates, servers = [], admin = false, onActi
     }
   };
 
+  const tunnelOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const forward of forwards) {
+      const tid = forward.tunnel_id ?? forward.tunnel?.id;
+      if (tid !== undefined && tid !== null && tid !== "") counts.set(String(tid), (counts.get(String(tid)) || 0) + 1);
+    }
+    const options = new Map<string, { id: string; name: string; count: number }>();
+    for (const template of templates) {
+      const id = String(resourceID(template));
+      if (counts.has(id)) options.set(id, { id, name: template.name, count: counts.get(id) || 0 });
+    }
+    for (const forward of forwards) {
+      const tid = forward.tunnel_id ?? forward.tunnel?.id;
+      if (tid === undefined || tid === null || tid === "") continue;
+      const id = String(tid);
+      if (!options.has(id)) options.set(id, { id, name: forward.tunnel_name || forward.tunnel?.name || `隧道 ${id}`, count: counts.get(id) || 0 });
+    }
+    return [...options.values()].sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+  }, [forwards, templates]);
   const visible = useMemo(() => forwards.filter((forward) => {
     const state = forwardState(forward);
     if (status !== "all" && state !== status) return false;
+    if (tunnelFilter !== "all" && String(forward.tunnel_id ?? forward.tunnel?.id ?? "") !== tunnelFilter) return false;
     const text = [forward.name, forward.username, forward.tunnel_name, forward.target_node_name, forward.target_name, forward.target_host].filter(Boolean).join(" ").toLowerCase();
     return !query.trim() || text.includes(query.trim().toLowerCase());
-  }), [forwards, query, status]);
+  }), [forwards, query, status, tunnelFilter]);
   const act = async (forward: ForwardRule, action: "suspend" | "resume" | "retry") => {
     setWorkingID(resourceID(forward));
     try { await onAction(forward, action); } finally { setWorkingID(null); }
   };
-  return <div className="fm-panel"><div className="fm-toolbar fm-filter-toolbar"><div><strong>{admin ? "全部用户转发" : "我的转发"}</strong><span>{admin ? "入口异常时可重试下发，删除会按入口到出口顺序清理。" : "入口完全生效后才能复制地址或生成客户端配置。"}</span></div><div className="fm-inline-filters"><input aria-label="搜索转发" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="名称、用户、隧道或目标" /><select aria-label="转发状态" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">全部状态</option><option value="active">运行中</option><option value="pending">等待下发</option><option value="provisioning">正在下发</option><option value="degraded">部分异常</option><option value="cleanup_pending">等待清理</option><option value="suspended">已停用</option><option value="error">异常</option></select>{visible.some((f) => forwardState(f) === "active") ? <Button type="button" variant="secondary" className="fm-batch-probe-btn" disabled={testingAll} onClick={() => void probeAllVisibleForwards()}>{testingAll ? <Spinner label="检测中..." /> : <><Activity size={14} /> 批量健康检查</>}</Button> : null}</div></div>{visible.length === 0 ? <EmptyState icon={<Network size={25} />} title={forwards.length ? "没有匹配的转发" : "暂无转发"} description={forwards.length ? "调整搜索条件或状态筛选" : admin ? "用户创建的转发会显示在这里" : "从有效隧道授权创建第一条转发"} /> : <Surface className="table-surface fm-table-surface"><div className="table-wrap"><table className="fm-table fm-forward-table"><thead><tr>{admin ? <th>用户</th> : null}<th>转发 / 入口</th><th>隧道</th><th>最终目标</th><th>限制与流量</th><th>健康 / 延迟</th><th>状态</th><th aria-label="操作" /></tr></thead><tbody>{visible.map((forward) => {
+  return <div className="fm-panel"><div className="fm-toolbar fm-filter-toolbar"><div><strong>{admin ? "全部用户转发" : "我的转发"}</strong><span>{admin ? "入口异常时可重试下发，删除会按入口到出口顺序清理。" : "入口完全生效后才能复制地址或生成客户端配置。"}</span></div><div className="fm-inline-filters"><input aria-label="搜索转发" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="名称、用户、隧道或目标" /><select aria-label="按隧道筛选" value={tunnelFilter} onChange={(event) => setTunnelFilter(event.target.value)}><option value="all">全部隧道</option>{tunnelOptions.map((option) => <option key={option.id} value={option.id}>{option.name}（{option.count}）</option>)}</select><select aria-label="转发状态" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">全部状态</option><option value="active">运行中</option><option value="pending">等待下发</option><option value="provisioning">正在下发</option><option value="degraded">部分异常</option><option value="cleanup_pending">等待清理</option><option value="suspended">已停用</option><option value="error">异常</option></select>{visible.some((f) => forwardState(f) === "active") ? <Button type="button" variant="secondary" className="fm-batch-probe-btn" disabled={testingAll} onClick={() => void probeAllVisibleForwards()}>{testingAll ? <Spinner label="检测中..." /> : <><Activity size={14} /> 批量健康检查</>}</Button> : null}</div></div>{visible.length === 0 ? <EmptyState icon={<Network size={25} />} title={forwards.length ? "没有匹配的转发" : "暂无转发"} description={forwards.length ? "调整搜索、隧道或状态筛选" : admin ? "用户创建的转发会显示在这里" : "从有效隧道授权创建第一条转发"} /> : <Surface className="table-surface fm-table-surface"><div className="table-wrap"><table className="fm-table fm-forward-table"><thead><tr>{admin ? <th>用户</th> : null}<th>转发 / 入口</th><th>隧道</th><th>最终目标</th><th>限制与流量</th><th>健康 / 延迟</th><th>状态</th><th aria-label="操作" /></tr></thead><tbody>{visible.map((forward) => {
     const id = resourceID(forward);
     const state = forwardState(forward);
     const entry = forwardEntry(forward, servers, templates);

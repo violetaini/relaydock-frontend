@@ -1224,8 +1224,9 @@
   .fm-section-heading { min-height: auto; }
   .fm-heading-actions .button { flex: 1; }
   .fm-toolbar > .button { width: 100%; }
-  .fm-inline-filters { display: grid; grid-template-columns: 1fr 130px; }
-  .fm-inline-filters input { width: 100%; }
+  .fm-inline-filters { display: grid; grid-template-columns: 1fr 1fr; }
+  .fm-inline-filters input { width: 100%; grid-column: 1 / -1; }
+  .fm-inline-filters select { width: 100%; min-width: 0; }
   .fm-tabs button { min-width: 122px; }
   .fm-form-grid,
   .fm-form-grid-three,

@@ -1379,6 +1379,35 @@ describe("administrator tunnel composition", () => {
     ));
     expect(notify).toHaveBeenCalledWith("转发已强制清理");
   });
+
+  it("filters forwards by tunnel combined with status", async () => {
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/remote-servers") return { servers: [{ id: 2, name: "HK", status: "online" }] } as T;
+      if (path === "/api/admin/tunnel-templates") return { templates: [
+        { id: 38, name: "akari-港台", state: "active", hops: [{ position: 0, server_id: 2, server_name: "HK" }] },
+        { id: 40, name: "DMIT入口", state: "active", hops: [{ position: 0, server_id: 2, server_name: "HK" }] },
+      ] } as T;
+      if (path === "/api/admin/users") return { users: [{ username: "admin", role: "admin" }] } as T;
+      if (path === "/api/admin/forwards") return { forwards: [
+        { id: 1, name: "seednet", username: "admin", tunnel_id: 38, tunnel_name: "akari-港台", desired_state: "active", observed_state: "active", hops: [{ id: 1, server_id: 2, server_name: "HK", position: 0 }] },
+        { id: 2, name: "BESTVM", username: "admin", tunnel_id: 40, tunnel_name: "DMIT入口", desired_state: "active", observed_state: "active", hops: [{ id: 2, server_id: 2, server_name: "HK", position: 0 }] },
+        { id: 3, name: "paused-one", username: "admin", tunnel_id: 38, tunnel_name: "akari-港台", desired_state: "suspended", observed_state: "suspended", hops: [{ id: 3, server_id: 2, server_name: "HK", position: 0 }] },
+      ] } as T;
+      return {} as T;
+    });
+    render(<ForwardingManagement isAdmin currentUsername="admin" notify={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: /我的转发/ }));
+    expect(await screen.findByText("seednet")).toBeInTheDocument();
+    const tunnelSelect = screen.getByLabelText("按隧道筛选");
+    expect(within(tunnelSelect).getByRole("option", { name: "akari-港台（2）" })).toBeInTheDocument();
+    fireEvent.change(tunnelSelect, { target: { value: "38" } });
+    expect(screen.getByText("seednet")).toBeInTheDocument();
+    expect(screen.queryByText("BESTVM")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("转发状态"), { target: { value: "active" } });
+    expect(screen.queryByText("paused-one")).not.toBeInTheDocument();
+    fireEvent.change(tunnelSelect, { target: { value: "all" } });
+    expect(screen.getByText("BESTVM")).toBeInTheDocument();
+  });
 });
 
 describe("tunnel hop groups", () => {

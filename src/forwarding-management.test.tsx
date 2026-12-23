@@ -366,7 +366,7 @@ describe("administrator tunnel composition", () => {
     const direction = within(dialog).getByRole("combobox", { name: "路线方向" }) as HTMLSelectElement;
     expect(direction.value).toBe("single");
     expect(direction.querySelector('option[value="bidirectional"]')).toBeDisabled();
-    expect(within(dialog).getByText(/单体隧道（只有 1 台服务器）只能单向/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/单跳隧道只能单向/)).toBeInTheDocument();
   });
 
   it("submits a per-forward speed limit while keeping connection limits disabled", async () => {
@@ -521,7 +521,7 @@ describe("administrator tunnel composition", () => {
 
     // Bidirectional is disabled with fewer than two servers
     expect(directionSelect.querySelector('option[value="bidirectional"]')).toBeDisabled();
-    expect(within(dialog).getByText(/单体隧道（只有 1 台服务器）只能单向/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/单跳隧道只能单向/)).toBeInTheDocument();
 
     // Add only 1 server -> still disabled
     fireEvent.click(screen.getByRole("button", { name: "加入路线" }));
@@ -1433,7 +1433,7 @@ describe("tunnel hop groups", () => {
     render(<RouteLine hops={groups.map((g) => ({ name: g.members[0].name, members: g.members, strategy: g.strategy }))} />);
     const capsule = screen.getByText("入口A+入口D");
     expect(capsule).toBeInTheDocument();
-    expect(capsule.getAttribute("title")).toContain("故障转移");
+    expect(capsule.getAttribute("title")).toContain("双入口双活");
     expect(screen.getByText("出口C")).toBeInTheDocument();
   });
 
@@ -1467,11 +1467,16 @@ describe("hop group editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "创建第一条隧道" }));
     fireEvent.change(screen.getByRole("textbox", { name: "隧道名称" }), { target: { value: "分组链路" } });
     fireEvent.click(screen.getByRole("button", { name: "加入路线" })); // 入口A
-    fireEvent.click(screen.getByRole("button", { name: "+ 添加并行成员" }));
-    fireEvent.change(screen.getByLabelText("为第 1 跳选择并行成员"), { target: { value: "13" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ 添加并行入口（双入口）" }));
+    fireEvent.change(screen.getByLabelText("为入口跳选择并行入口"), { target: { value: "13" } });
     fireEvent.click(screen.getByRole("button", { name: "添加" }));
     expect(screen.getByText("入口A + 入口D")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "故障转移" })).toBeInTheDocument();
+    // Entry group is dual-active: no failover/round-robin switch, clear note.
+    expect(screen.queryByRole("button", { name: "故障转移" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "负载均衡" })).not.toBeInTheDocument();
+    expect(screen.getByText(/双入口双活：每台入口成员都监听同一入口端口/)).toBeInTheDocument();
+    expect(screen.getByText(/入口成员 1 · 双活/)).toBeInTheDocument();
+    expect(screen.getByText(/入口成员 2 · 双活/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "加入路线" })); // 出口C
     fireEvent.click(screen.getByRole("button", { name: "预检路线" }));
     expect(await screen.findByText("路线预检通过")).toBeInTheDocument();
@@ -1485,5 +1490,140 @@ describe("hop group editor", () => {
       ]},
       { strategy: "single", members: [{ server_id: 12, priority: 0, weight: 1 }] },
     ]);
+  });
+});
+
+describe("dual entry (entry hop group)", () => {
+  it("resolves both entry addresses from position-0 hops, members and new fields", async () => {
+    const { forwardEntries } = await import("./forwarding-management");
+    const servers = [
+      { id: 11, name: "Bestvm HK", ip_address: "203.0.113.11", status: "online" },
+      { id: 13, name: "DMIT HK", ip_address: "203.0.113.13", status: "online" },
+      { id: 12, name: "Bestvm TW", ip_address: "198.51.100.12", status: "online" },
+    ] as never[];
+    // One forward-hop row per entry member, same position and port.
+    expect(forwardEntries({
+      id: 1, name: "akari", grant_id: 1, allocated_entry_port: 2056,
+      hops: [
+        { position: 0, server_id: 11, server_name: "Bestvm HK", listen_port: 2056 },
+        { position: 0, server_id: 13, server_name: "DMIT HK", listen_port: 2056 },
+        { position: 1, server_id: 12, server_name: "Bestvm TW", listen_port: 31000 },
+      ],
+    } as never, servers)).toEqual([
+      { host: "203.0.113.11", port: 2056, name: "Bestvm HK" },
+      { host: "203.0.113.13", port: 2056, name: "DMIT HK" },
+    ]);
+    // One hop row carrying a members array.
+    expect(forwardEntries({
+      id: 2, name: "akari", grant_id: 1, allocated_entry_port: 2056,
+      hops: [{ position: 0, server_id: 11, listen_port: 2056, members: [
+        { server_id: 11, server_name: "Bestvm HK", priority: 0 },
+        { server_id: 13, server_name: "DMIT HK", priority: 1 },
+      ] }],
+    } as never, servers).map((e) => `${e.host}:${e.port}`)).toEqual(["203.0.113.11:2056", "203.0.113.13:2056"]);
+    // Backend entry-list fields win when present.
+    expect(forwardEntries({
+      id: 3, name: "akari", grant_id: 1, allocated_entry_port: 2056,
+      entries: [{ host: "203.0.113.11", port: 2056, server_name: "Bestvm HK" }, { host: "203.0.113.13", port: 2056, server_name: "DMIT HK" }],
+      hops: [{ position: 0, server_id: 11, listen_port: 2056 }],
+    } as never, servers)).toHaveLength(2);
+    expect(forwardEntries({
+      id: 4, name: "akari", grant_id: 1, allocated_entry_port: 2056,
+      entry_hosts: ["203.0.113.11", "203.0.113.13:2056"],
+    } as never, servers).map((e) => `${e.host}:${e.port}`)).toEqual(["203.0.113.11:2056", "203.0.113.13:2056"]);
+  });
+
+  it("saves a single-hop multi-entry template and keeps direction single-only", async () => {
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/tunnel-templates") return { data: { templates: [] } } as T;
+      if (path === "/api/admin/remote-servers") return { servers: [
+        { id: 11, name: "Bestvm HK", status: "online", ws_connected: true, is_federated: false },
+        { id: 13, name: "DMIT HK", status: "online", ws_connected: true, is_federated: false },
+      ] } as T;
+      if (path === "/api/admin/users") return { users: [] } as T;
+      if (path === "/api/admin/forwards") return { data: { forwards: [] } } as T;
+      throw new Error(`unexpected GET ${path}`);
+    });
+    const post = vi.spyOn(api, "post").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/tunnel-templates/preflight") return { preflight: { success: true, ready: true } } as T;
+      if (path === "/api/admin/tunnel-templates") return { template: { id: 1 } } as T;
+      throw new Error(`unexpected POST ${path}`);
+    });
+    render(<ForwardingManagement isAdmin notify={vi.fn()} />);
+    await screen.findByText("暂无隧道模板");
+    fireEvent.click(screen.getByRole("button", { name: "创建第一条隧道" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "隧道名称" }), { target: { value: "双入口直连" } });
+    fireEvent.click(screen.getByRole("button", { name: "加入路线" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ 添加并行入口（双入口）" }));
+    fireEvent.change(screen.getByLabelText("为入口跳选择并行入口"), { target: { value: "13" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加" }));
+    expect(screen.getByText(/多入口直连（入口兼出口）/)).toBeInTheDocument();
+    const direction = screen.getByLabelText("路线方向") as HTMLSelectElement;
+    expect(within(direction).getByRole("option", { name: /双向对称/ })).toBeDisabled();
+    expect(screen.getByText(/单跳隧道只能单向（哪怕这一跳是多入口直连）/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "预检路线" }));
+    expect(await screen.findByText("路线预检通过")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "创建隧道模板" })).getByRole("button", { name: "创建隧道" }));
+    await waitFor(() => expect(post.mock.calls.some(([path]) => path === "/api/admin/tunnel-templates")).toBe(true));
+    const body = post.mock.calls.find(([path]) => path === "/api/admin/tunnel-templates")?.[1] as { hops: unknown };
+    expect(body.hops).toEqual([
+      { strategy: "failover", members: [
+        { server_id: 11, priority: 0, weight: 1 },
+        { server_id: 13, priority: 1, weight: 1 },
+      ]},
+    ]);
+  });
+
+  it("shows both entry addresses in the forward list and copies each one", async () => {
+    const notify = vi.fn();
+    const dualTemplate = {
+      id: 40, name: "akari-港台", state: "active",
+      hops: [
+        { position: 0, server_id: 11, server_name: "Bestvm HK", strategy: "failover", members: [
+          { server_id: 11, server_name: "Bestvm HK", priority: 0, weight: 1 },
+          { server_id: 13, server_name: "DMIT HK", priority: 1, weight: 1 },
+        ]},
+        { position: 1, server_id: 12, server_name: "Bestvm TW", strategy: "single", members: [
+          { server_id: 12, server_name: "Bestvm TW", priority: 0, weight: 1 },
+        ]},
+      ],
+    };
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/tunnel-templates") return { templates: [dualTemplate] } as T;
+      if (path === "/api/admin/remote-servers") return { servers: [
+        { id: 11, name: "Bestvm HK", ip_address: "203.0.113.11", status: "online", ws_connected: true, is_federated: false },
+        { id: 13, name: "DMIT HK", ip_address: "203.0.113.13", status: "online", ws_connected: true, is_federated: false },
+        { id: 12, name: "Bestvm TW", ip_address: "198.51.100.12", status: "online", ws_connected: true, is_federated: false },
+      ] } as T;
+      if (path === "/api/admin/users") return { users: [{ username: "admin", role: "admin" }] } as T;
+      if (path === "/api/admin/forwards") return { forwards: [{
+        id: 5, name: "akari-dual", username: "admin", tunnel_id: 40, tunnel_name: "akari-港台",
+        observed_state: "active", allocated_entry_port: 2056,
+        hops: [
+          { position: 0, server_id: 11, server_name: "Bestvm HK", listen_port: 2056 },
+          { position: 0, server_id: 13, server_name: "DMIT HK", listen_port: 2056 },
+          { position: 1, server_id: 12, server_name: "Bestvm TW", listen_port: 31000 },
+        ],
+        target_host: "10.0.0.5", target_port: 443, traffic_used_bytes: 0,
+      }] } as T;
+      if (path === "/api/user/nodes") return { nodes: [] } as T;
+      throw new Error(`unexpected GET ${path}`);
+    });
+    let written = "";
+    Object.assign(navigator, { clipboard: { writeText: vi.fn(async (text: string) => { written = text; }) } });
+    render(<ForwardingManagement isAdmin currentUsername="admin" notify={notify} />);
+    fireEvent.click(await screen.findByRole("tab", { name: /我的转发/ }));
+    expect(await screen.findByText("akari-dual")).toBeInTheDocument();
+    expect(screen.getByText("203.0.113.11:2056")).toBeInTheDocument();
+    expect(screen.getByText("203.0.113.13:2056")).toBeInTheDocument();
+    expect(screen.getByText("双入口双活 · 任一可连")).toBeInTheDocument();
+    expect(screen.getByText("Bestvm HK+DMIT HK")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "复制入口 203.0.113.13:2056" }));
+    await waitFor(() => {
+      expect(written).toBe("203.0.113.13:2056");
+      expect(notify).toHaveBeenCalledWith("入口已复制：203.0.113.13:2056");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "复制入口 203.0.113.11:2056" }));
+    await waitFor(() => expect(written).toBe("203.0.113.11:2056"));
   });
 });

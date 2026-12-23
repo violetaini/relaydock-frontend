@@ -63,7 +63,9 @@ import {
   ForwardWizard,
   ForwardEditDialog,
   extractList,
+  forwardEntries,
   forwardEntry,
+  type ForwardEntryAddress,
   forwardState,
   stateLabel,
   stateTone,
@@ -1103,8 +1105,8 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
     return map;
   }, [forwards]);
 
-  const copyForwardEntry = async (fwd: ForwardRule) => {
-    const entry = forwardEntry(fwd, remoteServers, templates);
+  const copyForwardEntry = async (fwd: ForwardRule, selected?: ForwardEntryAddress) => {
+    const entry = selected ?? forwardEntry(fwd, remoteServers, templates);
     if (!entry.host || !entry.port) {
       notify("入口尚未生成，请稍后重试", "error");
       return;
@@ -1910,7 +1912,8 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
                     </td>
                   </tr>
                   {trailingForwards.map((fwd) => {
-                    const entry = forwardEntry(fwd, remoteServers, templates);
+                    const entries = forwardEntries(fwd, remoteServers, templates);
+                    const entry = entries[0] ?? forwardEntry(fwd, remoteServers, templates);
                     const fwdState = forwardState(fwd);
                     const fwdActive = fwdState === "active";
                     const routeHopsText = fwd.route?.length ? fwd.route.join(" ⇄ ") : "";
@@ -1965,8 +1968,22 @@ export function NodesWorkbench({ isAdmin, notify }: NodesWorkbenchProps) {
                           </small>
                         </td>
                         <td className="nw-cell-address" data-label="服务器">
-                          {entry.host && entry.port ? (
-                            <code className="nw-address">{entry.host}:{entry.port}</code>
+                          {entries.length ? (
+                            <span className="nw-entry-list">
+                              {entries.map((item) => (
+                                <button
+                                  key={`${item.host}:${item.port}`}
+                                  type="button"
+                                  className="nw-entry-address"
+                                  title={`复制入口 ${item.host}:${item.port}${entries.length > 1 ? "（双入口双活，任一可连）" : ""}`}
+                                  aria-label={`复制入口 ${item.host}:${item.port}`}
+                                  onClick={() => void copyForwardEntry(fwd, item)}
+                                >
+                                  <code className="nw-address">{item.host}:{item.port}</code>
+                                </button>
+                              ))}
+                              {entries.length > 1 ? <small className="cell-note">双入口双活 · 任一可连</small> : null}
+                            </span>
                           ) : (
                             <span className="muted">入口尚未可用</span>
                           )}

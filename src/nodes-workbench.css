@@ -3065,3 +3065,10 @@
   }
   .nw-filter-group button { white-space: nowrap; }
 }
+
+.nw-entry-list { display: grid; gap: 2px; min-width: 0; }
+.nw-entry-address {
+  display: block; padding: 0; border: 0; background: none;
+  text-align: left; cursor: pointer; min-width: 0;
+}
+.nw-entry-address:hover .nw-address { color: var(--accent-readable); }

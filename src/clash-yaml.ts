@@ -174,20 +174,80 @@ function coerceToProxyRecord(input: unknown): Record<string, unknown> {
   return {};
 }
 
-export function formatProxyToClashYAML(input: unknown): string {
+const ALWAYS_QUOTED_FIELDS = new Set(["psk", "password"]);
+
+function needsQuoting(value: string): boolean {
+  if (value === "") return true;
+  // 数字/布尔/null 外观、首尾空白、flow 特殊字符、冒号+空格、注释符等需引用
+  if (/^\s|\s$/.test(value)) return true;
+  if (/^(true|false|null|~|[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?|0x[0-9a-fA-F]+|0o[0-7]+)$/i.test(value)) return true;
+  if (/[,{}[\]#&*!|>'"%@`]/.test(value)) return true;
+  if (/^[-?:](\s|$)/.test(value)) return true;
+  if (/:\s|\s#/.test(value)) return true;
+  if (/[\u0000-\u001f\u007f]/.test(value)) return true;
+  return false;
+}
+
+function formatFlowValue(key: string, value: unknown): string {
+  if (value === null || value === undefined) return "null";
+  if (typeof value === "boolean" || typeof value === "number") return String(value);
+  if (typeof value === "string") {
+    return ALWAYS_QUOTED_FIELDS.has(key) || needsQuoting(value)
+      ? JSON.stringify(value)
+      : value;
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => formatFlowValue("", item)).join(", ")}]`;
+  }
+  if (isPlainRecord(value)) {
+    const entries = Object.entries(value)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => `${k}: ${formatFlowValue(k, v)}`);
+    return `{${entries.join(", ")}}`;
+  }
+  return JSON.stringify(String(value));
+}
+
+export type ClashYAMLStyle = "block" | "flow";
+
+export const CLASH_YAML_STYLE_STORAGE_KEY = "relaydock-clash-yaml-style";
+
+export function readClashYAMLStyle(): ClashYAMLStyle {
+  try {
+    return localStorage.getItem(CLASH_YAML_STYLE_STORAGE_KEY) === "flow" ? "flow" : "block";
+  } catch {
+    return "block";
+  }
+}
+
+export function saveClashYAMLStyle(style: ClashYAMLStyle): void {
+  try {
+    localStorage.setItem(CLASH_YAML_STYLE_STORAGE_KEY, style);
+  } catch {
+    // 隐私模式等场景下忽略,仅本次会话生效
+  }
+}
+
+export function formatProxyToClashYAML(input: unknown, style: ClashYAMLStyle = "block"): string {
   const proxy = coerceToProxyRecord(input);
   if (Object.keys(proxy).length === 0) {
     return "proxies: []\n";
   }
-  return yaml.dump(
-    { proxies: [proxy] },
-    {
-      schema: yaml.CORE_SCHEMA,
-      indent: 2,
-      lineWidth: -1,
-      noRefs: true,
-    },
-  );
+  if (style === "block") {
+    return yaml.dump(
+      { proxies: [proxy] },
+      {
+        schema: yaml.CORE_SCHEMA,
+        indent: 2,
+        lineWidth: -1,
+        noRefs: true,
+      },
+    );
+  }
+  const entries = Object.entries(proxy)
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `${k}: ${formatFlowValue(k, v)}`);
+  return `proxies:\n  - {${entries.join(", ")}}\n`;
 }
 
 export function formatProxyToClashJSON(input: unknown): string {

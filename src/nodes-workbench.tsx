@@ -89,6 +89,9 @@ import {
   formatProxyToClashJSON,
   formatProxyToClashYAML,
   parseClashProxyInput,
+  readClashYAMLStyle,
+  saveClashYAMLStyle,
+  type ClashYAMLStyle,
 } from "./clash-yaml";
 import {
   buildManagedInboundRequest,
@@ -2780,6 +2783,7 @@ export function NodeEditor({ node, isAdmin = false, forwardTarget, availableNode
   const initial = node ? readConfig(node) : { name: "", type: "vless", server: "", port: 443 };
   const [editorTab, setEditorTab] = useState<"meta" | "inbound">("meta");
   const [configFormat, setConfigFormat] = useState<"yaml" | "json">("yaml");
+  const [yamlStyle, setYamlStyle] = useState<ClashYAMLStyle>(() => readClashYAMLStyle());
   const [form, setForm] = useState({
     name: node?.node_name || String(initial.name || ""),
     protocol: node?.protocol || String(initial.type || "vless"),
@@ -2787,7 +2791,7 @@ export function NodeEditor({ node, isAdmin = false, forwardTarget, availableNode
     port: String(initial.port || 443),
     rawURL: node?.raw_url || "",
     enabled: node?.enabled ?? true,
-    config: formatProxyToClashYAML(initial),
+    config: formatProxyToClashYAML(initial, readClashYAMLStyle()),
   });
   const [tags, setTags] = useState(() => nodeTags(node ?? {} as WorkbenchNode));
   const [tagInput, setTagInput] = useState("");
@@ -2815,20 +2819,24 @@ export function NodeEditor({ node, isAdmin = false, forwardTarget, availableNode
     setForm(current => {
       const previous = targetCandidates.find(item => item.id === targetID);
       const name = previous && current.name === `${previous.node_name} | Tunnel` ? `${target.node_name} | Tunnel` : current.name;
-      return { ...current, name, protocol: target.protocol, config: formatProxyToClashYAML({ ...inherited, name, server: current.server, port: Number(current.port) }) };
+      return { ...current, name, protocol: target.protocol, config: formatProxyToClashYAML({ ...inherited, name, server: current.server, port: Number(current.port) }, yamlStyle) };
     });
   };
   const protocolOptions = form.protocol && !protocols.includes(form.protocol.toLowerCase()) ? [form.protocol, ...protocols] : protocols;
-  const switchConfigFormat = (nextFormat: "yaml" | "json") => {
-    if (nextFormat === configFormat) return;
+  const switchConfigFormat = (nextFormat: "yaml" | "json", nextStyle: ClashYAMLStyle = yamlStyle) => {
+    if (nextFormat === configFormat && (nextFormat === "json" || nextStyle === yamlStyle)) return;
     setError("");
     try {
       const parsed = parseClashProxyInput(form.config || "{}");
       setForm((current) => ({
         ...current,
-        config: nextFormat === "yaml" ? formatProxyToClashYAML(parsed) : formatProxyToClashJSON(parsed),
+        config: nextFormat === "yaml" ? formatProxyToClashYAML(parsed, nextStyle) : formatProxyToClashJSON(parsed),
       }));
       setConfigFormat(nextFormat);
+      if (nextFormat === "yaml") {
+        setYamlStyle(nextStyle);
+        saveClashYAMLStyle(nextStyle);
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "配置格式转换失败");
     }
@@ -2940,7 +2948,8 @@ export function NodeEditor({ node, isAdmin = false, forwardTarget, availableNode
         <OutboundPolicyEditor value={outboundPolicy} onChange={setOutboundPolicy} disabled={working} />
       ) : null}
       {tunnelNode ? <details className="nw-forward-config"><summary>客户端订阅配置（继承目标节点）</summary><p>客户端协议：{form.protocol.toUpperCase()}。这是供客户端连接转发入口的配置，任意门入口本身不会变成该协议。</p><pre>{form.config}</pre></details> : <><div className="nw-tabs" role="tablist" aria-label="节点配置格式">
-        <button type="button" role="tab" aria-selected={configFormat === "yaml"} className={configFormat === "yaml" ? "is-active" : ""} onClick={() => switchConfigFormat("yaml")}>标准 Clash YAML</button>
+        <button type="button" role="tab" aria-selected={configFormat === "yaml" && yamlStyle === "block"} className={configFormat === "yaml" && yamlStyle === "block" ? "is-active" : ""} onClick={() => switchConfigFormat("yaml", "block")}>YAML 竖版</button>
+        <button type="button" role="tab" aria-selected={configFormat === "yaml" && yamlStyle === "flow"} className={configFormat === "yaml" && yamlStyle === "flow" ? "is-active" : ""} onClick={() => switchConfigFormat("yaml", "flow")}>YAML 单行</button>
         <button type="button" role="tab" aria-selected={configFormat === "json"} className={configFormat === "json" ? "is-active" : ""} onClick={() => switchConfigFormat("json")}>JSON</button>
       </div>
       <Field label={configFormat === "yaml" ? "标准 Clash 节点配置 (YAML)" : "Clash JSON 配置"} hint="支持标准 Clash YAML（proxies: - ...）或 JSON 格式，保存前自动以顶部基础字段覆盖 name/type/server/port"><textarea className="nw-code-editor" rows={14} spellCheck={false} value={form.config} onChange={(event) => setForm({ ...form, config: event.target.value })} /></Field></>}
@@ -3832,6 +3841,7 @@ export function ConfigDialog({
   onComplete: () => void;
 }) {
   const [format, setFormat] = useState<"yaml" | "json">("yaml");
+  const [yamlStyle, setYamlStyle] = useState<ClashYAMLStyle>(() => readClashYAMLStyle());
   const addresses = useMemo(() => resolveNodeIPAddresses(node, server, servers), [node, server, servers]);
   const initialIsV6 = useMemo(() => {
     try {
@@ -3845,7 +3855,7 @@ export function ConfigDialog({
   const [ipVersion, setIpVersion] = useState<"v4" | "v6">(initialIsV6 ? "v6" : "v4");
   const [config, setConfig] = useState(() => {
     try {
-      const yamlText = formatProxyToClashYAML(node.clash_config || "{}");
+      const yamlText = formatProxyToClashYAML(node.clash_config || "{}", readClashYAMLStyle());
       return yamlText !== "proxies: []\n" ? yamlText : (node.clash_config || "");
     } catch {
       return node.clash_config || "";
@@ -3862,19 +3872,23 @@ export function ConfigDialog({
     try {
       const parsed = parseClashProxyInput(config);
       parsed.server = targetAddr;
-      setConfig(format === "yaml" ? formatProxyToClashYAML(parsed) : formatProxyToClashJSON(parsed));
+      setConfig(format === "yaml" ? formatProxyToClashYAML(parsed, yamlStyle) : formatProxyToClashJSON(parsed));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "切换地址失败");
     }
   };
 
-  const switchFormat = (nextFormat: "yaml" | "json") => {
-    if (nextFormat === format) return;
+  const switchFormat = (nextFormat: "yaml" | "json", nextStyle: ClashYAMLStyle = yamlStyle) => {
+    if (nextFormat === format && (nextFormat === "json" || nextStyle === yamlStyle)) return;
     setError("");
     try {
       const parsed = parseClashProxyInput(config);
-      setConfig(nextFormat === "yaml" ? formatProxyToClashYAML(parsed) : formatProxyToClashJSON(parsed));
+      setConfig(nextFormat === "yaml" ? formatProxyToClashYAML(parsed, nextStyle) : formatProxyToClashJSON(parsed));
       setFormat(nextFormat);
+      if (nextFormat === "yaml") {
+        setYamlStyle(nextStyle);
+        saveClashYAMLStyle(nextStyle);
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "配置格式转换失败");
     }
@@ -3902,7 +3916,8 @@ export function ConfigDialog({
         ipv6={addresses.ipv6}
       />
       <div className="nw-tabs" role="tablist" aria-label="Clash 配置格式">
-        <button type="button" role="tab" aria-selected={format === "yaml"} className={format === "yaml" ? "is-active" : ""} onClick={() => switchFormat("yaml")}>标准 Clash YAML</button>
+        <button type="button" role="tab" aria-selected={format === "yaml" && yamlStyle === "block"} className={format === "yaml" && yamlStyle === "block" ? "is-active" : ""} onClick={() => switchFormat("yaml", "block")}>YAML 竖版</button>
+        <button type="button" role="tab" aria-selected={format === "yaml" && yamlStyle === "flow"} className={format === "yaml" && yamlStyle === "flow" ? "is-active" : ""} onClick={() => switchFormat("yaml", "flow")}>YAML 单行</button>
         <button type="button" role="tab" aria-selected={format === "json"} className={format === "json" ? "is-active" : ""} onClick={() => switchFormat("json")}>JSON</button>
       </div>
       <Field label={format === "yaml" ? "标准 Clash 节点配置 (YAML)" : "JSON 配置"} hint={editable ? "支持标准 Clash YAML（proxies: - ...）或 JSON 格式保存" : undefined}>

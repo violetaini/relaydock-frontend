@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  CLASH_YAML_STYLE_STORAGE_KEY,
   formatProxyToClashJSON,
   formatProxyToClashYAML,
   parseClashProxyInput,
+  readClashYAMLStyle,
+  saveClashYAMLStyle,
 } from "./clash-yaml";
 
 describe("clash-yaml helpers", () => {
@@ -34,6 +37,9 @@ describe("clash-yaml helpers", () => {
         "    udp: true",
         "",
       ].join("\n"),
+    );
+    expect(formatProxyToClashYAML(storedJSON, "flow")).toBe(
+      "proxies:\n  - {name: \"1111\", type: vmess, server: 170.9.59.149, port: 5245, uuid: fd3123de-8ad2-480e-b106-8445cc4006e3, alterId: 0, cipher: auto, udp: true}\n",
     );
 
     const jsonText = formatProxyToClashJSON(storedJSON);
@@ -73,6 +79,7 @@ describe("clash-yaml helpers", () => {
     const yamlText = formatProxyToClashYAML(vlessReality);
     expect(yamlText).not.toContain("network: tcp");
     expect(yamlText).toContain("short-id: '01234567'");
+    expect(formatProxyToClashYAML(vlessReality, "flow")).toContain('short-id: "01234567"');
 
     const parsed = parseClashProxyInput(yamlText);
     expect(parsed).toMatchObject({
@@ -182,5 +189,35 @@ password: secret
     expect(() => validateWSSCamouflageProxyTarget("http://104.16.1.1")).toThrow(/Cloudflare/);
     expect(() => validateWSSCamouflageProxyTarget("https://172.67.5.10")).toThrow(/Cloudflare/);
     expect(validateWSSCamouflageProxyTarget("https://origin.example.com")).toBe("https://origin.example.com");
+  });
+  it("formats chitanda node as one-line flow YAML with quoted psk", () => {
+    const yamlText = formatProxyToClashYAML({
+      name: "BWG",
+      type: "chitanda",
+      server: "144.34.136.226",
+      port: 20553,
+      psk: "dGVzdC1wc2stZm9yLXVuaXQtdGVzdA==",
+      udp: true,
+      "server-id": "hk",
+      transport: "stream",
+    }, "flow");
+    expect(yamlText).toBe(
+      'proxies:\n  - {name: BWG, type: chitanda, server: 144.34.136.226, port: 20553, psk: "dGVzdC1wc2stZm9yLXVuaXQtdGVzdA==", udp: true, server-id: hk, transport: stream}\n',
+    );
+    const parsed = parseClashProxyInput(yamlText);
+    expect(parsed).toMatchObject({ name: "BWG", type: "chitanda", port: 20553, udp: true, "server-id": "hk", transport: "stream" });
+    // 竖版粘贴仍可解析保存
+    const fromVertical = parseClashProxyInput(
+      "proxies:\n  - name: BWG\n    type: chitanda\n    server: 144.34.136.226\n    port: 20553\n    udp: true\n",
+    );
+    expect(fromVertical).toMatchObject({ name: "BWG", type: "chitanda", port: 20553 });
+  });
+  it("remembers yaml style in localStorage, defaulting to block", () => {
+    localStorage.removeItem(CLASH_YAML_STYLE_STORAGE_KEY);
+    expect(readClashYAMLStyle()).toBe("block");
+    saveClashYAMLStyle("flow");
+    expect(readClashYAMLStyle()).toBe("flow");
+    saveClashYAMLStyle("block");
+    expect(readClashYAMLStyle()).toBe("block");
   });
 });

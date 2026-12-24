@@ -401,13 +401,10 @@
 .service-card-actions .service-card-ssh-button.is-ready,
 .service-row-actions .service-row-ssh-button.is-ready {
   color: var(--green);
-  border-color: transparent;
-  background: transparent;
 }
 .service-card-actions .service-card-ssh-button.is-ready:hover:not(:disabled),
 .service-row-actions .service-row-ssh-button.is-ready:hover:not(:disabled) {
   color: var(--green);
-  border-color: transparent;
   background: var(--green-soft);
 }
 .service-version-stack { display: inline-flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 6px; white-space: nowrap; }
@@ -2120,9 +2117,6 @@ body:has(.dialog-backdrop) :is(
   }
   .service-card-actions .button-secondary {
     border-color: color-mix(in srgb, var(--text-soft) 42%, var(--border-strong));
-  }
-  .service-card-actions .service-card-ssh-button.is-ready {
-    border-color: color-mix(in srgb, var(--green) 68%, var(--border-strong));
   }
   .service-card-actions > .icon-button {
     flex: 1 1 0;

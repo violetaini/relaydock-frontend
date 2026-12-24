@@ -753,12 +753,12 @@
   }
 
   .streaming-toolbar-actions > .button-secondary {
-    flex: 0 0 auto;
-    padding: 0 16px;
+    display: none;
   }
 
   .streaming-toolbar-actions > .button-primary {
-    flex: 1 1 auto;
+    width: 100%;
+    flex: 1 1 100%;
   }
 
   .streaming-services {

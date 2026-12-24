@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveStreamingRegion, sortStreamingServices } from "./streaming-icons";
+import { isPublicStreamingService, resolveStreamingRegion, sortStreamingServices } from "./streaming-icons";
 
 describe("resolveStreamingRegion", () => {
   it("resolves 2-letter ISO codes directly", () => {
@@ -35,5 +35,13 @@ describe("sortStreamingServices", () => {
       { service: "disney" },
     ]);
     expect(sorted.map((s) => s.service)).toEqual(["netflix", "disney", "chatgpt", "bilibili"]);
+  });
+});
+
+describe("isPublicStreamingService", () => {
+  it("marks meta as admin-only while keeping public streaming platforms visible", () => {
+    expect(isPublicStreamingService("meta")).toBe(false);
+    expect(isPublicStreamingService("netflix")).toBe(true);
+    expect(isPublicStreamingService("chatgpt")).toBe(true);
   });
 });

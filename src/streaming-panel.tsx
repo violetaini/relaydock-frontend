@@ -6,6 +6,7 @@ import { CountryFlag } from "./country-flag";
 import {
   STREAMING_SERVICE_ORDER,
   StreamingServiceIcon,
+  isPublicStreamingService,
   resolveStreamingRegion,
   streamingServiceNames,
   streamingServiceShortNames,
@@ -476,7 +477,7 @@ export function StreamingPanel() {
               <button
                 key={service}
                 type="button"
-                title={streamingServiceNames[service] ?? service}
+                title={isPublicStreamingService(service) ? (streamingServiceNames[service] ?? service) : `${streamingServiceNames[service] ?? service}（仅后台显示，前台不展示）`}
                 aria-pressed={on}
                 className={`streaming-service-chip${on ? " is-on" : ""}`}
                 onClick={() => toggleService(service)}
@@ -554,7 +555,7 @@ export function StreamingPanel() {
                 <tr>
                   <th className="is-sticky-col">服务器</th>
                   {activeServices.map((service) => (
-                    <th key={service} title={streamingServiceNames[service] ?? service}>
+                    <th key={service} title={isPublicStreamingService(service) ? (streamingServiceNames[service] ?? service) : `${streamingServiceNames[service] ?? service}（仅后台显示）`}>
                       <div className="streaming-th-service">
                         <StreamingServiceIcon service={service} size={18} />
                         <span>{streamingServiceShortNames[service] ?? service}</span>

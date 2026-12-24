@@ -4,6 +4,7 @@ import { CountryFlag } from "./country-flag";
 import {
   STREAMING_SERVICE_ORDER,
   StreamingServiceIcon,
+  isPublicStreamingService,
   resolveStreamingRegion,
   sortStreamingServices,
   streamingServiceNames,
@@ -248,7 +249,7 @@ export function ProbeStreamingGrid({
   const mode = normalizeStackMode(stackMode);
 
   const ordered = useMemo(
-    () => (streaming && streaming.length > 0 ? sortStreamingServices(streaming) : []),
+    () => (streaming && streaming.length > 0 ? sortStreamingServices(streaming.filter((item) => isPublicStreamingService(item.service))) : []),
     [streaming],
   );
 
@@ -430,7 +431,7 @@ export function ProbeStreamingModal({
     const allItems: ProbeStreamingEntry[] = [];
     const rawRows = servers
       .map((server, idx) => {
-        const list = server.streaming ?? [];
+        const list = (server.streaming ?? []).filter((item) => isPublicStreamingService(item.service));
         const byService = new Map<string, ProbeStreamingEntry>();
         for (const item of list) {
           serviceSet.add(item.service);

@@ -12,9 +12,10 @@ export const STREAMING_SERVICE_ORDER = [
   "appletv",
   "bilibili",
   "meta",
+  "instagram",
 ] as const;
 
-export const ADMIN_ONLY_STREAMING_SERVICES = new Set<string>(["meta"]);
+export const ADMIN_ONLY_STREAMING_SERVICES = new Set<string>(["meta", "instagram"]);
 
 export function isPublicStreamingService(service: string): boolean {
   return !ADMIN_ONLY_STREAMING_SERVICES.has(service);
@@ -32,6 +33,7 @@ export const streamingServiceNames: Record<string, string> = {
   appletv: "Apple TV+",
   bilibili: "Bilibili",
   meta: "Meta",
+  instagram: "Instagram",
 };
 
 export const streamingServiceShortNames: Record<string, string> = {
@@ -46,6 +48,7 @@ export const streamingServiceShortNames: Record<string, string> = {
   appletv: "Apple TV+",
   bilibili: "Bilibili",
   meta: "Meta",
+  instagram: "IGAudio",
 };
 
 export function sortStreamingServices<T extends { service: string }>(items: T[]): T[] {
@@ -289,6 +292,23 @@ export function StreamingServiceIcon({ service, size = 18 }: { service: string; 
           strokeLinecap="round"
           strokeLinejoin="round"
         />
+      </svg>
+    );
+  }
+  if (service === "instagram") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+        <defs>
+          <linearGradient id="rd-ig-grad" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#f09433" />
+            <stop offset="35%" stopColor="#e6683c" />
+            <stop offset="65%" stopColor="#dc2743" />
+            <stop offset="100%" stopColor="#bc1888" />
+          </linearGradient>
+        </defs>
+        <rect x="2.2" y="2.2" width="19.6" height="19.6" rx="5.6" fill="none" stroke="url(#rd-ig-grad)" strokeWidth="2.1" />
+        <circle cx="12" cy="12" r="4.2" fill="none" stroke="url(#rd-ig-grad)" strokeWidth="2.1" />
+        <circle cx="17.2" cy="6.8" r="1.25" fill="#dc2743" />
       </svg>
     );
   }

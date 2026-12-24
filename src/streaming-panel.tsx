@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Clapperboard, Clock, RefreshCw, Save, Search, X } from "lucide-react";
 import { api } from "./api";
 import { Button, EmptyState, ErrorState, Spinner, Surface, Toggle } from "./ui";
@@ -270,6 +270,54 @@ export function StreamingPanel() {
   const [error, setError] = useState("");
   const [stackView, setStackView] = useState<StackView>("both");
   const [query, setQuery] = useState("");
+  const matrixWrapRef = useRef<HTMLDivElement>(null);
+  const dragStateRef = useRef<{ active: boolean; startX: number; scrollLeft: number; moved: boolean }>({
+    active: false,
+    startX: 0,
+    scrollLeft: 0,
+    moved: false,
+  });
+  const [isDraggingMatrix, setIsDraggingMatrix] = useState(false);
+
+  const handleMatrixPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== "mouse" || event.button !== 0) return;
+    const el = matrixWrapRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    dragStateRef.current = { active: true, startX: event.clientX, scrollLeft: el.scrollLeft, moved: false };
+    setIsDraggingMatrix(true);
+    try { el.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+  }, []);
+
+  const handleMatrixPointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag.active) return;
+    const el = matrixWrapRef.current;
+    if (!el) return;
+    const dx = event.clientX - drag.startX;
+    if (Math.abs(dx) > 4) drag.moved = true;
+    el.scrollLeft = drag.scrollLeft - dx;
+  }, []);
+
+  const handleMatrixPointerEnd = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag.active) return;
+    drag.active = false;
+    setIsDraggingMatrix(false);
+    const el = matrixWrapRef.current;
+    if (el) {
+      try {
+        if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
+      } catch { /* ignore */ }
+    }
+  }, []);
+
+  const handleMatrixClickCapture = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (dragStateRef.current.moved) {
+      event.preventDefault();
+      event.stopPropagation();
+      dragStateRef.current.moved = false;
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -549,7 +597,15 @@ export function StreamingPanel() {
             description="请在上方至少选择一个平台并点击「保存并下发」。"
           />
         ) : (
-          <div className="streaming-matrix-wrap">
+          <div
+            ref={matrixWrapRef}
+            className={`streaming-matrix-wrap${isDraggingMatrix ? " is-dragging" : ""}`}
+            onPointerDown={handleMatrixPointerDown}
+            onPointerMove={handleMatrixPointerMove}
+            onPointerUp={handleMatrixPointerEnd}
+            onPointerCancel={handleMatrixPointerEnd}
+            onClickCapture={handleMatrixClickCapture}
+          >
             <table className="streaming-matrix">
               <thead>
                 <tr>

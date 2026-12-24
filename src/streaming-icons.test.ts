@@ -39,8 +39,9 @@ describe("sortStreamingServices", () => {
 });
 
 describe("isPublicStreamingService", () => {
-  it("marks meta as admin-only while keeping public streaming platforms visible", () => {
+  it("marks meta and instagram as admin-only while keeping public streaming platforms visible", () => {
     expect(isPublicStreamingService("meta")).toBe(false);
+    expect(isPublicStreamingService("instagram")).toBe(false);
     expect(isPublicStreamingService("netflix")).toBe(true);
     expect(isPublicStreamingService("chatgpt")).toBe(true);
   });

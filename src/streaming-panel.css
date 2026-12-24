@@ -277,7 +277,21 @@
 /* Matrix Table */
 .streaming-matrix-wrap {
   overflow-x: auto;
-  scrollbar-width: thin;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  cursor: grab;
+}
+
+.streaming-matrix-wrap::-webkit-scrollbar {
+  display: none;
+}
+
+.streaming-matrix-wrap.is-dragging {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .streaming-matrix {

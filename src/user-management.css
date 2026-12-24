@@ -325,9 +325,9 @@
 .um-batch-footer>span { margin:auto;color:var(--text-faint);font-size:13.5px; }
 @media(max-width:1080px) { .um-search{width:220px}.um-toolbar{flex-wrap:wrap}.um-identity{gap:8px}.um-avatar{display:none}.um-row-remark{margin-left:0}.um-list .user-actions{gap:4px}.um-list .user-actions .icon-button{width:30px;min-width:30px} }
 @media(max-width:780px) {
- :root .um-page-head .page-actions{justify-content:space-between;flex-wrap:nowrap}
- :root .um-page-head .page-actions>.button{width:auto;margin:0}
- :root .um-page-head .page-actions>.button-primary{margin-left:auto}
+ :root .um-page-head .page-actions{justify-content:space-between;flex-wrap:wrap;gap:8px}
+ :root .um-page-head .page-actions>.button{flex:1 1 calc(50% - 4px);min-width:0;width:auto;margin:0}
+ :root .um-page-head .page-actions>.button-primary{margin-left:0}
  .um-toolbar-controls{width:100%}.um-search{width:auto;flex:1;min-width:0}
  .um-toolbar-controls .um-search{flex:1 1 100%}.um-toolbar-select,.um-toolbar-controls>.um-multi{flex:1 1 90px}.um-list .um-usage-button .um-list-progress{max-width:160px}
  .um-filter-grid,.um-resource-filters{grid-template-columns:1fr 1fr}.um-filter-grid>.field:first-child:last-child{grid-column:1/-1}.um-multi-menu{width:100%;max-width:100%;min-width:190px}.um-multi:nth-child(even) .um-multi-menu{right:0;left:auto}

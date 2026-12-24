@@ -713,10 +713,15 @@ td > strong { font-size: 13.5px; }
   .page-header p { margin-top: 3px; font-size: 12px; line-height: 1.35; }
   .page-actions { width: auto; flex: 0 1 auto; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; }
   .page-actions:has(.search-box),
-  .page-actions:has(> .button ~ .button) { width: 100%; flex: 1 1 100%; justify-content: flex-start; }
+  .page-actions:has(> .button ~ .button),
+  .page-actions:has(.packages-view-switch),
+  .page-actions:has(.sm-header-actions) { width: 100%; flex: 1 1 100%; justify-content: flex-start; }
+  :is(.page-actions, .home-header-actions) :is(button[aria-label^="刷新"], button[aria-label="重新加载设置"]) { display: none; }
+  .page-actions:not(:has(> :not(button[aria-label^="刷新"], button[aria-label="重新加载设置"]))) { display: none; }
   .page-actions .search-box { flex: 1 1 100%; min-width: 0; border-radius: 10px; }
   .page-actions .button { margin-left: 0; min-height: 36px; height: 36px; padding: 0 13px; border-radius: 9px; font-size: 13px; flex: 0 0 auto; justify-content: center; white-space: nowrap; }
-  .page-actions:has(> .button ~ .button) > .button { flex: 1 1 auto; }
+  .page-actions:has(> .button ~ .button) > .button { flex: 1 1 calc(50% - 4px); min-width: 0; padding: 0 10px; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+  .page-actions:has(.packages-view-switch) > .button { flex: 1 1 auto; }
   .page-actions > .icon-button,
   .page-actions .icon-button { width: 36px; height: 36px; flex: 0 0 36px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
   .metric-grid, .traffic-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }

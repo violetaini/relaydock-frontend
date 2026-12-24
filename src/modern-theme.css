@@ -961,10 +961,20 @@
   }
 
   :root[data-style-theme="flat"] .page-actions:has(.search-box),
-  :root[data-style-theme="flat"] .page-actions:has(> .button ~ .button) {
+  :root[data-style-theme="flat"] .page-actions:has(> .button ~ .button),
+  :root[data-style-theme="flat"] .page-actions:has(.packages-view-switch),
+  :root[data-style-theme="flat"] .page-actions:has(.sm-header-actions) {
     width: 100%;
     flex: 1 1 100%;
     justify-content: flex-start;
+  }
+
+  :root[data-style-theme="flat"] :is(.page-actions, .home-header-actions) :is(button[aria-label^="刷新"], button[aria-label="重新加载设置"]) {
+    display: none;
+  }
+
+  :root[data-style-theme="flat"] .page-actions:not(:has(> :not(button[aria-label^="刷新"], button[aria-label="重新加载设置"]))) {
+    display: none;
   }
 
   :root[data-style-theme="flat"] .page-actions .search-box {
@@ -999,6 +1009,15 @@
   }
 
   :root[data-style-theme="flat"] .page-actions:has(> .button ~ .button) > .button {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+    padding: 0 10px;
+    font-size: 12.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  :root[data-style-theme="flat"] .page-actions:has(.packages-view-switch) > .button {
     flex: 1 1 auto;
   }
 

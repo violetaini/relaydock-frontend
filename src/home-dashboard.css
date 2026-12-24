@@ -254,6 +254,10 @@
   .home-header h1 { font-size: 20px; line-height: 1.25; }
   .home-header p { margin-top: 3px; font-size: 12px; line-height: 1.35; }
   .home-header-actions { gap: 8px; }
+  .home-header-actions button[aria-label^="刷新"],
+  :root[data-style-theme="flat"] .home-header-actions button[aria-label^="刷新"] {
+    display: none;
+  }
   .home-header-actions .icon-button,
   :root[data-style-theme="flat"] .home-header-actions .icon-button {
     width: 36px;

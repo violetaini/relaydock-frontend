@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   Route,
+  Search,
   Network,
   Server,
   Trash2,
@@ -264,6 +265,7 @@ export function PackagesPage({ notify }: PackagesPageProps) {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [actionWorking, setActionWorking] = useState(false);
   const [packageView, setPackageView] = useState<PackageView>("cards");
+  const [search, setSearch] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -315,6 +317,19 @@ export function PackagesPage({ notify }: PackagesPageProps) {
     }
   };
 
+  const filteredPackages = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return packages;
+    return packages.filter((item) => {
+      const billingText = item.traffic_mode === "twoway" ? "双向计费" : "单向计费";
+      const nodeNames = (item.nodes ?? [])
+        .map((id) => nodes.find((node) => node.id === id)?.node_name ?? `#${id}`)
+        .join(" ");
+      const haystack = `${item.name} ${item.description ?? ""} ${billingText} ${nodeNames}`.toLowerCase();
+      return haystack.includes(query);
+    });
+  }, [packages, nodes, search]);
+
   return (
     <>
       <PageHeader
@@ -322,10 +337,6 @@ export function PackagesPage({ notify }: PackagesPageProps) {
         description="把固定节点、自助节点和转发线路组合成可批量授权的制式模板"
         actions={(
           <>
-            <div className="packages-view-switch" role="group" aria-label="套餐视图">
-              <IconButton className={packageView === "cards" ? "is-active" : ""} label="卡片视图" aria-pressed={packageView === "cards"} onClick={() => setPackageView("cards")}><Grid2X2 size={17} /></IconButton>
-              <IconButton className={packageView === "list" ? "is-active" : ""} label="列表视图" aria-pressed={packageView === "list"} onClick={() => setPackageView("list")}><List size={18} /></IconButton>
-            </div>
             <IconButton label="刷新套餐数据" onClick={() => void load()} disabled={loading}><RefreshCw size={18} /></IconButton>
             <Button onClick={() => setEditor("create")} disabled={loading}><Plus size={17} />创建套餐</Button>
           </>
@@ -338,6 +349,23 @@ export function PackagesPage({ notify }: PackagesPageProps) {
         <Surface className="center-state"><Spinner label="正在加载套餐和节点" /></Surface>
       ) : (
         <div className="package-stack">
+          <Surface className="packages-toolbar">
+            <label className="packages-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="搜索套餐"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="搜索套餐名称、说明或节点..."
+              />
+            </label>
+            <div className="packages-view-switch" role="group" aria-label="套餐视图">
+              <IconButton className={packageView === "cards" ? "is-active" : ""} label="卡片视图" aria-pressed={packageView === "cards"} onClick={() => setPackageView("cards")}><Grid2X2 size={17} /></IconButton>
+              <IconButton className={packageView === "list" ? "is-active" : ""} label="列表视图" aria-pressed={packageView === "list"} onClick={() => setPackageView("list")}><List size={18} /></IconButton>
+            </div>
+          </Surface>
+
           {packages.length === 0 ? <div className="package-grid">
               <Surface>
                 <EmptyState
@@ -347,7 +375,14 @@ export function PackagesPage({ notify }: PackagesPageProps) {
                   action={<Button onClick={() => setEditor("create")}><Plus size={16} />创建套餐</Button>}
                 />
               </Surface>
-            </div> : packageView === "cards" ? <div className="package-grid">{packages.map((item) => {
+            </div> : filteredPackages.length === 0 ? <Surface>
+              <EmptyState
+                icon={<Search size={24} />}
+                title="未找到匹配套餐"
+                description={`没有包含“${search.trim()}”的套餐模板`}
+                action={<Button variant="secondary" onClick={() => setSearch("")}>清空搜索</Button>}
+              />
+            </Surface> : packageView === "cards" ? <div className="package-grid">{filteredPackages.map((item) => {
               const itemNodes = item.nodes ?? [];
               const names = itemNodes.map((id) => nodes.find((node) => node.id === id)?.node_name ?? `#${id}`);
               return (
@@ -356,7 +391,7 @@ export function PackagesPage({ notify }: PackagesPageProps) {
                     <Badge tone={item.traffic_mode === "twoway" ? "info" : "neutral"}>
                       固定节点{item.traffic_mode === "twoway" ? "双向计费" : "单向计费"}
                     </Badge>
-                    <div className="page-actions">
+                    <div className="package-card-actions">
                       <IconButton label={`编辑 ${item.name}`} onClick={() => setEditor(item)}><Pencil size={16} /></IconButton>
                       <IconButton label={`删除 ${item.name}`} onClick={() => setPendingAction({ kind: "delete-package", item })}><Trash2 size={16} /></IconButton>
                     </div>
@@ -369,7 +404,7 @@ export function PackagesPage({ notify }: PackagesPageProps) {
                   </div>
                   <div className="package-meta">
                     <span>
-                      <CircleUserRound size={16} />
+                      <CircleUserRound size={15} />
                       {item.device_limit ? (
                         <>
                           <strong className="package-meta-count">{item.device_limit}</strong> 台
@@ -379,31 +414,31 @@ export function PackagesPage({ notify }: PackagesPageProps) {
                       )}
                     </span>
                     <span title={names.join("、")}>
-                      <Route size={16} />
+                      <Route size={15} />
                       <strong className="package-meta-count">{itemNodes.length}</strong> 个节点
                     </span>
                     {(item.subscribe_file_ids?.length ?? 0) > 0 ? (
                       <span>
-                        <Layers size={16} />
+                        <Layers size={15} />
                         <strong className="package-meta-count">{item.subscribe_file_ids?.length ?? 0}</strong> 个订阅
                       </span>
                     ) : null}
                     <span>
-                      <Server size={16} />
+                      <Server size={15} />
                       <strong className="package-meta-count">{item.server_grants?.length ?? 0}</strong> 台服务器
                     </span>
                     <span>
-                      <Network size={16} />
+                      <Network size={15} />
                       <strong className="package-meta-count">{item.forwarding_grants?.length ?? 0}</strong> 条线路
                     </span>
-                    <span>
-                      <CalendarDays size={16} />
+                    <span className="package-meta-reset">
+                      <CalendarDays size={15} />
                       {packageNodeTrafficResetSummary(item)}
                     </span>
                   </div>
                 </Surface>
               );
-            })}</div> : <Surface className="table-surface packages-list-surface"><div className="table-wrap"><table><thead><tr><th>套餐</th><th>固定节点计费</th><th>授权周期 / 设备</th><th>资源明细</th><th aria-label="操作" /></tr></thead><tbody>{packages.map((item) => {
+            })}</div> : <Surface className="table-surface packages-list-surface"><div className="table-wrap"><table><thead><tr><th>套餐</th><th>固定节点计费</th><th>授权周期 / 设备</th><th>资源明细</th><th aria-label="操作" /></tr></thead><tbody>{filteredPackages.map((item) => {
               const itemNodes = item.nodes ?? [];
               const names = itemNodes.map((id) => nodes.find((node) => node.id === id)?.node_name ?? `#${id}`);
               return <tr key={item.id}>

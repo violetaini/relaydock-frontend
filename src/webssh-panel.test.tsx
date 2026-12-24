@@ -69,7 +69,7 @@ it("sends a one-time credential only inside WSS and closes the socket on unmount
   post.mockResolvedValue({ ticket: "synthetic-one-time-ticket" });
   const ui = render(<WebSSHPanel serverId={7} serverName="Test Server" initialStatus={available} />);
   const frame = screen.getByTitle("Test Server 终端") as HTMLIFrameElement;
-  expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+  expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-same-origin");
   const transfer = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
   fireEvent.load(frame);
   const [renderer] = RendererChannel.instances;

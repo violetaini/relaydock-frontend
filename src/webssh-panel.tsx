@@ -1429,7 +1429,7 @@ const WebSSHPanel = memo(function WebSSHPanel({
             <iframe
               ref={renderer}
               className="webssh-viewport"
-              sandbox="allow-scripts"
+              sandbox="allow-scripts allow-same-origin"
               src="/api/plugins/webssh/renderer"
               title={`${serverName} 终端`}
               hidden={!pluginV2 && !status.ready && state === "idle" && !canReconnect}

@@ -13,7 +13,16 @@
 .probe-mgmt-header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+}
+
+.probe-mgmt-header-actions .icon-button,
+:root[data-style-theme="flat"] .probe-mgmt-header-actions .icon-button {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
 }
 
 .probe-mgmt-spin {
@@ -950,104 +959,358 @@
   letter-spacing: 0.02em;
 }
 
-/* Mobile: one-row main tabs, full-width subtabs, card tables. */
+/* Mobile: compact single-row header, balanced tabs, clean card layouts. */
 @media (max-width: 900px) {
+  .probe-mgmt {
+    width: 100%;
+    min-width: 0;
+    gap: 12px;
+    overflow-x: clip;
+  }
+
+  .probe-mgmt .page-header,
+  :root[data-style-theme="flat"] .probe-mgmt .page-header {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+    min-height: 0;
+    margin-bottom: 2px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+
+  .probe-mgmt .page-header > div:first-child,
+  :root[data-style-theme="flat"] .probe-mgmt .page-header > div:first-child {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+
+  .probe-mgmt .page-header .eyebrow {
+    font-size: 10px;
+    margin-bottom: 2px;
+  }
+
+  .probe-mgmt .page-header h1,
+  :root[data-style-theme="flat"] .probe-mgmt .page-header h1 {
+    font-size: 20px;
+    line-height: 1.25;
+  }
+
+  .probe-mgmt .page-header p {
+    margin-top: 3px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-soft);
+  }
+
+  .probe-mgmt .page-actions,
+  :root[data-style-theme="flat"] .probe-mgmt .page-actions {
+    width: auto;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .probe-mgmt-header-actions {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .probe-mgmt-header-actions .button {
+    flex: 0 0 auto;
+    min-height: 36px;
+    height: 36px;
+    padding: 0 13px;
+    border-radius: 9px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .probe-mgmt-header-actions .icon-button {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+  }
+
   .probe-mgmt-tabs {
     display: flex;
     width: 100%;
     flex-wrap: nowrap;
     justify-self: stretch;
+    border-radius: 12px;
+    padding: 4px;
+    gap: 4px;
   }
+
   .probe-mgmt-tab {
     flex: 1 1 0;
     min-width: 0;
+    min-height: 38px;
     justify-content: center;
     padding-inline: 6px;
+    border-radius: 9px;
+    font-size: 13px;
     white-space: nowrap;
   }
-  .probe-mgmt-subbar { align-items: stretch; }
-  .probe-mgmt-subtabs { display: flex; width: 100%; flex-wrap: nowrap; }
-  .probe-mgmt-subtab { flex: 1 1 0; min-width: 0; white-space: nowrap; }
-  .probe-mgmt-subbar > .probe-mgmt-subbar-search { flex-basis: 100%; }
 
-  .probe-mgmt-table-scroll { overflow: visible; }
-  .probe-mgmt-table, .probe-mgmt-table tbody { display: block; width: 100%; }
-  .probe-mgmt-table thead { display: none; }
-  .probe-mgmt-table tbody { display: grid; gap: 10px; padding: 10px; }
-  .probe-mgmt-table tbody tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px 14px;
-    padding: 14px;
-    border: 1px solid var(--line);
-    background: var(--surface);
+  .probe-mgmt-tab svg,
+  .probe-mgmt-tab-count {
+    flex-shrink: 0;
   }
-  .probe-mgmt-table tbody td {
+
+  .probe-mgmt-subbar {
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .probe-mgmt-subtabs {
+    display: flex;
+    width: 100%;
+    flex-wrap: nowrap;
+    border-radius: 12px;
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .probe-mgmt-subtab {
+    flex: 1 1 0;
     min-width: 0;
+    min-height: 36px;
+    border-radius: 9px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .probe-mgmt-subbar > .probe-mgmt-subbar-search {
+    flex-basis: 100%;
+  }
+
+  .probe-mgmt-search-input-wrap {
+    border-radius: 12px;
+    min-height: 42px;
+  }
+
+  .probe-mgmt-table-card {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    overflow: visible;
+  }
+
+  .probe-mgmt-table-scroll {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    overflow: visible;
+  }
+
+  .probe-mgmt-table,
+  .probe-mgmt-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .probe-mgmt-table thead {
+    display: none;
+  }
+
+  .probe-mgmt-table tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
     padding: 0;
-    border: 0;
+  }
+
+  .probe-mgmt-table tbody tr {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 14px 15px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-low);
+  }
+
+  .probe-mgmt-table tbody td {
+    display: block;
+    width: auto !important;
+    max-width: 100%;
+    min-width: 0;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-sizing: border-box;
+    line-height: 1.45;
     overflow-wrap: anywhere;
   }
-  .probe-mgmt-table tbody td:first-child,
-  .probe-mgmt-table td.probe-mgmt-col-actions { grid-column: 1 / -1; }
-  .probe-mgmt-table td.probe-mgmt-col-actions {
-    padding-top: 10px;
-    border-top: 1px solid var(--line);
+
+  .probe-mgmt-table tbody tr:hover td {
+    background: transparent !important;
   }
-  .probe-mgmt-name-cell, .probe-mgmt-server-name { flex-wrap: wrap; white-space: normal; }
-  .probe-mgmt-servers-cell { max-width: none; white-space: normal; overflow: visible; }
-  .probe-mgmt-mono, .probe-mgmt-target-cell { white-space: normal; overflow-wrap: anywhere; }
-  .probe-mgmt-row-actions { justify-content: flex-end; }
-}
 
-@media (max-width: 900px) {
-  .probe-mgmt { width: 100%; min-width: 0; overflow-x: clip; }
-  .probe-mgmt .page-header { flex-wrap: wrap; min-width: 0; }
-  .probe-mgmt-header-actions { flex-wrap: wrap; }
-  .probe-mgmt-table-card, .probe-mgmt-table-scroll { width: 100%; min-width: 0; box-sizing: border-box; }
-  .probe-mgmt-table tbody tr { border-radius: 12px; }
-}
-
-@media (max-width: 900px) {
-  .probe-mgmt-table tbody { grid-template-columns: minmax(0, 1fr); box-sizing: border-box; }
-  .probe-mgmt-table tbody tr { width: 100%; min-width: 0; box-sizing: border-box; gap: 8px 14px; padding: 12px 14px; }
-  .probe-mgmt-table tbody td { width: auto !important; max-width: 100%; box-sizing: border-box; line-height: 1.45; }
-  .probe-mgmt-table td.probe-mgmt-col-actions { width: auto !important; }
-  .probe-mgmt-servers-cell, .probe-mgmt-mono { white-space: normal; overflow-wrap: anywhere; }
-}
-
-@media (max-width: 900px) {
-  .probe-mgmt-table, .probe-mgmt-table tbody { min-width: 0 !important; max-width: 100%; box-sizing: border-box; }
-  .probe-mgmt-table tbody td { height: auto !important; min-height: 0 !important; }
-}
-
-/* Mobile aesthetic pass: Material stat-card language */
-@media (max-width: 900px) {
-  .probe-mgmt { gap: 14px; }
-  .probe-mgmt-header-actions .button { min-height: 44px; border-radius: 12px; padding-inline: 20px; }
-  .probe-mgmt-header-actions .icon-button { width: 44px; height: 44px; border-radius: 12px; }
-  .probe-mgmt-tabs, .probe-mgmt-subtabs { border-radius: 14px; padding: 4px; gap: 4px; }
-  .probe-mgmt-tab, .probe-mgmt-subtab { border-radius: 10px; min-height: 42px; }
-  .probe-mgmt-search-input-wrap { border-radius: 12px; min-height: 46px; }
-  .probe-mgmt-table-card { border: 0 !important; background: transparent !important; box-shadow: none !important; padding: 0 !important; }
-  .probe-mgmt-table tbody { gap: 12px; padding: 0; }
-  .probe-mgmt-table tbody tr { border-radius: 18px; padding: 18px; gap: 14px 16px; box-shadow: var(--shadow-low); }
-  .probe-mgmt-name-cell { font-size: 16px; font-weight: 700; }
-  .probe-mgmt-table tbody td:nth-child(2)::before,
-  .probe-mgmt-table tbody td:nth-child(3)::before,
-  .probe-mgmt-table tbody td:nth-child(4)::before,
-  .probe-mgmt-table tbody td:nth-child(5)::before {
-    display: block; margin-bottom: 5px; color: var(--text-soft);
-    font-size: 11px; letter-spacing: .06em;
+  /* Task view card: Title + actions on top, compact meta strip middle, servers row bottom */
+  .probe-mgmt-table.is-tasks tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "title title actions"
+      "type target interval"
+      "servers servers servers";
+    align-items: center;
+    gap: 10px 8px;
   }
-  .probe-mgmt-table tbody td:nth-child(2)::before { content: "服务器"; }
-  .probe-mgmt-table tbody td:nth-child(3)::before { content: "目标"; }
-  .probe-mgmt-table tbody td:nth-child(4)::before { content: "类型"; }
-  .probe-mgmt-table tbody td:nth-child(5)::before { content: "间隔"; }
-  .probe-mgmt-num { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .probe-mgmt-table td.probe-mgmt-col-actions { padding-top: 12px; }
-  .probe-mgmt-row-actions { gap: 6px; }
-  .probe-mgmt-row-actions button { width: 40px; height: 40px; border-radius: 10px; }
-  .probe-mgmt-list-footer { border-radius: 18px; padding: 16px 18px; box-shadow: var(--shadow-low); }
-  .probe-mgmt-list-overview strong { font-size: 17px; }
+
+  .probe-mgmt-table.is-tasks tbody td:nth-child(1) { grid-area: title; }
+  .probe-mgmt-table.is-tasks tbody td:nth-child(2) {
+    grid-area: servers;
+    padding-top: 9px !important;
+    border-top: 1px dashed var(--line) !important;
+    font-size: 12.5px;
+    color: var(--muted);
+    max-width: none;
+    white-space: normal;
+  }
+  .probe-mgmt-table.is-tasks tbody td:nth-child(2)::before {
+    content: "服务器";
+    display: inline-block;
+    margin-right: 7px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    color: var(--text-soft);
+    font-size: 11px;
+    font-weight: 600;
+    vertical-align: baseline;
+  }
+  .probe-mgmt-table.is-tasks tbody td:nth-child(3) {
+    grid-area: target;
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .probe-mgmt-table.is-tasks tbody td:nth-child(4) { grid-area: type; }
+  .probe-mgmt-table.is-tasks tbody td:nth-child(5) {
+    grid-area: interval;
+    justify-self: end;
+    padding: 2px 8px !important;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    border: 1px solid var(--line) !important;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text-soft);
+  }
+  .probe-mgmt-table.is-tasks tbody td:nth-child(6) {
+    grid-area: actions;
+    justify-self: end;
+  }
+
+  .probe-mgmt-type-badge {
+    min-height: 22px;
+    padding: 2px 8px;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .probe-mgmt-name-cell {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 15px;
+    font-weight: 700;
+    white-space: normal;
+  }
+
+  .probe-mgmt-row-actions {
+    gap: 6px;
+  }
+
+  .probe-mgmt-row-actions .icon-button {
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--ink) 3%, transparent);
+  }
+
+  /* Server view card: Flag + name + status + config button on top, task chips below */
+  .probe-mgmt-table.is-servers tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "name status actions"
+      "tasks tasks tasks";
+    align-items: center;
+    gap: 10px 8px;
+  }
+
+  .probe-mgmt-table.is-servers tbody td:nth-child(1) { grid-area: name; }
+  .probe-mgmt-table.is-servers tbody td:nth-child(2) { grid-area: status; justify-self: end; }
+  .probe-mgmt-table.is-servers tbody td:nth-child(3) {
+    grid-area: tasks;
+    padding-top: 9px !important;
+    border-top: 1px dashed var(--line) !important;
+  }
+  .probe-mgmt-table.is-servers tbody td:nth-child(4) {
+    grid-area: actions;
+    justify-self: end;
+  }
+  .probe-mgmt-table.is-servers tbody td:nth-child(4) .button {
+    min-height: 30px;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+    border-radius: 8px;
+  }
+
+  .probe-mgmt-server-name {
+    flex-wrap: nowrap;
+    white-space: normal;
+    font-size: 14.5px;
+  }
+
+  .probe-mgmt-servers-cell {
+    max-width: none;
+    white-space: normal;
+    overflow: visible;
+  }
+
+  .probe-mgmt-mono,
+  .probe-mgmt-target-cell {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .probe-mgmt-list-footer {
+    margin-top: 10px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px 15px;
+    box-shadow: var(--shadow-low);
+  }
+
+  .probe-mgmt-list-overview strong {
+    font-size: 15px;
+  }
 }

@@ -692,12 +692,6 @@ export function ProbeManagementPage({
         description="管理节点延迟监测、流媒体检测与历史数据。"
         actions={
           <div className="probe-mgmt-header-actions">
-            {tab === "ping" && monitoringEnabled ? (
-              <Button onClick={openCreateModal}>
-                <Plus size={16} />
-                <span>添加</span>
-              </Button>
-            ) : null}
             {tab !== "streaming" ? (
               <IconButton
                 label="刷新数据"
@@ -707,8 +701,14 @@ export function ProbeManagementPage({
                   else void loadRetention();
                 }}
               >
-                <RefreshCw size={17} className={(tab === "ping" ? tasksLoading : retentionLoading) ? "probe-mgmt-spin" : undefined} />
+                <RefreshCw size={16} className={(tab === "ping" ? tasksLoading : retentionLoading) ? "probe-mgmt-spin" : undefined} />
               </IconButton>
+            ) : null}
+            {tab === "ping" && monitoringEnabled ? (
+              <Button onClick={openCreateModal}>
+                <Plus size={16} />
+                <span>添加</span>
+              </Button>
             ) : null}
           </div>
         }
@@ -863,7 +863,7 @@ export function ProbeManagementPage({
                   />
                 ) : viewMode === "task" ? (
                   <div className="probe-mgmt-table-scroll">
-                    <table className="probe-mgmt-table">
+                    <table className="probe-mgmt-table is-tasks">
                       <thead>
                         <tr>
                           <th>名称</th>
@@ -931,7 +931,7 @@ export function ProbeManagementPage({
                   </div>
                 ) : (
                   <div className="probe-mgmt-table-scroll">
-                    <table className="probe-mgmt-table">
+                    <table className="probe-mgmt-table is-servers">
                       <thead>
                         <tr>
                           <th>服务器</th>

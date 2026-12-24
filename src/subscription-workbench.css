@@ -832,6 +832,10 @@
     justify-content: center;
     box-shadow: none;
   }
+
+  .sm-list-footer {
+    display: none !important;
+  }
 }
 
 .sm-table tbody tr.is-selectable { cursor: pointer; }

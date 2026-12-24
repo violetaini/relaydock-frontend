@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import { PublicProbeScreen, normalizePublicProbeState, type PublicProbeState } from "./auth-screens";
 import { BrandingProvider, DEFAULT_BRANDING, type Branding } from "./brand";
 import { MonitoringDetailPage } from "./monitoring-panel";
@@ -311,4 +311,41 @@ it("keeps probe home cards free of cramped streaming badges and shows dual-stack
   fireEvent.click(within(stackSlider as HTMLElement).getByRole("button", { name: "IPv6" }));
   expect(detailDialog.querySelectorAll(".probe-stream-tile.is-originals").length).toBe(0);
   expect(detailDialog).toHaveTextContent("已解锁 2 / 4");
+});
+
+it("keeps monitoring renderer iframe in-process to prevent mobile high-DPI OOPIF narrowing and handles same-origin resize", async () => {
+  const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        from: 1000,
+        to: 2000,
+        step: 60,
+        points: [{ at: 1500, cpu: 12 }],
+        visible: { cpu: true },
+        node: { name: "Oracle SJC", online: true },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    ),
+  );
+  try {
+    render(<MonitoringDetailPage nodeKey={"a".repeat(32)} backHref="/" isPublic />);
+    const frame = await screen.findByTitle("延迟与性能历史图表") as HTMLIFrameElement;
+    expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-same-origin");
+    const postSpy = vi.fn();
+    Object.defineProperty(frame, "contentWindow", { value: { postMessage: postSpy }, configurable: true });
+    fireEvent.load(frame);
+    await waitFor(() => expect(postSpy).toHaveBeenCalled());
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        source: frame.contentWindow,
+        origin: window.location.origin,
+        data: { kind: "relaydock-monitoring:resize", detail: true, height: 420 },
+      }),
+    );
+    await waitFor(() => expect(frame).toHaveAttribute("data-presented", "true"));
+    expect(frame.style.getPropertyValue("--chart-height")).toBe("426px");
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });

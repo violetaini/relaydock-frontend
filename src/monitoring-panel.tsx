@@ -302,7 +302,8 @@ export function MonitoringDetailPage({
 
   useEffect(() => {
     function resize(event: MessageEvent) {
-      if (!iframe.current || event.source !== iframe.current.contentWindow || event.origin !== "null" ||
+      if (!iframe.current || event.source !== iframe.current.contentWindow ||
+          (event.origin !== "null" && event.origin !== window.location.origin) ||
           event.data?.kind !== "relaydock-monitoring:resize" || !Number.isFinite(event.data.height)) return;
       setHeight(Math.min(1900, Math.max(120, Math.ceil(event.data.height) + 6)));
       if (sentHistory.current && event.data.height >= 40) {
@@ -456,7 +457,7 @@ export function MonitoringDetailPage({
         key={frameRevision}
         title="延迟与性能历史图表"
         src="/api/plugins/monitoring/renderer"
-        sandbox="allow-scripts"
+        sandbox="allow-scripts allow-same-origin"
         scrolling="no"
         referrerPolicy="no-referrer"
         ref={iframe}

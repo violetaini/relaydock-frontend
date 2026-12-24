@@ -1139,6 +1139,11 @@ describe("service management workbench", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Xray 设置" }));
     const serverDialog = await screen.findByRole("dialog", { name: "Edge Hong Kong" });
     const logLevel = await within(serverDialog).findByRole("combobox", { name: "Xray 日志级别" });
+    expect(within(serverDialog).queryByText("已与 Agent 同步")).not.toBeInTheDocument();
+    const reloadButton = within(serverDialog).getByRole("button", { name: "重新读取" });
+    expect(reloadButton).toHaveClass("button-secondary");
+    expect(within(serverDialog).getByRole("button", { name: "预检" })).toHaveClass("button-secondary");
+    expect(within(serverDialog).getByRole("button", { name: "重启 Xray" })).toHaveClass("button-secondary");
     fireEvent.change(logLevel, { target: { value: "info" } });
     expect(within(serverDialog).getByText("存在未保存更改")).toBeInTheDocument();
 

@@ -1176,18 +1176,54 @@ body:has(.dialog-backdrop) :is(
 }
 
 @media (max-width: 780px) {
-  .dialog-backdrop:has(#service-panel-webssh) {
+  .dialog-backdrop:has(.service-operation-tabs),
+  :root[data-style-theme="flat"] .dialog-backdrop:has(.service-operation-tabs),
+  .dialog-backdrop:has(#service-panel-webssh),
+  :root[data-style-theme="flat"] .dialog-backdrop:has(#service-panel-webssh) {
     padding: 0;
     align-items: stretch;
   }
 
-  .dialog:has(#service-panel-webssh) {
+  .dialog:has(.service-operation-tabs),
+  :root[data-style-theme="flat"] .dialog:has(.service-operation-tabs),
+  .dialog:has(#service-panel-webssh),
+  :root[data-style-theme="flat"] .dialog:has(#service-panel-webssh) {
     width: 100%;
     height: 100vh;
     height: 100dvh;
     max-height: 100dvh;
     border-radius: 0 !important;
     border: 0 !important;
+  }
+
+  .dialog:has(.service-operation-tabs) > .dialog-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .dialog:has(.service-operation-tabs) > .dialog-body > * {
+    flex-shrink: 0;
+  }
+
+  .dialog:has(.service-operation-tabs) > .dialog-body > .center-state {
+    flex: 1 0 auto;
+    min-height: 240px;
+  }
+
+  .dialog:has(.service-operation-tabs) .xray-settings-shell:has(.empty-state) {
+    flex: 1 0 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dialog:has(.service-operation-tabs) .service-config-panel:has(.empty-state) {
+    flex: 1;
+    justify-content: center;
   }
 
   .dialog:has(#service-panel-webssh) > .dialog-header {
@@ -1311,13 +1347,16 @@ body:has(.dialog-backdrop) :is(
   color: #9ca3af;
 }
 .service-webssh-shell-body .spinner-label { color: #cbd5e1; }
-.xray-settings-tabs { display: flex; align-items: center; overflow-x: auto; border: 1px solid var(--border); background: var(--surface-muted); }
+.xray-settings-tabs { display: flex; align-items: center; overflow-x: auto; border: 1px solid var(--border); background: var(--surface-muted); scrollbar-width: none; -ms-overflow-style: none; }
+.xray-settings-tabs::-webkit-scrollbar { display: none; }
 .xray-settings-tabs button { min-height: 44px; padding: 0 18px; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; border-right: 1px solid var(--border); color: var(--text-soft); background: transparent; font-size: 15px; font-weight: 650; }
 .xray-settings-tabs button:last-child { border-right: 0; }
 .xray-settings-tabs button:hover { color: var(--text); background: var(--surface); }
 .xray-settings-tabs button.is-active { color: var(--accent); background: var(--surface); box-shadow: inset 0 -2px var(--accent); }
-.xray-settings-toolbar { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.xray-settings-toolbar { padding-bottom: 10px; border-bottom: 1px solid var(--border); justify-content: flex-end; }
+.xray-settings-toolbar > span { margin-right: auto; }
 .xray-settings-toolbar > span small.is-dirty { color: var(--amber); }
+.xray-settings-toolbar > div { gap: 8px; }
 .xray-basic-settings { display: flex; flex-direction: column; border: 1px solid var(--border); }
 .xray-settings-group { background: var(--surface); }
 .xray-settings-group + .xray-settings-group { border-top: 1px solid var(--border); }
@@ -2004,8 +2043,10 @@ body:has(.dialog-backdrop) :is(
   .service-delete-metrics > span:last-child { border-right: 0; }
   .service-config-head { align-items: stretch; flex-direction: column; }
   .service-config-head > div { overflow-x: auto; }
-  .xray-settings-toolbar > div { overflow: visible; flex-wrap: wrap; }
-  .xray-settings-toolbar > div .button { flex: 1 1 calc(50% - 3px); justify-content: center; }
+  .xray-settings-toolbar { gap: 8px; }
+  .xray-settings-toolbar > span { margin-right: 0; }
+  .xray-settings-toolbar > div { overflow: visible; flex-wrap: wrap; gap: 8px; }
+  .xray-settings-toolbar > div .button { flex: 1 1 calc(50% - 4px); justify-content: center; }
   .service-config-panel { min-height: 0; }
   .service-code-editor { height: clamp(320px, 52vh, 520px); min-height: clamp(320px, 52vh, 520px); }
   .xray-settings-shell { min-height: 0; }

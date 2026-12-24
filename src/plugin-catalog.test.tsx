@@ -47,7 +47,7 @@ it("reflects the persisted global switch for the founder", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "全局关闭" }));
   await screen.findByText("全局已关闭");
   expect(screen.getByRole("button", { name: "全局启用" })).toBeVisible();
-  expect(screen.getByText("已安装 1")).toBeVisible();
+  expect(screen.getByLabelText("插件统计")).toHaveTextContent("1已安装");
   expect(screen.getByRole("button", { name: "前往服务管理" })).toHaveTextContent("服务管理");
   expect(put).toHaveBeenCalledWith("/api/admin/plugins/webssh", { enabled: false });
 });
@@ -170,7 +170,7 @@ it("blocks installing incompatible plugins and explains blocked updates when pan
   });
   render(<PluginsMarketplacePage onOpenAgents={vi.fn()} />);
 
-  expect(await screen.findByText("主控 v0.6.163")).toBeVisible();
+  expect(await screen.findByLabelText("插件统计")).toHaveTextContent("v0.6.163主控版本");
   expect(screen.getByText("主控版本过低")).toBeVisible();
   expect(screen.getByRole("button", { name: "需升级主控" })).toBeDisabled();
   expect(screen.getAllByText(/需主控 ≥ v0\.6\.164/).length).toBeGreaterThanOrEqual(2);

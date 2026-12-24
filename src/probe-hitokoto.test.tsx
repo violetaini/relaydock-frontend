@@ -23,7 +23,7 @@ function jsonResponse(body: unknown, ok = true, status = 200) {
   return { ok, status, text: async () => (typeof body === "string" ? body : JSON.stringify(body)) };
 }
 
-it("races configured API against official and uses first success", async () => {
+it("tries configured API first and only falls back to official when it fails", async () => {
   const fetchMock = vi.fn((url: string) => {
     if (url.includes("api.example.test")) return Promise.resolve(jsonResponse("", false, 522));
     return Promise.resolve(jsonResponse({ hitokoto: "官方一句", from: "冰菓" }));
@@ -34,6 +34,16 @@ it("races configured API against official and uses first success", async () => {
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "https://api.example.test/yiyan?c=b",
     "https://v1.hitokoto.cn/?c=a",
+  ]);
+});
+
+it("uses configured API result directly without calling official when custom succeeds", async () => {
+  const fetchMock = vi.fn((_url: string) => Promise.resolve(jsonResponse({ hitokoto: "漫画一句", from: "轻音少女" })));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(raceHitokotoQuotes("https://api.example.test/yiyan?c=b"))
+    .resolves.toEqual({ text: "漫画一句", from: "轻音少女" });
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    "https://api.example.test/yiyan?c=b",
   ]);
 });
 
@@ -51,13 +61,13 @@ it("capsule always shows a built-in Kyoto Animation quote when both APIs fail, a
   expect(capsule()?.textContent).toMatch(/—— 《.+》/);
 });
 
-it("capsule shows the winning API quote with its source", async () => {
+it("capsule prefers the configured API quote with its source", async () => {
   vi.stubGlobal("fetch", vi.fn((url: string) => {
-    if (url.includes("api.example.test")) return new Promise(() => {});
-    return Promise.resolve(jsonResponse({ hitokoto: "竞速胜出", from: "紫罗兰永恒花园" }));
+    if (url.includes("api.example.test")) return Promise.resolve(jsonResponse({ hitokoto: "自定义胜出", from: "紫罗兰永恒花园" }));
+    return Promise.resolve(jsonResponse({ hitokoto: "官方兜底", from: "冰菓" }));
   }));
   page();
-  expect(await screen.findByText(/竞速胜出/)).toBeTruthy();
+  expect(await screen.findByText(/自定义胜出/)).toBeTruthy();
   expect(screen.getByText(/《紫罗兰永恒花园》/)).toBeTruthy();
 });
 

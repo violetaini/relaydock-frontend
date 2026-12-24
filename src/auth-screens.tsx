@@ -580,27 +580,24 @@ async function fetchHitokotoQuote(url: string, signal: AbortSignal): Promise<Hit
   return { text, from };
 }
 
-// Race the configured API against the official endpoint; first success wins.
-// A single slow/failing source (e.g. a CDN edge returning 522) no longer
-// hides the capsule.
+const HITOKOTO_TIMEOUT_MS = 10000;
+
+// Try the configured API first; only fall back to the official endpoint when the
+// custom source fails or times out so custom categories aren't canceled by a race.
 export async function raceHitokotoQuotes(apiUrl: string): Promise<HitokotoQuote> {
   const urls = [...new Set([apiUrl, OFFICIAL_HITOKOTO_API].filter(Boolean))];
-  const controllers = urls.map(() => new AbortController());
-  const timers = controllers.map((controller) => setTimeout(() => controller.abort(), 6000));
-  try {
-    return await new Promise<HitokotoQuote>((resolve, reject) => {
-      let failures = 0;
-      urls.forEach((url, index) => {
-        fetchHitokotoQuote(url, controllers[index].signal).then(resolve, () => {
-          failures += 1;
-          if (failures === urls.length) reject(new Error("hitokoto unavailable"));
-        });
-      });
-    });
-  } finally {
-    timers.forEach(clearTimeout);
-    controllers.forEach((controller) => controller.abort());
+  for (const url of urls) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), HITOKOTO_TIMEOUT_MS);
+    try {
+      return await fetchHitokotoQuote(url, controller.signal);
+    } catch {
+      // Try the next fallback source.
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  throw new Error("hitokoto unavailable");
 }
 
 function ProbeHitokotoBar({ apiUrl }: { apiUrl: string }) {

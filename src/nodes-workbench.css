@@ -724,8 +724,9 @@
 
 .nw-qr-canvas {
   display: grid;
+  box-sizing: border-box;
   width: min(100%, 352px);
-  min-height: 352px;
+  aspect-ratio: 1;
   border: 1px solid var(--border);
   background: #fff;
   align-items: center;

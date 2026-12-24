@@ -1087,13 +1087,13 @@
   }
 
   :root[data-style-theme="flat"] .dialog-backdrop {
-    padding: 10px;
-    align-items: flex-end;
+    padding: 12px;
+    align-items: center;
   }
 
   :root[data-style-theme="flat"] .dialog {
-    max-height: calc(100dvh - 20px);
-    border-radius: 8px 8px 0 0;
+    max-height: calc(100dvh - 24px);
+    border-radius: 8px;
   }
 
   :root[data-style-theme="flat"] .floating-tools {

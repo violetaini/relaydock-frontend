@@ -1511,7 +1511,7 @@ body:has(.dialog-backdrop) :is(
 .service-address-panel { padding: 14px; }
 .service-address-panel h3 { margin-bottom: 12px; font-size: 15px; }
 .service-address-panel dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
-.service-address-panel dl > div { min-width: 0; padding: 9px 0; display: grid; grid-template-columns: 92px 1fr; gap: 8px; border-top: 1px solid var(--border); font-size: 13px; }
+.service-address-panel dl > div { min-width: 0; padding: 9px 0; display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; border-top: 1px solid var(--border); font-size: 13px; }
 .service-address-panel dt { color: var(--text-soft); }
 .service-address-panel dd { margin: 0; overflow-wrap: anywhere; text-align: right; }
 

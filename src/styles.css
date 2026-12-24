@@ -736,8 +736,8 @@ td > strong { font-size: 13.5px; }
   .auto-rule-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-layout { grid-template-columns: 1fr; }
   .settings-submit { grid-column: 1; }
-  .dialog-backdrop { padding: 10px; align-items: flex-end; }
-  :is(.dialog, .dialog-medium, .dialog-wide, .dialog-extra-wide) { width: 100%; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); border-radius: 8px 8px 0 0; }
+  .dialog-backdrop { padding: 12px; align-items: center; }
+  :is(.dialog, .dialog-medium, .dialog-wide, .dialog-extra-wide) { width: 100%; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); border-radius: 8px; }
   .dialog-body { padding: 17px; }
   .toast { right: 16px; bottom: 16px; }
 }
@@ -3360,8 +3360,8 @@ td { min-height: 62px; }
 
 @media (max-width: 680px) {
   .probe-quick-detail-backdrop {
-    padding: 10px;
-    align-items: flex-end;
+    padding: 12px;
+    align-items: center;
   }
   .probe-quick-detail-modal {
     border-radius: 16px;
@@ -4548,8 +4548,8 @@ td { min-height: 62px; }
     height: 10px;
   }
   .probe-streaming-backdrop {
-    padding: 10px;
-    align-items: flex-end;
+    padding: 12px;
+    align-items: center;
   }
   .probe-streaming-modal {
     border-radius: 16px;

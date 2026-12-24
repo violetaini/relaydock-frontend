@@ -4214,6 +4214,21 @@ td { min-height: 62px; }
 .probe-streaming-table-wrap {
   width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  cursor: grab;
+}
+
+.probe-streaming-table-wrap::-webkit-scrollbar {
+  display: none;
+}
+
+.probe-streaming-table-wrap.is-dragging {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .probe-streaming-table {

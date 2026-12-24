@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Clapperboard, Search, X } from "lucide-react";
 import { CountryFlag } from "./country-flag";
 import {
   STREAMING_SERVICE_ORDER,
   StreamingServiceIcon,
-  isPublicStreamingService,
   resolveStreamingRegion,
   sortStreamingServices,
   streamingServiceNames,
@@ -249,7 +248,7 @@ export function ProbeStreamingGrid({
   const mode = normalizeStackMode(stackMode);
 
   const ordered = useMemo(
-    () => (streaming && streaming.length > 0 ? sortStreamingServices(streaming.filter((item) => isPublicStreamingService(item.service))) : []),
+    () => (streaming && streaming.length > 0 ? sortStreamingServices(streaming) : []),
     [streaming],
   );
 
@@ -412,6 +411,54 @@ export function ProbeStreamingModal({
   const [filterMode, setFilterMode] = useState<"all" | "unlocked">("all");
   const [stackView, setStackView] = useState<StackView>(mode === "dual" ? "both" : mode);
   const [query, setQuery] = useState("");
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ active: boolean; startX: number; scrollLeft: number; moved: boolean }>({
+    active: false,
+    startX: 0,
+    scrollLeft: 0,
+    moved: false,
+  });
+  const [isDragging, setIsDragging] = useState(false);
+
+  const handlePointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== "mouse" || event.button !== 0) return;
+    const el = tableWrapRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    dragRef.current = { active: true, startX: event.clientX, scrollLeft: el.scrollLeft, moved: false };
+    setIsDragging(true);
+    try { el.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+  }, []);
+
+  const handlePointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag.active) return;
+    const el = tableWrapRef.current;
+    if (!el) return;
+    const dx = event.clientX - drag.startX;
+    if (Math.abs(dx) > 4) drag.moved = true;
+    el.scrollLeft = drag.scrollLeft - dx;
+  }, []);
+
+  const handlePointerEnd = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag.active) return;
+    drag.active = false;
+    setIsDragging(false);
+    const el = tableWrapRef.current;
+    if (el) {
+      try {
+        if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
+      } catch { /* ignore */ }
+    }
+  }, []);
+
+  const handleClickCapture = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (dragRef.current.moved) {
+      event.preventDefault();
+      event.stopPropagation();
+      dragRef.current.moved = false;
+    }
+  }, []);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -431,7 +478,7 @@ export function ProbeStreamingModal({
     const allItems: ProbeStreamingEntry[] = [];
     const rawRows = servers
       .map((server, idx) => {
-        const list = (server.streaming ?? []).filter((item) => isPublicStreamingService(item.service));
+        const list = server.streaming ?? [];
         const byService = new Map<string, ProbeStreamingEntry>();
         for (const item of list) {
           serviceSet.add(item.service);
@@ -585,7 +632,15 @@ export function ProbeStreamingModal({
             </div>
           ) : (
             <>
-              <div className="probe-streaming-table-wrap">
+              <div
+                ref={tableWrapRef}
+                className={`probe-streaming-table-wrap${isDragging ? " is-dragging" : ""}`}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerEnd}
+                onPointerCancel={handlePointerEnd}
+                onClickCapture={handleClickCapture}
+              >
                 <table className="probe-streaming-table">
                   <thead>
                     <tr>

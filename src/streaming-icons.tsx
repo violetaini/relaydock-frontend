@@ -15,12 +15,6 @@ export const STREAMING_SERVICE_ORDER = [
   "instagram",
 ] as const;
 
-export const ADMIN_ONLY_STREAMING_SERVICES = new Set<string>(["meta", "instagram"]);
-
-export function isPublicStreamingService(service: string): boolean {
-  return !ADMIN_ONLY_STREAMING_SERVICES.has(service);
-}
-
 export const streamingServiceNames: Record<string, string> = {
   netflix: "Netflix",
   disney: "Disney+",

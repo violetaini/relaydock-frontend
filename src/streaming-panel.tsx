@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Clapperboard, Clock, RefreshCw, Save, Search, X } from "lucide-react";
+import { Activity, Check, Clapperboard, Clock, Eye, RefreshCw, Save, Search, X } from "lucide-react";
 import { api } from "./api";
 import { Button, EmptyState, ErrorState, Spinner, Surface, Toggle } from "./ui";
 import { CountryFlag } from "./country-flag";
 import {
   STREAMING_SERVICE_ORDER,
   StreamingServiceIcon,
-  isPublicStreamingService,
   resolveStreamingRegion,
   streamingServiceNames,
   streamingServiceShortNames,
@@ -22,6 +21,7 @@ export interface StreamingConfig {
   interval_sec: number;
   stack_mode?: StreamingStackMode;
   services: string[];
+  public_services?: string[];
   server_ids: number[];
   public: boolean;
 }
@@ -329,7 +329,11 @@ export function StreamingPanel() {
           ? resp.config.stack_mode
           : "dual";
       setData(resp);
-      setConfig({ ...resp.config, stack_mode: stackMode });
+      setConfig({
+        ...resp.config,
+        stack_mode: stackMode,
+        public_services: resp.config.public_services ?? resp.services,
+      });
       setStackView(stackMode === "dual" ? "both" : stackMode);
     } catch {
       setError("流媒体监测数据加载失败");
@@ -412,6 +416,30 @@ export function StreamingPanel() {
             services: prev.services.includes(service)
               ? prev.services.filter((s) => s !== service)
               : [...prev.services, service],
+          }
+        : prev,
+    );
+
+  const publicServices = config.public_services ?? orderedAllServices;
+
+  const togglePublicService = (service: string) =>
+    setConfig((prev) => {
+      if (!prev) return prev;
+      const current = prev.public_services ?? orderedAllServices;
+      return {
+        ...prev,
+        public_services: current.includes(service)
+          ? current.filter((s) => s !== service)
+          : [...current, service],
+      };
+    });
+
+  const setAllPublicServices = (enabled: boolean) =>
+    setConfig((prev) =>
+      prev
+        ? {
+            ...prev,
+            public_services: enabled ? [...orderedAllServices] : [],
           }
         : prev,
     );
@@ -518,24 +546,67 @@ export function StreamingPanel() {
           </div>
         </div>
 
-        <div className="streaming-services" role="group" aria-label="监测平台选择">
-          {orderedAllServices.map((service) => {
-            const on = config.services.includes(service);
-            return (
-              <button
-                key={service}
-                type="button"
-                title={isPublicStreamingService(service) ? (streamingServiceNames[service] ?? service) : `${streamingServiceNames[service] ?? service}（仅后台显示，前台不展示）`}
-                aria-pressed={on}
-                className={`streaming-service-chip${on ? " is-on" : ""}`}
-                onClick={() => toggleService(service)}
-              >
-                <StreamingServiceIcon service={service} size={16} />
-                <span>{streamingServiceNames[service] ?? service}</span>
-                {on ? <Check size={12} className="streaming-chip-check" /> : null}
-              </button>
-            );
-          })}
+        <div className="streaming-section-block">
+          <div className="streaming-section-head">
+            <span className="streaming-section-title">
+              <Activity size={13} aria-hidden="true" />
+              <span>监测平台</span>
+              <small>{activeServices.length} / {orderedAllServices.length}</small>
+            </span>
+          </div>
+          <div className="streaming-services" role="group" aria-label="监测平台选择">
+            {orderedAllServices.map((service) => {
+              const on = config.services.includes(service);
+              return (
+                <button
+                  key={service}
+                  type="button"
+                  title={streamingServiceNames[service] ?? service}
+                  aria-pressed={on}
+                  className={`streaming-service-chip${on ? " is-on" : ""}`}
+                  onClick={() => toggleService(service)}
+                >
+                  <StreamingServiceIcon service={service} size={16} />
+                  <span>{streamingServiceNames[service] ?? service}</span>
+                  {on ? <Check size={12} className="streaming-chip-check" /> : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className={`streaming-section-block is-public-section${config.public ? "" : " is-dimmed"}`}>
+          <div className="streaming-section-head">
+            <span className="streaming-section-title">
+              <Eye size={13} aria-hidden="true" />
+              <span>公开页展示</span>
+              <small>{publicServices.filter((s) => orderedAllServices.includes(s)).length} / {orderedAllServices.length}</small>
+              {!config.public ? <em>公开页已关闭</em> : null}
+            </span>
+            <div className="streaming-section-actions">
+              <button type="button" onClick={() => setAllPublicServices(true)}>全选</button>
+              <button type="button" onClick={() => setAllPublicServices(false)}>清空</button>
+            </div>
+          </div>
+          <div className="streaming-services" role="group" aria-label="公开页展示平台选择">
+            {orderedAllServices.map((service) => {
+              const on = publicServices.includes(service);
+              return (
+                <button
+                  key={`pub-${service}`}
+                  type="button"
+                  title={`${streamingServiceNames[service] ?? service}${on ? "（公开页显示）" : "（仅后台显示）"}`}
+                  aria-pressed={on}
+                  className={`streaming-service-chip streaming-public-chip${on ? " is-on" : ""}`}
+                  onClick={() => togglePublicService(service)}
+                >
+                  <StreamingServiceIcon service={service} size={16} />
+                  <span>{streamingServiceNames[service] ?? service}</span>
+                  {on ? <Check size={12} className="streaming-chip-check" /> : null}
+                </button>
+              );
+            })}
+          </div>
         </div>
         {error ? <p className="streaming-error">{error}</p> : null}
       </Surface>
@@ -611,7 +682,7 @@ export function StreamingPanel() {
                 <tr>
                   <th className="is-sticky-col">服务器</th>
                   {activeServices.map((service) => (
-                    <th key={service} title={isPublicStreamingService(service) ? (streamingServiceNames[service] ?? service) : `${streamingServiceNames[service] ?? service}（仅后台显示）`}>
+                    <th key={service} title={streamingServiceNames[service] ?? service}>
                       <div className="streaming-th-service">
                         <StreamingServiceIcon service={service} size={18} />
                         <span>{streamingServiceShortNames[service] ?? service}</span>

@@ -274,6 +274,90 @@
   cursor: pointer;
 }
 
+.streaming-section-block {
+  display: grid;
+  gap: 10px;
+}
+
+.streaming-section-block.is-public-section {
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.streaming-section-block.is-dimmed {
+  opacity: 0.55;
+}
+
+.streaming-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.streaming-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.streaming-section-title svg {
+  color: var(--text-soft);
+}
+
+.streaming-section-title small {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-alt, var(--surface)) 75%, transparent);
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.streaming-section-title em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--text-faint);
+  font-weight: 500;
+}
+
+.streaming-section-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.streaming-section-actions button {
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--surface-alt, var(--surface)) 65%, transparent);
+  color: var(--text-soft);
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.streaming-section-actions button:hover {
+  border-color: color-mix(in srgb, var(--accent, #e07856) 45%, var(--border));
+  color: var(--text);
+}
+
+.streaming-public-chip.is-on {
+  border-color: color-mix(in srgb, var(--green, #22c55e) 42%, var(--border)) !important;
+  background: color-mix(in srgb, var(--green, #22c55e) 10%, var(--surface)) !important;
+}
+
+.streaming-public-chip.is-on .streaming-chip-check {
+  color: var(--green, #22c55e) !important;
+}
+
 /* Matrix Table */
 .streaming-matrix-wrap {
   overflow-x: auto;

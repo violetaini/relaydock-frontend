@@ -2717,13 +2717,14 @@
 .nw-ip-slider {
   position: relative;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   width: 100%;
   padding: 4px;
   background: var(--surface-sunken, rgba(0, 0, 0, 0.2));
   border: 1px solid var(--border);
   border-radius: 12px;
   box-sizing: border-box;
+  overflow: hidden;
   user-select: none;
 }
 .nw-ip-slider-thumb {
@@ -2750,7 +2751,10 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
+  min-width: 0;
+  width: 100%;
   padding: 8px 12px;
+  overflow: hidden;
   background: transparent;
   border: none;
   border-radius: 8px;
@@ -2775,14 +2779,20 @@
 .nw-ip-slider-title {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 14.5px;
   line-height: 1.2;
 }
 .nw-ip-slider-sub {
+  display: block;
+  width: 100%;
   font-size: 12.5px;
   font-weight: normal;
   opacity: 0.85;
+  text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2794,6 +2804,12 @@
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.15);
   font-weight: normal;
+  flex-shrink: 0;
+}
+@media (max-width: 480px) {
+  .nw-ip-slider-btn { padding: 7px 8px; }
+  .nw-ip-slider-title { font-size: 13.5px; }
+  .nw-ip-slider-sub { font-size: 11.5px; }
 }
 
 

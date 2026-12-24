@@ -545,7 +545,7 @@ function IPVersionSlider({
           onClick={() => onChange("v4")}
         >
           <span className="nw-ip-slider-title">IPv4 地址</span>
-          <span className="nw-ip-slider-sub">{ipv4 || "默认公网 IPv4"}</span>
+          <span className="nw-ip-slider-sub" title={ipv4 || undefined}>{ipv4 || "默认公网 IPv4"}</span>
         </button>
         <button
           type="button"
@@ -560,7 +560,7 @@ function IPVersionSlider({
             IPv6 地址
             {!hasV6 ? <span className="nw-ip-slider-badge">无 IPv6</span> : null}
           </span>
-          <span className="nw-ip-slider-sub">{hasV6 ? ipv6 : "未配置或不支持"}</span>
+          <span className="nw-ip-slider-sub" title={hasV6 ? ipv6 : undefined}>{hasV6 ? ipv6 : "未配置或不支持"}</span>
         </button>
       </div>
     </div>

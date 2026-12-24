@@ -342,6 +342,8 @@
 
 @media (max-width: 900px) {
   .cw-templates-page .page-header .page-actions {
+    width: 100%;
+    flex: 1 1 100%;
     display: grid;
     grid-template-columns: auto repeat(2, minmax(0, 1fr));
     gap: 6px;

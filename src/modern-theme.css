@@ -910,56 +910,96 @@
   }
 
   :root[data-style-theme="flat"] .page-header {
-    margin-bottom: 16px;
-    align-items: stretch;
-    flex-direction: column;
-    gap: 11px;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 12px;
+    min-width: 0;
+    min-height: 0;
+    margin-bottom: 14px;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
     text-align: left;
   }
 
   :root[data-style-theme="flat"] .page-header > div:first-child {
-    width: 100%;
+    flex: 1 1 150px;
+    width: auto;
+    min-width: 0;
     text-align: left;
   }
 
+  :root[data-style-theme="flat"] .page-header .eyebrow {
+    font-size: 10px;
+    margin-bottom: 2px;
+  }
+
   :root[data-style-theme="flat"] .page-header h1 {
-    font-size: 22px;
+    font-size: 20px;
     line-height: 1.25;
   }
 
   :root[data-style-theme="flat"] .page-header p {
-    margin-top: 4px;
-    font-size: 12.5px;
-    line-height: 1.45;
+    margin-top: 3px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-soft);
   }
 
   :root[data-style-theme="flat"] .page-actions {
-    width: 100%;
+    width: auto;
+    flex: 0 1 auto;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-start;
+    justify-content: flex-end;
     gap: 8px;
   }
 
-  :root[data-style-theme="flat"] .page-actions > .icon-button {
+  :root[data-style-theme="flat"] .page-actions:has(.search-box),
+  :root[data-style-theme="flat"] .page-actions:has(> .button ~ .button) {
+    width: 100%;
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+
+  :root[data-style-theme="flat"] .page-actions .search-box {
+    flex: 1 1 100%;
+    min-width: 0;
+    border-radius: 10px;
+  }
+
+  :root[data-style-theme="flat"] .page-actions > .icon-button,
+  :root[data-style-theme="flat"] .page-actions .icon-button {
     width: 36px;
     height: 36px;
     flex: 0 0 36px;
-    border-radius: 6px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface);
     box-shadow: none;
   }
 
   :root[data-style-theme="flat"] .page-actions > .button,
   :root[data-style-theme="flat"] .page-actions .button {
     min-height: 36px;
+    height: 36px;
     margin-left: 0;
-    padding: 0 11px;
-    flex: 1 1 auto;
+    padding: 0 13px;
+    flex: 0 0 auto;
     justify-content: center;
-    border-radius: 6px;
-    font-size: 12.5px;
+    border-radius: 9px;
+    font-size: 13px;
+    white-space: nowrap;
     box-shadow: none;
+  }
+
+  :root[data-style-theme="flat"] .page-actions:has(> .button ~ .button) > .button {
+    flex: 1 1 auto;
   }
 
   :root[data-style-theme="flat"] .dashboard-live-state {

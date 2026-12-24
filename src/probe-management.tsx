@@ -1042,15 +1042,34 @@ export function ProbeManagementPage({
               <Surface className="probe-mgmt-card">
                 <div className="probe-mgmt-card-head">
                   <h2 className="probe-mgmt-card-title"><Clock3 size={18} />采样精度</h2>
-                  <p>近期数据保留更多细节，较早的数据会合并，历史图表也会更稀疏。</p>
+                </div>
+                <div className="probe-mgmt-retention-flow">
+                  <div className="probe-mgmt-flow-track" aria-hidden="true">
+                    {retentionTiers.map(({ key }, idx) => (
+                      <span key={key} className={`probe-mgmt-flow-seg is-tier-${idx}`} />
+                    ))}
+                  </div>
+                  <div className="probe-mgmt-flow-labels">
+                    {retentionTiers.map(({ key, label, minutesPerUnit }, idx) => (
+                      <span key={key} className={`probe-mgmt-flow-item is-tier-${idx}`}>
+                        <span className="probe-mgmt-flow-title">
+                          <i className={`probe-mgmt-flow-dot is-tier-${idx}`} aria-hidden="true" />
+                          <span>{label.replace("精度", "").trim()}</span>
+                        </span>
+                        <strong>{formatRetentionDuration(retention[key] * minutesPerUnit)}</strong>
+                      </span>
+                    ))}
+                  </div>
                 </div>
                 <div className="probe-mgmt-buckets-grid">
-                  {retentionTiers.map(({ key, label, unit, minutesPerUnit, min, max }) => {
+                  {retentionTiers.map(({ key, label, unit, min, max }, idx) => {
                     const value = retention[key];
                     return (
-                      <label key={key} className="probe-mgmt-bucket-field">
-                        <span>{label}</span>
-                        <strong>{formatRetentionDuration(value * minutesPerUnit)}</strong>
+                      <label key={key} className={`probe-mgmt-bucket-field is-tier-${idx}`}>
+                        <span className="probe-mgmt-bucket-label">
+                          <i className={`probe-mgmt-flow-dot is-tier-${idx}`} aria-hidden="true" />
+                          <span>{label}</span>
+                        </span>
                         <span className="probe-mgmt-unit-input">
                           <input
                             type="number"

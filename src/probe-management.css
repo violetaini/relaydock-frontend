@@ -471,13 +471,205 @@
   font-weight: 500;
 }
 
+.probe-mgmt-retention-flow {
+  display: grid;
+  gap: 8px;
+}
+
+.probe-mgmt-flow-track {
+  display: grid;
+  grid-template-columns: 1fr 1.45fr 2fr;
+  gap: 4px;
+  height: 7px;
+}
+
+.probe-mgmt-flow-seg {
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.probe-mgmt-flow-seg.is-tier-0,
+.probe-mgmt-flow-dot.is-tier-0 {
+  background: var(--accent, #e07856);
+}
+
+.probe-mgmt-flow-seg.is-tier-1,
+.probe-mgmt-flow-dot.is-tier-1 {
+  background: #38bdf8;
+}
+
+.probe-mgmt-flow-seg.is-tier-2,
+.probe-mgmt-flow-dot.is-tier-2 {
+  background: #34d399;
+}
+
+.probe-mgmt-flow-labels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.probe-mgmt-flow-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-muted) 65%, transparent);
+  font-size: 11.5px;
+  color: var(--text-soft);
+}
+
+.probe-mgmt-flow-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.probe-mgmt-flow-item strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.probe-mgmt-flow-item.is-tier-0 {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
+}
+
+.probe-mgmt-flow-item.is-tier-1 {
+  background: color-mix(in srgb, #38bdf8 8%, var(--surface));
+  border-color: color-mix(in srgb, #38bdf8 26%, var(--line));
+}
+
+.probe-mgmt-flow-item.is-tier-2 {
+  background: color-mix(in srgb, #34d399 8%, var(--surface));
+  border-color: color-mix(in srgb, #34d399 26%, var(--line));
+}
+
+.probe-mgmt-flow-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
 .probe-mgmt-bucket-field {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--surface-muted) 55%, transparent);
   font-size: 13px;
   font-weight: 600;
 }
 
-.probe-mgmt-bucket-field > strong {
-  margin-block: 2px 5px;
+.probe-mgmt-bucket-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .probe-mgmt-retention .probe-mgmt-card,
+  :root[data-style-theme="flat"] .probe-mgmt-retention .probe-mgmt-card {
+    padding: 14px 16px;
+    gap: 12px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    box-shadow: none;
+  }
+
+  .probe-mgmt-card-head-row .button,
+  :root[data-style-theme="flat"] .probe-mgmt-card-head-row .button {
+    min-height: 34px;
+    height: 34px;
+    padding: 0 11px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    box-shadow: none;
+  }
+
+  .probe-mgmt-stats-grid {
+    gap: 8px;
+  }
+
+  .probe-mgmt-stat {
+    padding: 11px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--surface-muted) 65%, transparent);
+  }
+
+  .probe-mgmt-flow-labels {
+    gap: 6px;
+  }
+
+  .probe-mgmt-flow-item {
+    padding: 7px 9px;
+    border-radius: 9px;
+    font-size: 11px;
+  }
+
+  .probe-mgmt-flow-item strong {
+    font-size: 12.5px;
+  }
+
+  .probe-mgmt-buckets-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .probe-mgmt-bucket-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 12px;
+    border-radius: 10px;
+  }
+
+  .probe-mgmt-bucket-field .probe-mgmt-unit-input {
+    flex: 0 0 120px;
+    width: 120px;
+    height: 36px;
+    border-radius: 9px;
+  }
+
+  .probe-mgmt-metric-row {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--surface-muted) 45%, transparent);
+  }
+
+  .probe-mgmt-metric-row .probe-mgmt-unit-input {
+    height: 34px;
+    border-radius: 9px;
+  }
+
+  .probe-mgmt-card-foot .button,
+  :root[data-style-theme="flat"] .probe-mgmt-card-foot .button {
+    width: 100%;
+    min-height: 36px;
+    height: 36px;
+    border-radius: 9px;
+    justify-content: center;
+    box-shadow: none;
+  }
 }
 
 .probe-mgmt-unit-input {

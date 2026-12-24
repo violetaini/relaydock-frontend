@@ -1521,7 +1521,9 @@ export function forwardRouteLineHops(
     const forwardGrouped = grouped.some((h) => (h.members?.length ?? 0) > 1);
     const describesForward = templateNames.length === forwardNames.length
       && templateNames.every((name, i) => name === forwardNames[i]);
-    if (forwardGrouped && (!templateGrouped || !describesForward)) return grouped;
+    const strategiesMatch = hops.length === grouped.length
+      && hops.every((h, i) => !grouped[i].strategy || h.strategy === grouped[i].strategy);
+    if (forwardGrouped && (!templateGrouped || !describesForward || !strategiesMatch)) return grouped;
     if (!hops.length) return grouped;
   }
   const entryNames = entries.map((e) => e.name).filter((n): n is string => Boolean(n));
@@ -2922,11 +2924,11 @@ function ForwardDiagnosticDialog({
 
                     {isEntry && entries.length > 1 ? (
                       <div className="fm-flow-group is-grouped is-entry-group">
-                        {entries.map((item) => (
-                          <div key={`${item.host}:${item.port}`} className={`fm-flow-node is-entry ${isErr ? "is-error" : ""}`}>
+                        {entries.map((item, i) => (
+                          <div key={`${item.host}:${item.port}`} className={`fm-flow-node is-entry ${isErr ? "is-error" : ""}`} style={{ animationDelay: `${i * 0.45}s` }}>
                             <div className="fm-flow-node-icon"><Server size={15} /></div>
                             <div className="fm-flow-node-meta">
-                              <strong title={item.name || item.host}>{item.name || item.host}</strong>
+                              <strong title={item.name || item.host}><i className="fm-hop-dot" style={{ animationDelay: `${i * 0.45}s` }} aria-hidden="true" />{item.name || item.host}</strong>
                               <small title={`${item.host}:${item.port}`}>{item.host}:{item.port}</small>
                             </div>
                             <span className={`fm-flow-member-beam ${isErr ? "is-down" : ""}`} />
@@ -3167,7 +3169,8 @@ function ForwardTable({ forwards, templates, servers = [], admin = false, onActi
     const entries = forwardEntries(forward, servers, templates);
     const entry = entries[0] ?? forwardEntry(forward, servers, templates);
     const route = forwardRoute(forward);
-    const template = forward.tunnel || templates.find((item) => sameID(resourceID(item), forward.tunnel_id) || sameID(item.id, forward.tunnel_id)) || templates.find((item) => forward.tunnel_name && item.name === forward.tunnel_name) || (route.length ? { id: forward.grant_id, name: forward.tunnel_name || "", state: "active", route } : undefined);
+    const matchedTemplate = templates.find((item) => sameID(resourceID(item), forward.tunnel_id) || sameID(item.id, forward.tunnel_id)) || templates.find((item) => forward.tunnel_name && item.name === forward.tunnel_name);
+    const template = (forward.tunnel?.hops?.length ? forward.tunnel : undefined) || (matchedTemplate?.hops?.length ? matchedTemplate : undefined) || forward.tunnel || matchedTemplate || (route.length ? { id: forward.grant_id, name: forward.tunnel_name || "", state: "active", route } : undefined);
     const rawTunnelName = forward.tunnel_name || template?.name || "";
     const isGrantPlaceholder = !rawTunnelName || rawTunnelName.startsWith("授权") || rawTunnelName.startsWith("grt_");
     const tunnelTitle = isGrantPlaceholder ? "" : rawTunnelName;
@@ -3429,17 +3432,19 @@ function ForwardFlowVisualizer({
           const isEntry = idx === 0;
           const isExit = idx === hopGroups.length - 1;
           const totalWeight = group.members.reduce((sum, m) => sum + m.weight, 0) || 1;
+          const isGrouped = group.members.length > 1;
+          const groupKind = !isGrouped ? "" : isEntry ? "is-entry-group" : group.strategy === "round_robin" ? "is-balance-group" : "is-failover-group";
           return (
             <Fragment key={`${group.members[0]?.name}-${idx}`}>
-              <div className={`fm-flow-group ${group.members.length > 1 ? "is-grouped" : ""} ${isEntry && group.members.length > 1 ? "is-entry-group" : ""}`}>
+              <div className={`fm-flow-group ${isGrouped ? `is-grouped ${groupKind}` : ""}`}>
                 {group.members.map((member, memberIndex) => {
                   const online = !member.status || ["online", "connected"].includes(member.status);
                   const standby = !isEntry && group.strategy === "failover" && memberIndex > 0 && online;
                   return (
-                    <div key={member.id} className={`fm-flow-node ${isEntry ? "is-entry" : isExit ? "is-exit" : "is-hop"} ${!online ? "is-error" : ""} ${standby ? "is-standby" : ""}`}>
+                    <div key={member.id} className={`fm-flow-node ${isEntry ? "is-entry" : isExit ? "is-exit" : "is-hop"} ${!online ? "is-error" : ""} ${standby ? "is-standby" : ""}`} style={isGrouped ? { animationDelay: `${memberIndex * 0.45}s` } : undefined}>
                       <div className="fm-flow-node-icon"><Server size={15} /></div>
                       <div className="fm-flow-node-meta">
-                        <strong title={member.name}>{member.name}</strong>
+                        <strong title={member.name}>{isGrouped ? <i className="fm-hop-dot" style={{ animationDelay: `${memberIndex * 0.45}s` }} aria-hidden="true" /> : null}{member.name}</strong>
                         <small>{group.members.length > 1
                           ? (isEntry ? "入口 · 双活同端口" : group.strategy === "round_robin" ? `权重 ${member.weight}` : memberIndex === 0 ? "主成员" : "备成员待命")
                           : isEntry ? "入口 (第1跳)" : isExit ? `出口 (第${hopGroups.length}跳)` : `中转 #${idx + 1}`}</small>

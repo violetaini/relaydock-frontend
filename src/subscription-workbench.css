@@ -514,3 +514,326 @@
 @media (max-width: 900px) {
   .sm-table tbody td { height: auto !important; min-height: 0 !important; }
 }
+
+/* Mobile subscriptions polish: cohesive tabs, bounded search, card + tinted meta strip + dashed footer */
+@media (max-width: 760px) {
+  .sm-list-toolbar,
+  :root[data-style-theme="flat"] .sm-list-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: none;
+    overflow: hidden;
+  }
+
+  .sm-tabs,
+  :root[data-style-theme="flat"] .sm-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+    width: 100%;
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-muted);
+    box-shadow: none;
+    overflow: visible;
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+
+  .sm-tabs button,
+  :root[data-style-theme="flat"] .sm-tabs button {
+    min-width: 0;
+    min-height: 34px;
+    height: auto;
+    padding: 4px 2px;
+    gap: 3px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-soft);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    box-shadow: none;
+    overflow: hidden;
+  }
+
+  .sm-tabs button span {
+    flex: 0 0 auto;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 999px;
+    font-size: 10px;
+    line-height: 15px;
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+    color: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sm-tabs button.is-active,
+  :root[data-style-theme="flat"] .sm-tabs button.is-active {
+    color: var(--accent-readable);
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+    border-color: color-mix(in srgb, var(--accent) 36%, var(--border));
+    font-weight: 600;
+    box-shadow: none;
+  }
+
+  .sm-tabs button.is-active span {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .sm-search {
+    display: grid !important;
+    grid-template-columns: 104px minmax(0, 1fr);
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .sm-search select,
+  :root[data-style-theme="flat"] .sm-search select {
+    grid-column: auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    min-height: 38px;
+    height: 38px;
+    padding: 0 24px 0 10px;
+    border: 1px solid var(--border) !important;
+    border-radius: 10px !important;
+    background-color: var(--surface-muted) !important;
+    font-size: 12.5px;
+    box-shadow: none !important;
+  }
+
+  .sm-search-field,
+  :root[data-style-theme="flat"] .sm-search-field {
+    width: 100%;
+    min-width: 0 !important;
+    min-height: 38px;
+    height: 38px;
+    padding: 0 10px;
+    gap: 6px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-muted);
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  .sm-search-field input {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 100%;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    font-size: 12.5px;
+  }
+
+  .sm-search-field button[aria-label^="刷新"] {
+    display: none;
+  }
+
+  .sm-table tbody {
+    gap: 12px;
+    padding: 0;
+  }
+
+  .sm-table tbody tr,
+  :root[data-style-theme="flat"] .sm-table tbody tr {
+    position: relative;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0 !important;
+    padding: 14px 16px !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 14px !important;
+    background: var(--surface) !important;
+    box-shadow: none !important;
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .sm-table tbody tr.is-selectable {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .sm-table tbody tr.is-selected,
+  :root[data-style-theme="flat"] .sm-table tbody tr.is-selected {
+    border-color: var(--accent) !important;
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface)) !important;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent) !important;
+  }
+
+  .sm-table td.sm-select {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
+
+  .sm-table td.sm-cell-name {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    padding-bottom: 12px !important;
+  }
+
+  .sm-file-name {
+    gap: 6px;
+    font-size: 15.5px;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .sm-file-name .badge,
+  :root[data-style-theme="flat"] .sm-file-name .badge {
+    min-height: 20px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    line-height: 18px;
+  }
+
+  .sm-table td .sm-file-sub {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--text-soft);
+  }
+
+  .sm-table tbody td.sm-cell-source,
+  .sm-table tbody td.sm-cell-output {
+    grid-row: 2;
+    padding: 10px 11px !important;
+    background: color-mix(in srgb, var(--surface-muted) 65%, transparent);
+    border: 1px solid var(--border) !important;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .sm-table tbody td.sm-cell-source {
+    grid-column: 1;
+    border-right: 0 !important;
+    border-radius: 10px 0 0 10px;
+  }
+
+  .sm-table tbody td.sm-cell-output {
+    grid-column: 2;
+    border-left: 1px dashed var(--border) !important;
+    border-radius: 0 10px 10px 0;
+  }
+
+  .sm-cell-source::before,
+  .sm-cell-output::before {
+    margin-bottom: 4px !important;
+    font-size: 11px !important;
+    font-weight: 500;
+    color: var(--text-faint) !important;
+    letter-spacing: 0.02em;
+  }
+
+  .sm-table td.sm-cell-source small,
+  .sm-table td.sm-cell-output small {
+    margin-top: 3px;
+    font-size: 11.5px;
+    font-weight: 400;
+    line-height: 1.35;
+    color: var(--text-soft);
+  }
+
+  .sm-table tbody td.sm-action-cell {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin-top: 12px !important;
+    padding: 10px 0 0 !important;
+    border-top: 1px dashed var(--border) !important;
+  }
+
+  .sm-row-actions {
+    gap: 6px;
+    justify-content: flex-end;
+    align-items: center;
+  }
+
+  .sm-row-actions .icon-button,
+  .sm-row-actions button,
+  .sm-row-actions .sm-more > summary,
+  :root[data-style-theme="flat"] .sm-row-actions .icon-button,
+  :root[data-style-theme="flat"] .sm-row-actions .sm-more > summary {
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    min-height: 34px !important;
+    flex: 0 0 34px !important;
+    padding: 0 !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 9px !important;
+    background: var(--surface-muted) !important;
+    color: var(--text-soft);
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    box-shadow: none !important;
+    box-sizing: border-box;
+  }
+
+  .sm-row-actions .icon-button:has(svg ~ svg),
+  :root[data-style-theme="flat"] .sm-row-actions .icon-button:has(svg ~ svg) {
+    width: auto !important;
+    min-width: 34px !important;
+    flex: 0 0 auto !important;
+    padding: 0 8px !important;
+    gap: 2px;
+  }
+
+  .sm-row-actions .sm-more > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .sm-selection-bar {
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border-radius: 12px;
+    gap: 8px;
+  }
+
+  .sm-selection-bar > div {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px;
+  }
+
+  .sm-selection-bar .button,
+  :root[data-style-theme="flat"] .sm-selection-bar .button {
+    min-height: 34px;
+    height: 34px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    justify-content: center;
+    box-shadow: none;
+  }
+}
+
+.sm-table tbody tr.is-selectable { cursor: pointer; }
+.sm-table tbody tr.is-selected td { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.sm-table tbody tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }

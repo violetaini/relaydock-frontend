@@ -124,8 +124,8 @@
 .service-card.is-selected::before { background: var(--accent); }
 .service-card.is-offline .service-live-panel { opacity: .72; }
 
-.service-card-head { min-width: 0; display: flex; align-items: center; gap: 10px; }
-.service-card-identity { min-width: 0; flex: 1; display: flex; flex-direction: row; align-items: center; gap: 10px; }
+.service-card-head { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.service-card-identity { min-width: 0; flex: 1; display: flex; flex-direction: row; align-items: center; gap: 12px; }
 .service-table-surface input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
 
 .service-server-icon {
@@ -141,6 +141,7 @@
   border: 1px solid var(--border);
   transition: color .18s ease, background .18s ease, transform .18s ease;
 }
+.service-card-head .service-server-icon { width: 40px; height: 40px; flex: 0 0 40px; }
 .service-card:hover .service-server-icon { transform: translateY(-1px); }
 .service-server-icon.is-online { color: var(--green); background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 28%, var(--border)); }
 .service-server-icon.is-online { position: relative; }
@@ -170,18 +171,92 @@
   .service-server-icon.is-online::after { animation: none; opacity: 0; }
   .service-server-icon.is-online svg { animation: none; }
 }
-.service-card-title { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
-.service-card-title strong,
-.service-card-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.service-card-title strong { display: flex; align-items: center; gap: 6px; font-size: 15.5px; }
-.service-card-title small { font-size: 12.5px; }
+.service-card-title { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.service-card-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 7px; font-size: 16px; line-height: 1.2; }
+.service-card-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-faint); }
 .service-country { width: 22px; height: 16px; flex: 0 0 22px; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; color: var(--blue); border: 1px solid var(--border); border-radius: 2px; background: var(--surface-muted); line-height: 1; }
 .service-country .country-flag-svg { display: block; width: 100%; height: auto; }
 .service-country .country-flag-fallback { width: 13px; height: 13px; }
 .service-country-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.service-badges { min-height: 23px; display: flex; flex-wrap: wrap; gap: 6px; }
-.service-badges .badge { gap: 4px; }
+.service-meta-line {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.service-meta-line > :not(:first-child)::before {
+  content: "·";
+  margin-right: 6px;
+  color: var(--border-strong);
+  font-weight: 400;
+}
+.service-domain { max-width: 100%; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); }
+.service-meta-tag { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; color: var(--text-soft); }
+.service-meta-tag.is-muted { color: color-mix(in srgb, var(--green) 58%, var(--text-soft)); }
+.service-meta-tag.is-good { color: var(--green); }
+.service-meta-tag.is-info { color: var(--blue); }
+.service-meta-tag.is-neutral { color: var(--text-faint); }
+
+.service-status-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.service-status-pill.is-online {
+  color: var(--green);
+  background: var(--green-soft);
+  border-color: color-mix(in srgb, var(--green) 32%, var(--border));
+}
+.service-status-pill.is-bad {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+  border-color: color-mix(in srgb, var(--red) 32%, var(--border));
+}
+.service-status-pill.is-warn {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  border-color: color-mix(in srgb, var(--amber) 32%, var(--border));
+}
+.service-status-dot {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.service-status-pill.is-online .service-status-dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--green) 60%, transparent);
+  animation: service-status-pulse 2.2s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes service-status-pulse {
+  0% { opacity: .7; transform: scale(.75); }
+  100% { opacity: 0; transform: scale(1.65); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .service-status-pill.is-online .service-status-dot::after { animation: none; opacity: 0; }
+}
 
 .service-runtime-row { min-width: 0; }
 .service-address { width: 100%; min-width: 0; min-height: 38px; padding: 0 9px; display: flex; align-items: center; gap: 7px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-soft); background: var(--surface-muted); text-align: left; transition: border-color .16s ease, background .16s ease, transform .16s ease; }
@@ -2073,8 +2148,9 @@ body:has(.dialog-backdrop) :is(
   .services-search { min-width: 0; flex: 1; }
   .services-live-state { margin-left: 0; }
   .service-card { padding: 14px; gap: 11px; }
-  .service-card-head { gap: 8px; }
-  .service-server-icon { width: 32px; height: 32px; flex-basis: 32px; }
+  .service-card-head { gap: 10px; }
+  .service-card-head .service-server-icon,
+  .service-server-icon { width: 34px; height: 34px; flex-basis: 34px; }
   .service-runtime-controls { grid-template-columns: minmax(48px, 1fr) auto 84px minmax(76px, auto); gap: 5px; }
   .service-runtime-controls.is-probe { grid-template-columns: minmax(48px, 1fr) auto minmax(76px, auto); }
 }

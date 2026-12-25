@@ -3172,15 +3172,26 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
       className={`service-card ${connected ? "is-online" : "is-offline"} ${checked ? "is-selected" : ""} ${dragging ? "is-dragging" : ""}`}
     >
       <div className="service-card-head">
-        <div className="service-card-identity"><span className={`service-server-icon ${connected ? "is-online" : ""}`}>{connected ? <Wifi size={19} /> : <WifiOff size={19} />}</span>
-        <div className="service-card-title"><strong><span className="service-country" title={server.country_code || "地区未知"}><CountryFlag countryCode={server.country_code} /></span><span className="service-country-name">{server.name}</span></strong>{server.domain ? <small>{server.domain}</small> : null}</div></div>
-        <Badge tone={connected ? "good" : statusTone(server.status)}>{connected ? "在线" : "离线"}</Badge>
-      </div>
-      <div className="service-badges">
-        {server.is_federated ? <Badge tone="info">共享</Badge> : null}
-        <Badge tone={probe ? "neutral" : "good"}>{probe ? "纯探针" : isPortableServer(server) ? "内嵌 Xray" : "Agent 全托管"}</Badge>
-        {server.encrypted ? <Badge tone="good"><ShieldCheck size={12} />加密连接</Badge> : null}
-        {server.warp_installed ? <Badge tone="info">WARP</Badge> : null}
+        <div className="service-card-identity">
+          <span className={`service-server-icon ${connected ? "is-online" : ""}`}>{connected ? <Wifi size={19} /> : <WifiOff size={19} />}</span>
+          <div className="service-card-title">
+            <strong>
+              <span className="service-country" title={server.country_code || "地区未知"}><CountryFlag countryCode={server.country_code} /></span>
+              <span className="service-country-name">{server.name}</span>
+            </strong>
+            <div className="service-meta-line">
+              {server.domain ? <small className="service-domain" title={server.domain}>{server.domain}</small> : null}
+              {server.is_federated ? <span className="service-meta-tag is-info">共享</span> : null}
+              <span className={`service-meta-tag ${probe ? "is-neutral" : "is-muted"}`}>{probe ? "纯探针" : isPortableServer(server) ? "内嵌 Xray" : "Agent 全托管"}</span>
+              {server.encrypted ? <span className="service-meta-tag is-good"><ShieldCheck size={12} />加密连接</span> : null}
+              {server.warp_installed ? <span className="service-meta-tag is-info">WARP</span> : null}
+            </div>
+          </div>
+        </div>
+        <span className={`service-status-pill is-${connected ? "online" : statusTone(server.status)}`}>
+          <span className="service-status-dot" aria-hidden="true" />
+          {connected ? "在线" : "离线"}
+        </span>
       </div>
       <div className="service-runtime-row">
         <div className={`service-runtime-controls${probe ? " is-probe" : ""}`}>

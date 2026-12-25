@@ -842,14 +842,14 @@ export function buildManagedInboundRequest(
         settings.quic_cc = draft.chitandaQUICCC || "bbr";
       }
       if (transport === "stream" || transport === "h1") {
-        if (draft.chitandaFECMode) settings.fec_mode = draft.chitandaFECMode;
-        if (draft.chitandaHARQ) settings.harq = true;
-        if (draft.chitandaCalibrate) settings.calibrate = true;
+        settings.fec_mode = draft.chitandaFECMode || "auto";
+        settings.harq = draft.chitandaHARQ ?? true;
+        settings.calibrate = draft.chitandaCalibrate ?? true;
         if (draft.chitandaQUICLook) {
           settings.quic_look = true;
           if (draft.chitandaLookTarget?.trim()) settings.look_target = draft.chitandaLookTarget.trim();
         }
-        if (draft.chitandaCipher) settings.cipher = draft.chitandaCipher;
+        settings.cipher = draft.chitandaCipher || "aes-256-gcm";
       }
 
       inbound = {

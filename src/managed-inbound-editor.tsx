@@ -135,12 +135,12 @@ export function ManagedInboundEditor({
   const [chitandaPSK, setChitandaPSK] = useState("");
   const [chitandaUsers, setChitandaUsers] = useState<Record<string, unknown>[]>([]);
   const [chitandaQUICCC, setChitandaQUICCC] = useState("bbr");
-  const [chitandaFECMode, setChitandaFECMode] = useState("");
-  const [chitandaHARQ, setChitandaHARQ] = useState(false);
-  const [chitandaCalibrate, setChitandaCalibrate] = useState(false);
+  const [chitandaFECMode, setChitandaFECMode] = useState("auto");
+  const [chitandaHARQ, setChitandaHARQ] = useState(true);
+  const [chitandaCalibrate, setChitandaCalibrate] = useState(true);
   const [chitandaQUICLook, setChitandaQUICLook] = useState(false);
   const [chitandaLookTarget, setChitandaLookTarget] = useState("");
-  const [chitandaCipher, setChitandaCipher] = useState("");
+  const [chitandaCipher, setChitandaCipher] = useState("aes-256-gcm");
   const [selectedUserIdx, setSelectedUserIdx] = useState(0);
   // Tsubasa
   const [tsubasaLook, setTsubasaLook] = useState("quic");
@@ -204,12 +204,12 @@ export function ManagedInboundEditor({
       setSelectedUserIdx(0);
       setChitandaPSK(typeof settings.psk === "string" ? settings.psk : "");
       setChitandaQUICCC(typeof settings.quic_cc === "string" && settings.quic_cc.trim() ? settings.quic_cc.trim() : "bbr");
-      setChitandaFECMode(typeof settings.fec_mode === "string" ? settings.fec_mode.trim() : typeof settings.fec === "string" ? settings.fec.trim() : "");
-      setChitandaHARQ(settings.harq === true);
-      setChitandaCalibrate(settings.calibrate === true);
+      setChitandaFECMode(typeof settings.fec_mode === "string" && settings.fec_mode.trim() ? settings.fec_mode.trim() : typeof settings.fec === "string" && settings.fec.trim() ? settings.fec.trim() : "auto");
+      setChitandaHARQ(settings.harq !== false);
+      setChitandaCalibrate(settings.calibrate !== false);
       setChitandaQUICLook(settings.quic_look === true);
       setChitandaLookTarget(typeof settings.look_target === "string" ? settings.look_target : "");
-      setChitandaCipher(typeof settings.cipher === "string" ? settings.cipher : "");
+      setChitandaCipher(typeof settings.cipher === "string" && settings.cipher.trim() ? settings.cipher.trim() : "aes-256-gcm");
     }
     if (proto === "tsubasa") {
       setTsubasaLook(typeof settings.look === "string" ? settings.look.trim().toLowerCase() : "");
@@ -357,12 +357,9 @@ export function ManagedInboundEditor({
       } else {
         delete settings.quic_cc;
       }
-      if (chitandaFECMode.trim()) settings.fec_mode = chitandaFECMode.trim();
-      else delete settings.fec_mode;
-      if (chitandaHARQ) settings.harq = true;
-      else delete settings.harq;
-      if (chitandaCalibrate) settings.calibrate = true;
-      else delete settings.calibrate;
+      settings.fec_mode = chitandaFECMode.trim() || "auto";
+      settings.harq = chitandaHARQ;
+      settings.calibrate = chitandaCalibrate;
       if (chitandaQUICLook) {
         settings.quic_look = true;
         if (chitandaLookTarget.trim()) settings.look_target = chitandaLookTarget.trim();
@@ -371,8 +368,7 @@ export function ManagedInboundEditor({
         delete settings.quic_look;
         delete settings.look_target;
       }
-      if (chitandaCipher.trim()) settings.cipher = chitandaCipher.trim();
-      else delete settings.cipher;
+      settings.cipher = chitandaCipher.trim() || "aes-256-gcm";
 
       if (chitandaUsers.length > 0) {
         for (const u of chitandaUsers) {

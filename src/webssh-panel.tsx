@@ -19,11 +19,14 @@ import {
   Home,
   Keyboard,
   Link2,
+  Lock,
   Maximize2,
+  MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
   PlugZap,
+  Power,
   RefreshCw,
   Search,
   Server,
@@ -37,6 +40,12 @@ import {
 import { api, ApiError, getToken } from "./api";
 import { useBranding } from "./brand";
 import { Button } from "./ui";
+import {
+  formatQuickCommandForSend,
+  loadWebSSHQuickCommands,
+  subscribeWebSSHQuickCommands,
+  type WebSSHQuickCommand,
+} from "./webssh-quick-commands";
 import "./webssh-panel.css";
 
 export type WebSSHStatus = {
@@ -73,14 +82,6 @@ type TerminalState = "idle" | "connecting" | "online";
 const MAX_PENDING_OUTPUT_BYTES = 256 * 1024;
 const MAX_TERMINAL_FRAME_BYTES = 8 * 1024;
 const TERMINAL_RTT_INTERVAL_MS = 3000;
-
-const QUICK_COMMANDS: Array<{ label: string; command: string }> = [
-  { label: "ls -la", command: "ls -la\n" },
-  { label: "df -h", command: "df -h\n" },
-  { label: "free -h", command: "free -h\n" },
-  { label: "uname -a", command: "uname -a\n" },
-  { label: "uptime", command: "uptime\n" },
-];
 
 function statusError(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -290,11 +291,32 @@ const WebSSHPanel = memo(function WebSSHPanel({
   const [reconnectIn, setReconnectIn] = useState<number | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
+  const [quickCommands, setQuickCommands] = useState<WebSSHQuickCommand[]>(loadWebSSHQuickCommands);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const [quickOpen, setQuickOpen] = useState(() =>
     typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? !window.matchMedia("(max-width: 959px)").matches
       : true,
   );
+  useEffect(() => subscribeWebSSHQuickCommands(setQuickCommands), []);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMoreOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
   const [virtualKeysOpen, setVirtualKeysOpen] = useState(() =>
     typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? window.matchMedia("(max-width: 959px), (pointer: coarse)").matches
@@ -1190,9 +1212,6 @@ const WebSSHPanel = memo(function WebSSHPanel({
       {!pluginV2 ? <div className="webssh-topbar">
         <div className="webssh-identity">
           <span className={`webssh-status-dot ${statusTone}`} aria-hidden="true" />
-          <span className="webssh-icon-box" aria-hidden="true">
-            <TerminalSquare size={15} />
-          </span>
           <div className="webssh-identity-meta">
             <div className="webssh-identity-title">
               <strong>{serverName}</strong>
@@ -1213,31 +1232,32 @@ const WebSSHPanel = memo(function WebSSHPanel({
         </div>
 
         <div className="webssh-topbar-actions">
-          {state === "online" || state === "connecting" ? (
-            <Button type="button" variant="secondary" onClick={disconnect}>
-              <X size={14} />
-              <span className="webssh-btn-label">断开连接</span>
-            </Button>
-          ) : canReconnect ? (
-            <Button type="button" className="webssh-primary-action" disabled={saving} onClick={() => void connect()}>
-              <PlugZap size={14} />
-              <span>重新连接</span>
-            </Button>
-          ) : null}
-
           {status.ready ? (
             <>
               <button
                 type="button"
-                className={"button button-ghost" + (quickOpen ? " is-active" : "")}
+                className={"button button-ghost webssh-desktop-only webssh-btn-quick" + (quickOpen ? " is-active" : "")}
                 aria-expanded={quickOpen}
                 aria-label="快捷指令"
-                title="快捷指令"
+                title="快捷指令（可在「系统设置 → 基础」编辑）"
                 onClick={() => setQuickOpen((open) => !open)}
               >
-                <Zap size={14} />
+                <Zap size={13} />
                 <span className="webssh-btn-label-desktop">快捷指令</span>
               </button>
+              {status.files_supported || filesOpen ? (
+                <button
+                  ref={filesToggleRef}
+                  type="button"
+                  className={"button button-ghost" + (filesOpen ? " is-active" : "")}
+                  aria-expanded={filesOpen}
+                  aria-controls={filesPaneId}
+                  onClick={() => setFilesOpen((open) => !open)}
+                >
+                  <FolderOpen size={13} />
+                  <span>文件管理</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={"button button-ghost" + (virtualKeysOpen ? " is-active" : "")}
@@ -1246,17 +1266,30 @@ const WebSSHPanel = memo(function WebSSHPanel({
                 title="移动端 SSH 虚拟按键栏"
                 onClick={() => setVirtualKeysOpen((open) => !open)}
               >
-                <Keyboard size={14} />
+                <Keyboard size={13} />
                 <span className="webssh-btn-label-desktop">按键</span>
               </button>
             </>
-          ) : null}
+          ) : (status.files_supported || filesOpen ? (
+            <button
+              ref={filesToggleRef}
+              type="button"
+              className={"button button-ghost" + (filesOpen ? " is-active" : "")}
+              aria-expanded={filesOpen}
+              aria-controls={filesPaneId}
+              onClick={() => setFilesOpen((open) => !open)}
+            >
+              <FolderOpen size={13} />
+              <span>文件管理</span>
+            </button>
+          ) : null)}
 
           {state === "online" ? (
             <>
+              <span className="webssh-topbar-divider webssh-desktop-only" aria-hidden="true" />
               <button
                 type="button"
-                className={"button button-ghost" + (searchOpen ? " is-active" : "")}
+                className={"button button-ghost webssh-btn-icon" + (searchOpen ? " is-active" : "")}
                 aria-expanded={searchOpen}
                 aria-label="搜索终端"
                 title="搜索终端 (Ctrl+F)"
@@ -1273,7 +1306,7 @@ const WebSSHPanel = memo(function WebSSHPanel({
               </button>
               <button
                 type="button"
-                className="button button-ghost"
+                className="button button-ghost webssh-btn-icon"
                 aria-label="清空屏幕"
                 title="清空终端屏幕"
                 onClick={() => {
@@ -1283,53 +1316,88 @@ const WebSSHPanel = memo(function WebSSHPanel({
               >
                 <Eraser size={14} />
               </button>
+              <button
+                type="button"
+                className="button button-ghost webssh-btn-icon webssh-desktop-only"
+                aria-label="全屏"
+                title="全屏显示"
+                onClick={() => void fullscreen()}
+              >
+                <Maximize2 size={14} />
+              </button>
             </>
           ) : null}
 
-          {status.files_supported || filesOpen ? (
-            <button
-              ref={filesToggleRef}
-              type="button"
-              className={"button button-ghost" + (filesOpen ? " is-active" : "")}
-              aria-expanded={filesOpen}
-              aria-controls={filesPaneId}
-              onClick={() => setFilesOpen((open) => !open)}
-            >
-              <FolderOpen size={14} />
-              <span>文件管理</span>
-            </button>
-          ) : null}
+          <span className="webssh-topbar-divider webssh-desktop-only" aria-hidden="true" />
 
-          {state === "online" ? (
+          {state === "online" || state === "connecting" ? (
             <button
               type="button"
-              className="button button-ghost webssh-desktop-only"
-              aria-label="全屏"
-              title="全屏显示"
-              onClick={() => void fullscreen()}
+              className="button button-ghost webssh-btn-disconnect"
+              aria-label="断开连接"
+              title="断开连接"
+              onClick={disconnect}
             >
-              <Maximize2 size={14} />
-              <span className="webssh-btn-label-desktop">全屏</span>
+              <X size={13} />
+              <span className="webssh-btn-label">断开</span>
             </button>
+          ) : canReconnect ? (
+            <Button type="button" className="webssh-primary-action" disabled={saving} onClick={() => void connect()}>
+              <PlugZap size={14} />
+              <span>重新连接</span>
+            </Button>
           ) : null}
 
-          <Button type="button" variant="secondary" disabled={saving} onClick={() => void changeNodeSetting()}>
-            {status.enabled ? "关闭此 Agent 的 WebSSH" : "启用此 Agent 的 WebSSH"}
-          </Button>
+          {!status.enabled ? (
+            <Button type="button" variant="secondary" disabled={saving} onClick={() => void changeNodeSetting()}>
+              启用此 Agent 的 WebSSH
+            </Button>
+          ) : (
+            <div className="webssh-more-wrap" ref={moreMenuRef}>
+              <button
+                type="button"
+                className={"button button-ghost webssh-btn-icon" + (moreOpen ? " is-active" : "")}
+                aria-label="更多操作"
+                aria-expanded={moreOpen}
+                aria-haspopup="menu"
+                title="更多操作"
+                onClick={() => setMoreOpen((open) => !open)}
+              >
+                <MoreHorizontal size={15} />
+              </button>
+              {moreOpen ? (
+                <div className="webssh-more-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="webssh-more-item is-danger"
+                    disabled={saving}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      void changeNodeSetting();
+                    }}
+                  >
+                    <Power size={13} />
+                    <span>关闭此 Agent 的 WebSSH</span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          )}
         </div>
       </div> : null}
 
-      {!pluginV2 && status.ready && quickOpen ? (
-        <div className="webssh-toolbar-strip">
+      {!pluginV2 && status.ready && quickOpen && quickCommands.length > 0 ? (
+        <div className="webssh-toolbar-strip webssh-desktop-only">
           <div className="webssh-quick-cmds">
-            <span className="webssh-quick-label">快捷指令</span>
-            {QUICK_COMMANDS.map((item) => (
+            {quickCommands.map((item) => (
               <button
-                key={item.label}
+                key={item.id}
                 type="button"
                 className="webssh-cmd-chip"
+                title={item.command}
                 disabled={state !== "online"}
-                onClick={() => sendTerminalCommand(item.command)}
+                onClick={() => sendTerminalCommand(formatQuickCommandForSend(item.command))}
               >
                 {item.label}
               </button>
@@ -1504,14 +1572,28 @@ const WebSSHPanel = memo(function WebSSHPanel({
           ) : null}
 
           {!pluginV2 ? <div className="webssh-terminal-footer">
-            <span role="status">
-              {clipboardMessage ||
-                (ctrlModifier || altModifier
-                  ? `已锁定修饰键：${[ctrlModifier ? "Ctrl" : "", altModifier ? "Alt" : ""].filter(Boolean).join(" + ")}`
-                  : "WebSSH · TLS")}
+            <span className="webssh-footer-security" role="status">
+              {clipboardMessage ? (
+                clipboardMessage
+              ) : ctrlModifier || altModifier ? (
+                `已锁定修饰键：${[ctrlModifier ? "Ctrl" : "", altModifier ? "Alt" : ""].filter(Boolean).join(" + ")}`
+              ) : (
+                <>
+                  <Lock size={12} aria-hidden="true" />
+                  <span>WebSSH · TLS 加密</span>
+                </>
+              )}
             </span>
-            {state === "online" && rttDetail && <span>{rttDetail}</span>}
-            {!status.files_supported ? <span>升级 Agent 后可使用文件管理</span> : null}
+            <div className="webssh-footer-meta">
+              {!status.files_supported ? <span className="webssh-footer-hint">升级 Agent 后可使用文件管理</span> : null}
+              {state === "online" && rttMs !== null && agentMs !== null ? (
+                <span className="webssh-footer-latency" title={rttDetail} aria-label={rttDetail}>
+                  <span>浏览器↔主控 <b>{rttMs - agentMs} ms</b></span>
+                  <span className="webssh-footer-sep" aria-hidden="true">|</span>
+                  <span>主控↔Agent <b className="is-good">{agentMs} ms</b></span>
+                </span>
+              ) : null}
+            </div>
           </div> : null}
         </div>
 

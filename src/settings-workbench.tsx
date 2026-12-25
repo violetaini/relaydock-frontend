@@ -27,6 +27,7 @@ import {
   Send,
   Shield,
   SlidersHorizontal,
+  TerminalSquare,
   Users,
   Video,
   X,
@@ -38,6 +39,7 @@ import { TwoFactorSettings } from "./two-factor";
 import type { RemoteServer, ServerListResponse } from "./types";
 import { Badge, Button, ConfirmDialog, Dialog, ErrorState, Field, IconButton, PageHeader, Spinner, Surface, Toggle } from "./ui";
 import { GitHubIcon, GoogleIcon, OIDCIcon } from "./oauth-icons";
+import { WebSSHQuickCommandsEditor } from "./webssh-quick-commands-editor";
 import "./settings-workbench.css";
 
 type Notify = (message: string, tone?: "success" | "error") => void;
@@ -1632,6 +1634,9 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
               <Button type="button" variant="secondary" onClick={openProbeServerPicker}>选择</Button>
             </div>
           </div>
+        </SettingSection>
+        <SettingSection icon={<TerminalSquare size={19} />} title="WebSSH 常用指令" description="自定义桌面端终端顶部显示的快捷指令（保存在当前浏览器，手机端自动隐藏）">
+          <WebSSHQuickCommandsEditor />
         </SettingSection>
         <SaveRow label="保存基础设置" saving={saving.has("general")} disabled={saving.size > 0 || loadFailures.length > 0} />
       </form>

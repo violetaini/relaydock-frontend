@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WebSSHPanel, { type WebSSHStatus } from "./webssh-panel";
+import { WebSSHQuickCommandsEditor } from "./webssh-quick-commands-editor";
 import { ApiError } from "./api";
 
 const { get, post, put, del } = vi.hoisted(() => ({
@@ -42,6 +43,7 @@ class Socket {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   vi.stubGlobal("WebSocket", Socket);
   vi.stubGlobal("MessageChannel", RendererChannel);
   Socket.instances = [];
@@ -148,10 +150,10 @@ it("shows live Agent RTT in the legacy header and drops stale measurements", asy
     });
     expect(badge).toHaveTextContent("213 ms");
     expect(badge).toHaveAttribute("data-tone", "medium");
-    expect(screen.getByText("浏览器 ↔ 主控 ≈ 201 ms · 主控 ↔ Agent 12 ms")).toBeVisible();
+    expect(screen.getByLabelText("浏览器 ↔ 主控 ≈ 201 ms · 主控 ↔ Agent 12 ms")).toBeVisible();
     await act(async () => vi.advanceTimersByTimeAsync(6000));
     expect(socket.send).toHaveBeenCalledWith("rtt:3");
-    expect(screen.queryByText(/主控 ↔ Agent/)).toBeNull();
+    expect(screen.queryByLabelText(/主控 ↔ Agent/)).toBeNull();
     await act(async () => { socket.onmessage?.({ data: "rtt:2" }); });
     expect(badge).toHaveTextContent("-- ms");
     await act(async () => { socket.onmessage?.({ data: "rtt:3" }); });
@@ -648,4 +650,29 @@ it("chunks long terminal pastes cleanly to prevent BusyBox ash PTY buffer drops"
     .join("");
   expect(reassembled).toBe(longCommand);
   expect(socket.send.mock.calls.length).toBeGreaterThan(1);
+});
+
+it("places disabling WebSSH inside the overflow menu when enabled", async () => {
+  post.mockResolvedValue({ ticket: "menu-ticket" });
+  put.mockResolvedValue({ ...available, enabled: false, ready: false });
+  render(<WebSSHPanel serverId={7} serverName="Oracle SJC" initialStatus={available} />);
+  expect(screen.queryByRole("menuitem", { name: "关闭此 Agent 的 WebSSH" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "关闭此 Agent 的 WebSSH" }));
+  await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/plugins/webssh/7", { enabled: false }));
+});
+
+it("syncs custom quick commands from the settings editor live into WebSSHPanel", async () => {
+  post.mockResolvedValue({ ticket: "qc-ticket" });
+  render(
+    <>
+      <WebSSHQuickCommandsEditor />
+      <WebSSHPanel serverId={7} serverName="Oracle SJC" initialStatus={available} />
+    </>,
+  );
+  fireEvent.change(screen.getByLabelText("新增指令标签"), { target: { value: "Nginx" } });
+  fireEvent.change(screen.getByLabelText("新增指令内容"), { target: { value: "systemctl status nginx --no-pager" } });
+  fireEvent.click(screen.getByRole("button", { name: "添加" }));
+  expect(await screen.findByRole("button", { name: "Nginx" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Nginx" })).toHaveAttribute("title", "systemctl status nginx --no-pager");
 });

@@ -1310,6 +1310,18 @@ type OutboundEditorFields = {
   chitandaTransport: string;
   chitandaServerID: string;
   chitandaPath: string;
+  chitandaQUICCC: string;
+  chitandaFECMode: string;
+  chitandaHARQ: boolean;
+  chitandaCalibrate: boolean;
+  chitandaQUICLook: boolean;
+  chitandaLookName: string;
+  chitandaCipher: string;
+  tsubasaLook: string;
+  tsubasaLookName: string;
+  tsubasaFEC: boolean;
+  tsubasaHARQ: boolean;
+  tsubasaPaths: string;
   endpointShape: string;
   credentialPath: string;
   kcpMtu: string;
@@ -1321,14 +1333,14 @@ type OutboundEditorFields = {
 };
 
 const xrayOutboundProtocols = [
-  "freedom", "blackhole", "dns", "loopback", "socks", "http", "shadowsocks", "vless", "vmess", "trojan", "wireguard", "chitanda", "anytls", "hysteria", "snell",
+  "freedom", "blackhole", "dns", "loopback", "socks", "http", "shadowsocks", "vless", "vmess", "trojan", "wireguard", "chitanda", "tsubasa", "anytls", "hysteria", "snell",
 ] as const;
 const xrayChitandaTransports = ["stream", "h1", "h2", "h3", "auto"];
 // Protocols with a dedicated basics-form builder. Anything else written via
 // advanced JSON (anytls, hysteria, snell, or a future/custom protocol) is
 // recognized generically: endpoint + credential are read from whichever
 // settings shape is present and written back to that same shape.
-const xrayModeledOutboundProtocols = ["freedom", "blackhole", "dns", "loopback", "socks", "http", "shadowsocks", "vless", "vmess", "trojan", "wireguard", "chitanda"];
+const xrayModeledOutboundProtocols = ["freedom", "blackhole", "dns", "loopback", "socks", "http", "shadowsocks", "vless", "vmess", "trojan", "wireguard", "chitanda", "tsubasa"];
 
 // QUIC was removed from current Xray transport support. Reality is accepted
 // only by the TCP/RAW, gRPC, and XHTTP stream implementations.
@@ -1375,7 +1387,7 @@ function outboundEditorDefaults(protocol = "freedom"): OutboundEditorFields {
     protocol, tag: "", sendThrough: "", address: "", port: "", id: "", email: "", password: "", method: "aes-128-gcm", encryption: "none", flow: "",
     network: "tcp", security: "none", serverName: "", fingerprint: "chrome", publicKey: "", shortId: "", spiderX: "/", path: "/", host: "", serviceName: "grpc", responseType: "none", domainStrategy: "AsIs",
     socksUser: "", socksPassword: "", secretKey: "", tunnelAddress: "", peerPublicKey: "", peerEndpoint: "", allowedIPs: "0.0.0.0/0, ::/0", keepAlive: "0", mtu: "1420",
-    xhttpMode: "auto", chitandaTransport: "", chitandaServerID: "", chitandaPath: "", endpointShape: "", credentialPath: "", kcpMtu: "1350", kcpTti: "20", kcpUplinkCapacity: "5", kcpDownlinkCapacity: "20", kcpCwndMultiplier: "1", kcpMaxSendingWindow: "2097152",
+    xhttpMode: "auto", chitandaTransport: "", chitandaServerID: "", chitandaPath: "", chitandaQUICCC: "", chitandaFECMode: "", chitandaHARQ: false, chitandaCalibrate: false, chitandaQUICLook: false, chitandaLookName: "", chitandaCipher: "", tsubasaLook: "quic", tsubasaLookName: "cloudflare.com", tsubasaFEC: true, tsubasaHARQ: true, tsubasaPaths: "1", endpointShape: "", credentialPath: "", kcpMtu: "1350", kcpTti: "20", kcpUplinkCapacity: "5", kcpDownlinkCapacity: "20", kcpCwndMultiplier: "1", kcpMaxSendingWindow: "2097152",
   };
 }
 
@@ -1497,7 +1509,7 @@ function outboundEditorFieldsFrom(resource: XrayResource): OutboundEditorFields 
       genericCredential = found[1];
     }
   }
-  const chitandaEndpoint = protocol === "chitanda"
+  const chitandaEndpoint = protocol === "chitanda" || protocol === "tsubasa"
     ? splitOutboundEndpoint(read(settings, "server") || (direct ? joinOutboundEndpoint(read(settings, "address"), read(settings, "port")) : ""))
     : null;
   return {
@@ -1510,10 +1522,22 @@ function outboundEditorFieldsFrom(resource: XrayResource): OutboundEditorFields 
     credentialPath,
     id: read(account, "id") || read(account, "password"),
     email: read(account, "email"),
-    password: protocol === "chitanda" ? read(settings, "psk") : generic ? genericCredential : read(account, "password"),
+    password: protocol === "chitanda" ? read(settings, "psk") : protocol === "tsubasa" ? (read(settings, "password") || read(settings, "psk")) : generic ? genericCredential : read(account, "password"),
     chitandaTransport: read(settings, "transport"),
     chitandaServerID: read(settings, "server_id"),
     chitandaPath: read(settings, "path"),
+    chitandaQUICCC: read(settings, "quic_cc"),
+    chitandaFECMode: read(settings, "fec_mode") || read(settings, "fec"),
+    chitandaHARQ: settings.harq === true,
+    chitandaCalibrate: settings.calibrate === true,
+    chitandaQUICLook: settings.quic_look === true,
+    chitandaLookName: read(settings, "look_name"),
+    chitandaCipher: read(settings, "cipher"),
+    tsubasaLook: read(settings, "look"),
+    tsubasaLookName: read(settings, "look_name") || read(settings, "sni"),
+    tsubasaFEC: settings.fec !== false,
+    tsubasaHARQ: settings.harq !== false,
+    tsubasaPaths: read(settings, "paths") || "1",
     method: read(account, "method"),
     encryption: protocol === "vmess" ? read(account, "security") || "auto" : read(account, "encryption") || "none",
     flow: read(account, "flow"),
@@ -1642,6 +1666,24 @@ function buildOutboundFromEditor(fields: OutboundEditorFields, draft: string): X
     else delete settings.server_id;
     if (fields.chitandaPath.trim()) settings.path = fields.chitandaPath.trim();
     else delete settings.path;
+    if (fields.chitandaQUICCC.trim()) settings.quic_cc = fields.chitandaQUICCC.trim().toLowerCase();
+    else delete settings.quic_cc;
+    if (fields.chitandaFECMode.trim()) settings.fec_mode = fields.chitandaFECMode.trim().toLowerCase();
+    else delete settings.fec_mode;
+    if (fields.chitandaHARQ) settings.harq = true;
+    else delete settings.harq;
+    if (fields.chitandaCalibrate) settings.calibrate = true;
+    else delete settings.calibrate;
+    if (fields.chitandaQUICLook) {
+      settings.quic_look = true;
+      if (fields.chitandaLookName.trim()) settings.look_name = fields.chitandaLookName.trim();
+      else delete settings.look_name;
+    } else {
+      delete settings.quic_look;
+      delete settings.look_name;
+    }
+    if (fields.chitandaCipher.trim()) settings.cipher = fields.chitandaCipher.trim().toLowerCase();
+    else delete settings.cipher;
     // Drop shapes from other protocol families so a protocol switch does
     // not leave a stale servers[]/vnext[]/address behind.
     delete settings.servers;
@@ -1651,6 +1693,41 @@ function buildOutboundFromEditor(fields: OutboundEditorFields, draft: string): X
     parsed.settings = settings;
     // streamSettings (TLS for h2/h3/auto) is preserved as-is; the basics
     // form does not model it, advanced JSON remains the place to edit it.
+    return parsed;
+  }
+  if (protocol === "tsubasa") {
+    if (!fields.address.trim()) throw new Error("目标地址不能为空");
+    const portStr = fields.port.trim();
+    if (!portStr) throw new Error("目标端口不能为空（支持单端口或端口段如 40000-40015）");
+    if (!fields.password.trim()) throw new Error("Tsubasa 密码不能为空");
+    settings.server = joinOutboundEndpoint(fields.address, portStr);
+    settings.password = fields.password.trim();
+    const look = fields.tsubasaLook.trim().toLowerCase();
+    if (look) {
+      settings.look = look;
+      if (fields.tsubasaLookName.trim()) settings.look_name = fields.tsubasaLookName.trim();
+      else delete settings.look_name;
+      delete settings.obfs;
+      delete settings.obfs_prefix;
+    } else {
+      delete settings.look;
+      delete settings.look_name;
+    }
+    settings.fec = fields.tsubasaFEC;
+    settings.harq = fields.tsubasaFEC && fields.tsubasaHARQ;
+    settings.reorder = true;
+    settings.calibrate = true;
+    settings.cc = true;
+    const paths = Number(fields.tsubasaPaths);
+    if (Number.isInteger(paths) && paths >= 1 && paths <= 4) settings.paths = paths;
+    else delete settings.paths;
+    delete settings.servers;
+    delete settings.vnext;
+    delete settings.address;
+    delete settings.port;
+    delete settings.psk;
+    parsed.settings = settings;
+    delete parsed.streamSettings;
     return parsed;
   }
   if (!xrayModeledOutboundProtocols.includes(protocol)) {
@@ -5891,7 +5968,8 @@ function XrayResourcesWorkbench({ serverId, serverDomain = "", serverIPv4 = "", 
             {outboundFields.security === "tls" || outboundFields.security === "reality" ? <div className="form-grid two"><Field label="Server name / SNI"><input aria-label="出站 Server name" value={outboundFields.serverName} onChange={(event) => setOutboundField("serverName", event.target.value)} placeholder={outboundFields.address || "example.com"} /></Field><Field label="Fingerprint"><><input list={`xray-fingerprints-${serverId}`} aria-label="出站 Fingerprint" value={outboundFields.fingerprint} onChange={(event) => setOutboundField("fingerprint", event.target.value)} /><datalist id={`xray-fingerprints-${serverId}`}>{xrayFingerprints.filter((fingerprint) => outboundFields.security !== "reality" || fingerprint !== "unsafe").map((fingerprint) => <option key={fingerprint} value={fingerprint} />)}</datalist></></Field></div> : null}
             {outboundFields.security === "reality" ? <div className="form-grid three"><Field label="Public key" hint="43 位 X25519 公钥"><input required aria-label="出站 Reality Public key" value={outboundFields.publicKey} onChange={(event) => setOutboundField("publicKey", event.target.value)} /></Field><Field label="Short ID" hint="可留空；填写时为偶数长度十六进制"><input aria-label="出站 Reality Short ID" value={outboundFields.shortId} onChange={(event) => setOutboundField("shortId", event.target.value)} /></Field><Field label="Spider X"><input aria-label="出站 Reality Spider X" value={outboundFields.spiderX} onChange={(event) => setOutboundField("spiderX", event.target.value)} /></Field></div> : null}
             {protocol === "wireguard" ? <><div className="form-grid two"><Field label="Secret key" hint="64 位十六进制或 32 字节 Base64 密钥"><input type="password" required aria-label="WireGuard Secret key" value={outboundFields.secretKey} onChange={(event) => setOutboundField("secretKey", event.target.value)} /></Field><Field label="隧道地址" hint="多个地址用逗号分隔"><input aria-label="WireGuard 隧道地址" value={outboundFields.tunnelAddress} onChange={(event) => setOutboundField("tunnelAddress", event.target.value)} placeholder="10.0.0.2/32" /></Field></div><div className="form-grid two"><Field label="Peer public key" hint="保留原有预共享密钥与其他 Peer"><input required aria-label="WireGuard Peer public key" value={outboundFields.peerPublicKey} onChange={(event) => setOutboundField("peerPublicKey", event.target.value)} /></Field><Field label="Peer endpoint" hint="IPv6 使用 [address]:port"><input required aria-label="WireGuard Peer endpoint" value={outboundFields.peerEndpoint} onChange={(event) => setOutboundField("peerEndpoint", event.target.value)} placeholder="host:51820" /></Field></div><div className="form-grid three"><Field label="Allowed IPs"><input aria-label="WireGuard Allowed IPs" value={outboundFields.allowedIPs} onChange={(event) => setOutboundField("allowedIPs", event.target.value)} /></Field><Field label="Keepalive"><input type="number" min="0" max="4294967295" aria-label="WireGuard Keepalive" value={outboundFields.keepAlive} onChange={(event) => setOutboundField("keepAlive", event.target.value)} /></Field><Field label="MTU"><input type="number" min="576" max="9000" aria-label="WireGuard 出站 MTU" value={outboundFields.mtu} onChange={(event) => setOutboundField("mtu", event.target.value)} /></Field></div></> : null}
-            {protocol === "chitanda" ? <><div className="form-grid two"><Field label="端口"><input type="number" min="1" max="65535" required aria-label="出站目标端口" value={outboundFields.port} onChange={(event) => setOutboundField("port", event.target.value)} placeholder="28443" /></Field><Field label="传输模式"><select aria-label="Chitanda 传输模式" value={outboundFields.chitandaTransport} onChange={(event) => setOutboundField("chitandaTransport", event.target.value)}><option value="">未设置（核心默认）</option>{outboundFields.chitandaTransport && !xrayChitandaTransports.includes(outboundFields.chitandaTransport) ? <option value={outboundFields.chitandaTransport}>{outboundFields.chitandaTransport}（当前配置）</option> : null}{xrayChitandaTransports.map((value) => <option key={value} value={value}>{value}</option>)}</select></Field></div><Field label="PSK" hint="至少 32 字节，与对端入站一致"><input type="password" required aria-label="Chitanda PSK" value={outboundFields.password} onChange={(event) => setOutboundField("password", event.target.value)} /></Field><div className="form-grid two"><Field label="Server ID" hint="可选，与对端 server_id 一致"><input aria-label="Chitanda Server ID" value={outboundFields.chitandaServerID} onChange={(event) => setOutboundField("chitandaServerID", event.target.value)} placeholder="hk" /></Field><Field label="Path" hint="可选，h2/h3/auto 使用"><input aria-label="Chitanda Path" value={outboundFields.chitandaPath} onChange={(event) => setOutboundField("chitandaPath", event.target.value)} placeholder="/api/v1/sync" /></Field></div></> : null}
+            {protocol === "chitanda" ? <><div className="form-grid two"><Field label="端口"><input type="number" min="1" max="65535" required aria-label="出站目标端口" value={outboundFields.port} onChange={(event) => setOutboundField("port", event.target.value)} placeholder="28443" /></Field><Field label="传输模式"><select aria-label="Chitanda 传输模式" value={outboundFields.chitandaTransport} onChange={(event) => setOutboundField("chitandaTransport", event.target.value)}><option value="">未设置（核心默认）</option>{outboundFields.chitandaTransport && !xrayChitandaTransports.includes(outboundFields.chitandaTransport) ? <option value={outboundFields.chitandaTransport}>{outboundFields.chitandaTransport}（当前配置）</option> : null}{xrayChitandaTransports.map((value) => <option key={value} value={value}>{value}</option>)}</select></Field></div><Field label="PSK" hint="至少 32 字节，与对端入站一致"><input type="password" required aria-label="Chitanda PSK" value={outboundFields.password} onChange={(event) => setOutboundField("password", event.target.value)} /></Field><div className="form-grid two"><Field label="Server ID" hint="可选，与对端 server_id 一致"><input aria-label="Chitanda Server ID" value={outboundFields.chitandaServerID} onChange={(event) => setOutboundField("chitandaServerID", event.target.value)} placeholder="hk" /></Field><Field label="Path" hint="可选，h2/h3/auto 使用"><input aria-label="Chitanda Path" value={outboundFields.chitandaPath} onChange={(event) => setOutboundField("chitandaPath", event.target.value)} placeholder="/api/v1/sync" /></Field></div><div className="form-grid three"><Field label="H3 拥塞控制"><select aria-label="Chitanda QUIC CC" value={outboundFields.chitandaQUICCC} onChange={(event) => setOutboundField("chitandaQUICCC", event.target.value)}><option value="">核心默认（BBR）</option><option value="bbr">bbr（推荐 · 抗丢包）</option><option value="cubic">cubic（经典）</option></select></Field><Field label="智能 FEC (UDP v3)"><select aria-label="Chitanda FEC Mode" value={outboundFields.chitandaFECMode} onChange={(event) => setOutboundField("chitandaFECMode", event.target.value)}><option value="">关闭（兼容 v2）</option><option value="auto">auto（无丢包 0 冗余）</option><option value="on">on（常驻 GF(256)）</option><option value="off">off</option></select></Field><Field label="UDP 加密套件"><select aria-label="Chitanda Cipher" value={outboundFields.chitandaCipher} onChange={(event) => setOutboundField("chitandaCipher", event.target.value)}><option value="">XChaCha20（默认 v2）</option><option value="aes-256-gcm">AES-256-GCM (VAES)</option></select></Field></div><div className="form-grid three"><Toggle checked={outboundFields.chitandaHARQ} onChange={(v) => setOutboundFields((cur) => ({ ...cur, chitandaHARQ: v }))} label="HARQ 补包" /><Toggle checked={outboundFields.chitandaCalibrate} onChange={(v) => setOutboundFields((cur) => ({ ...cur, chitandaCalibrate: v }))} label="Drop-Window 校准" /><Toggle checked={outboundFields.chitandaQUICLook} onChange={(v) => setOutboundFields((cur) => ({ ...cur, chitandaQUICLook: v }))} label="QUIC Look 伪装" /></div>{outboundFields.chitandaQUICLook ? <Field label="QUIC Look SNI"><input aria-label="Chitanda Look Name" value={outboundFields.chitandaLookName} onChange={(event) => setOutboundField("chitandaLookName", event.target.value)} placeholder="cloudflare.com" /></Field> : null}</> : null}
+            {protocol === "tsubasa" ? <><div className="form-grid two"><Field label="端口 / 端口段" hint="支持单端口或 40000-40015"><input required aria-label="出站目标端口" value={outboundFields.port} onChange={(event) => setOutboundField("port", event.target.value)} placeholder="40000" /></Field><Field label="外层伪装 (Look)"><select aria-label="Tsubasa Look" value={outboundFields.tsubasaLook} onChange={(event) => setOutboundField("tsubasaLook", event.target.value)}><option value="quic">quic（Chrome QUIC 握手伪装 · 推荐）</option><option value="">关闭（纯随机/TLS 前缀）</option></select></Field></div><Field label="密码 (Password)" hint="与对端 Tsubasa 入站用户密码一致"><input type="password" required aria-label="Tsubasa 密码" value={outboundFields.password} onChange={(event) => setOutboundField("password", event.target.value)} /></Field><div className="form-grid two"><Field label="伪装 SNI (Look Name)" hint="look=quic 时必填，与对端 look_target 对应"><input aria-label="Tsubasa SNI" value={outboundFields.tsubasaLookName} onChange={(event) => setOutboundField("tsubasaLookName", event.target.value)} placeholder="cloudflare.com" /></Field><Field label="多路并发路径 (Paths)" hint="1–4 条独立 UDP 路径自动选优"><input type="number" min="1" max="4" aria-label="Tsubasa Paths" value={outboundFields.tsubasaPaths} onChange={(event) => setOutboundField("tsubasaPaths", event.target.value)} /></Field></div><div className="form-grid two"><Toggle checked={outboundFields.tsubasaFEC} onChange={(v) => setOutboundFields((cur) => ({ ...cur, tsubasaFEC: v }))} label="开启自适应 GF(256) FEC 抗丢包" /><Toggle checked={outboundFields.tsubasaHARQ} disabled={!outboundFields.tsubasaFEC} onChange={(v) => setOutboundFields((cur) => ({ ...cur, tsubasaHARQ: v }))} label="开启 HARQ 选择性重传修复" /></div></> : null}
             {protocol && !xrayModeledOutboundProtocols.includes(protocol) ? <><div className="form-grid two"><Field label="端口"><input type="number" min="1" max="65535" required={Boolean(outboundFields.endpointShape)} aria-label="出站目标端口" value={outboundFields.port} onChange={(event) => setOutboundField("port", event.target.value)} placeholder="443" /></Field><Field label="密码 / 认证" hint="按原配置的字段写回，其余字段在高级 JSON 中编辑并原样保留"><input type="password" aria-label="出站密码" value={outboundFields.password} onChange={(event) => setOutboundField("password", event.target.value)} /></Field></div></> : null}
           </> : null}
           <details className="xray-advanced-disclosure" open={outboundEditorTab === "json"}><summary>高级 JSON（可选）</summary><Field label="高级 JSON" hint="用于保留协议尚未覆盖的 Xray 字段；基础字段保存时会覆盖同名字段。"><textarea className="service-code-editor xray-resource-json" aria-label="出站高级 JSON" spellCheck={false} value={jsonDraft} onChange={(event) => { setJsonDraft(event.target.value); setOutboundEditorTab("json"); }} /></Field></details>

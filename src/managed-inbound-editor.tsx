@@ -134,7 +134,21 @@ export function ManagedInboundEditor({
   const [chitandaKeyFile, setChitandaKeyFile] = useState("");
   const [chitandaPSK, setChitandaPSK] = useState("");
   const [chitandaUsers, setChitandaUsers] = useState<Record<string, unknown>[]>([]);
+  const [chitandaQUICCC, setChitandaQUICCC] = useState("bbr");
+  const [chitandaFECMode, setChitandaFECMode] = useState("");
+  const [chitandaHARQ, setChitandaHARQ] = useState(false);
+  const [chitandaCalibrate, setChitandaCalibrate] = useState(false);
+  const [chitandaQUICLook, setChitandaQUICLook] = useState(false);
+  const [chitandaLookTarget, setChitandaLookTarget] = useState("");
+  const [chitandaCipher, setChitandaCipher] = useState("");
   const [selectedUserIdx, setSelectedUserIdx] = useState(0);
+  // Tsubasa
+  const [tsubasaLook, setTsubasaLook] = useState("quic");
+  const [tsubasaLookTarget, setTsubasaLookTarget] = useState("");
+  const [tsubasaFEC, setTsubasaFEC] = useState(true);
+  const [tsubasaHARQ, setTsubasaHARQ] = useState(true);
+  const [tsubasaPassword, setTsubasaPassword] = useState("");
+  const [tsubasaUsers, setTsubasaUsers] = useState<Record<string, unknown>[]>([]);
   // VLESS / VMess / Trojan
   const [clients, setClients] = useState<Record<string, unknown>[]>([]);
   const [flow, setFlow] = useState("");
@@ -189,6 +203,23 @@ export function ManagedInboundEditor({
       setChitandaUsers(users);
       setSelectedUserIdx(0);
       setChitandaPSK(typeof settings.psk === "string" ? settings.psk : "");
+      setChitandaQUICCC(typeof settings.quic_cc === "string" && settings.quic_cc.trim() ? settings.quic_cc.trim() : "bbr");
+      setChitandaFECMode(typeof settings.fec_mode === "string" ? settings.fec_mode.trim() : typeof settings.fec === "string" ? settings.fec.trim() : "");
+      setChitandaHARQ(settings.harq === true);
+      setChitandaCalibrate(settings.calibrate === true);
+      setChitandaQUICLook(settings.quic_look === true);
+      setChitandaLookTarget(typeof settings.look_target === "string" ? settings.look_target : "");
+      setChitandaCipher(typeof settings.cipher === "string" ? settings.cipher : "");
+    }
+    if (proto === "tsubasa") {
+      setTsubasaLook(typeof settings.look === "string" ? settings.look.trim().toLowerCase() : "");
+      setTsubasaLookTarget(typeof settings.look_target === "string" ? settings.look_target : "");
+      setTsubasaFEC(settings.fec !== false);
+      setTsubasaHARQ(settings.harq !== false);
+      const users = asArray(settings.users);
+      setTsubasaUsers(users);
+      setSelectedUserIdx(0);
+      setTsubasaPassword(typeof settings.password === "string" ? settings.password : "");
     }
 
     const rawClients = asArray(settings.clients);
@@ -321,6 +352,27 @@ export function ManagedInboundEditor({
       else delete settings.cert_file;
       if (chitandaKeyFile.trim()) settings.key_file = chitandaKeyFile.trim();
       else delete settings.key_file;
+      if (chitandaTransport === "h3" || chitandaTransport === "auto") {
+        settings.quic_cc = chitandaQUICCC || "bbr";
+      } else {
+        delete settings.quic_cc;
+      }
+      if (chitandaFECMode.trim()) settings.fec_mode = chitandaFECMode.trim();
+      else delete settings.fec_mode;
+      if (chitandaHARQ) settings.harq = true;
+      else delete settings.harq;
+      if (chitandaCalibrate) settings.calibrate = true;
+      else delete settings.calibrate;
+      if (chitandaQUICLook) {
+        settings.quic_look = true;
+        if (chitandaLookTarget.trim()) settings.look_target = chitandaLookTarget.trim();
+        else delete settings.look_target;
+      } else {
+        delete settings.quic_look;
+        delete settings.look_target;
+      }
+      if (chitandaCipher.trim()) settings.cipher = chitandaCipher.trim();
+      else delete settings.cipher;
 
       if (chitandaUsers.length > 0) {
         for (const u of chitandaUsers) {
@@ -336,6 +388,41 @@ export function ManagedInboundEditor({
           throw new Error("Chitanda PSK 长度至少需要 32 字节");
         }
         settings.psk = chitandaPSK;
+        delete settings.users;
+      }
+      next.settings = settings;
+      return next;
+    }
+
+    if (protocol === "tsubasa") {
+      const look = tsubasaLook.trim().toLowerCase();
+      if (look) {
+        settings.look = look;
+        if (tsubasaLookTarget.trim()) settings.look_target = tsubasaLookTarget.trim();
+        else delete settings.look_target;
+        delete settings.obfs;
+        delete settings.obfs_prefix;
+      } else {
+        delete settings.look;
+        delete settings.look_target;
+      }
+      settings.fec = tsubasaFEC;
+      settings.harq = tsubasaFEC && tsubasaHARQ;
+      settings.reorder = true;
+      if (tsubasaUsers.length > 0) {
+        for (const u of tsubasaUsers) {
+          const pw = typeof u.password === "string" ? u.password.trim() : "";
+          if (!pw) {
+            throw new Error(`Tsubasa 用户「${String(u.email || "user")}」的密码不能为空`);
+          }
+        }
+        settings.users = tsubasaUsers;
+        delete settings.password;
+      } else {
+        if (!tsubasaPassword.trim()) {
+          throw new Error("Tsubasa 密码不能为空");
+        }
+        settings.password = tsubasaPassword.trim();
         delete settings.users;
       }
       next.settings = settings;
@@ -427,6 +514,41 @@ export function ManagedInboundEditor({
       } else {
         settings.method = ssMethod;
         settings.password = ssPassword;
+      }
+      next.settings = settings;
+      return next;
+    }
+
+    if (protocol === "tsubasa") {
+      const look = tsubasaLook.trim().toLowerCase();
+      if (look) {
+        settings.look = look;
+        if (tsubasaLookTarget.trim()) settings.look_target = tsubasaLookTarget.trim();
+        else delete settings.look_target;
+        delete settings.obfs;
+        delete settings.obfs_prefix;
+      } else {
+        delete settings.look;
+        delete settings.look_target;
+      }
+      settings.fec = tsubasaFEC;
+      settings.harq = tsubasaFEC && tsubasaHARQ;
+      settings.reorder = true;
+      if (tsubasaUsers.length > 0) {
+        for (const u of tsubasaUsers) {
+          const pw = typeof u.password === "string" ? u.password.trim() : "";
+          if (!pw) {
+            throw new Error(`Tsubasa 用户「${String(u.email || "user")}」的密码不能为空`);
+          }
+        }
+        settings.users = tsubasaUsers;
+        delete settings.password;
+      } else {
+        if (!tsubasaPassword.trim()) {
+          throw new Error("Tsubasa 密码不能为空");
+        }
+        settings.password = tsubasaPassword.trim();
+        delete settings.users;
       }
       next.settings = settings;
       return next;
@@ -563,6 +685,21 @@ export function ManagedInboundEditor({
                   ))}
                 </select>
               </Field>
+            ) : protocol === "tsubasa" ? (
+              <Field label="外层伪装（Look）">
+                <select
+                  aria-label="Tsubasa 伪装模式"
+                  value={tsubasaLook}
+                  disabled={saving}
+                  onChange={(event) => {
+                    setTsubasaLook(event.target.value);
+                    setJsonDirty(false);
+                  }}
+                >
+                  <option value="quic">quic（Chrome QUIC 握手伪装）</option>
+                  <option value="">关闭</option>
+                </select>
+              </Field>
             ) : protocol === "vless" ? (
               <Field label="流控（Flow）" hint="Reality Vision 常用 xtls-rprx-vision；会同步到该入站客户端">
                 <select
@@ -669,6 +806,86 @@ export function ManagedInboundEditor({
                   </Field>
                 </div>
               ) : null}
+              {["h3", "auto"].includes(chitandaTransport) ? (
+                <Field label="H3 拥塞控制（quic_cc）" hint="默认 BBR，丢包场景吞吐更稳">
+                  <select
+                    aria-label="Chitanda quic_cc"
+                    value={chitandaQUICCC}
+                    disabled={saving}
+                    onChange={(event) => {
+                      setChitandaQUICCC(event.target.value);
+                      setJsonDirty(false);
+                    }}
+                  >
+                    <option value="bbr">bbr（推荐）</option>
+                    <option value="cubic">cubic</option>
+                  </select>
+                </Field>
+              ) : null}
+              {["stream", "h1"].includes(chitandaTransport) ? (
+                <>
+                  <div className="form-grid">
+                    <Field label="智能 FEC（fec_mode）" hint="auto 无丢包时 0 冗余">
+                      <select
+                        aria-label="Chitanda fec_mode"
+                        value={chitandaFECMode}
+                        disabled={saving}
+                        onChange={(event) => {
+                          setChitandaFECMode(event.target.value);
+                          setJsonDirty(false);
+                        }}
+                      >
+                        <option value="">关闭（兼容 v2）</option>
+                        <option value="auto">auto（智能检测）</option>
+                        <option value="on">on（常驻 GF(256)）</option>
+                        <option value="off">off</option>
+                      </select>
+                    </Field>
+                    <Field label="UDP 加密套件（cipher）">
+                      <select
+                        aria-label="Chitanda cipher"
+                        value={chitandaCipher}
+                        disabled={saving}
+                        onChange={(event) => {
+                          setChitandaCipher(event.target.value);
+                          setJsonDirty(false);
+                        }}
+                      >
+                        <option value="">XChaCha20（默认）</option>
+                        <option value="aes-256-gcm">AES-256-GCM (VAES)</option>
+                      </select>
+                    </Field>
+                  </div>
+                  <div className="form-grid">
+                    <label className="nw-checkbox-line">
+                      <input type="checkbox" checked={chitandaHARQ} disabled={saving} onChange={(e) => { setChitandaHARQ(e.target.checked); setJsonDirty(false); }} />
+                      <span>HARQ 按需补包</span>
+                    </label>
+                    <label className="nw-checkbox-line">
+                      <input type="checkbox" checked={chitandaCalibrate} disabled={saving} onChange={(e) => { setChitandaCalibrate(e.target.checked); setJsonDirty(false); }} />
+                      <span>Drop-Window / PMTU 校准</span>
+                    </label>
+                    <label className="nw-checkbox-line">
+                      <input type="checkbox" checked={chitandaQUICLook} disabled={saving} onChange={(e) => { setChitandaQUICLook(e.target.checked); setJsonDirty(false); }} />
+                      <span>QUIC Look 伪装</span>
+                    </label>
+                  </div>
+                  {chitandaQUICLook ? (
+                    <Field label="HTTP/3 回源目标（look_target）" hint="未认证 QUIC 探测 3× 防放大转发至真实站点">
+                      <input
+                        aria-label="Chitanda look_target"
+                        value={chitandaLookTarget}
+                        disabled={saving}
+                        onChange={(event) => {
+                          setChitandaLookTarget(event.target.value);
+                          setJsonDirty(false);
+                        }}
+                        placeholder="cloudflare.com:443"
+                      />
+                    </Field>
+                  ) : null}
+                </>
+              ) : null}
               <div className="form-grid">
                 <Field label="Strict SNI（可选）">
                   <input
@@ -760,6 +977,125 @@ export function ManagedInboundEditor({
                       disabled={saving}
                       onClick={() => {
                         setChitandaPSK(randomBase64(32));
+                        setJsonDirty(false);
+                      }}
+                    >
+                      <RefreshCw size={15} />
+                    </IconButton>
+                  </div>
+                </Field>
+              )}
+            </>
+          ) : null}
+
+          {protocol === "tsubasa" ? (
+            <>
+              {tsubasaLook === "quic" ? (
+                <Field label="伪装回退目标（look_target）" hint="未认证 QUIC 探测透明转发至真实 HTTP/3 站点，如 cloudflare.com:443">
+                  <input
+                    aria-label="Tsubasa look_target"
+                    value={tsubasaLookTarget}
+                    disabled={saving}
+                    onChange={(event) => {
+                      setTsubasaLookTarget(event.target.value);
+                      setJsonDirty(false);
+                    }}
+                    placeholder="cloudflare.com:443"
+                  />
+                </Field>
+              ) : null}
+              <div className="form-grid">
+                <label className="nw-checkbox-line">
+                  <input
+                    type="checkbox"
+                    checked={tsubasaFEC}
+                    disabled={saving}
+                    onChange={(event) => {
+                      setTsubasaFEC(event.target.checked);
+                      setJsonDirty(false);
+                    }}
+                  />
+                  <span>启用自适应 GF(256) FEC</span>
+                </label>
+                <label className="nw-checkbox-line">
+                  <input
+                    type="checkbox"
+                    checked={tsubasaHARQ}
+                    disabled={saving || !tsubasaFEC}
+                    onChange={(event) => {
+                      setTsubasaHARQ(event.target.checked);
+                      setJsonDirty(false);
+                    }}
+                  />
+                  <span>启用 HARQ 选择性重传</span>
+                </label>
+              </div>
+              {tsubasaUsers.length > 0 ? (
+                <Field
+                  label={`用户密码（多用户模式 · 共 ${tsubasaUsers.length} 个用户）`}
+                  hint="仅更新所选用户的密码，完整保留其他用户"
+                >
+                  <div className="nw-inbound-secret-row">
+                    {tsubasaUsers.length > 1 ? (
+                      <select
+                        aria-label="选择 Tsubasa 用户"
+                        value={selectedUserIdx}
+                        disabled={saving}
+                        onChange={(event) => setSelectedUserIdx(Number(event.target.value))}
+                      >
+                        {tsubasaUsers.map((u, idx) => (
+                          <option key={`${String(u.email)}-${idx}`} value={idx}>
+                            {String(u.email || `user-${idx + 1}`)}
+                          </option>
+                        ))}
+                      </select>
+                    ) : null}
+                    <input
+                      aria-label="Tsubasa 用户密码"
+                      value={String(tsubasaUsers[selectedUserIdx]?.password ?? "")}
+                      disabled={saving}
+                      onChange={(event) => {
+                        const val = event.target.value;
+                        setTsubasaUsers((current) =>
+                          current.map((u, idx) => (idx === selectedUserIdx ? { ...u, password: val } : u)),
+                        );
+                        setJsonDirty(false);
+                      }}
+                    />
+                    <IconButton
+                      type="button"
+                      label="重新生成 Tsubasa 密码"
+                      disabled={saving}
+                      onClick={() => {
+                        const nextPw = randomBase64(24).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+                        setTsubasaUsers((current) =>
+                          current.map((u, idx) => (idx === selectedUserIdx ? { ...u, password: nextPw } : u)),
+                        );
+                        setJsonDirty(false);
+                      }}
+                    >
+                      <RefreshCw size={15} />
+                    </IconButton>
+                  </div>
+                </Field>
+              ) : (
+                <Field label="共享密码" hint="换密码后客户端需重新拉取订阅">
+                  <div className="nw-inbound-secret-row">
+                    <input
+                      aria-label="Tsubasa 密码"
+                      value={tsubasaPassword}
+                      disabled={saving}
+                      onChange={(event) => {
+                        setTsubasaPassword(event.target.value);
+                        setJsonDirty(false);
+                      }}
+                    />
+                    <IconButton
+                      type="button"
+                      label="重新生成 Tsubasa 密码"
+                      disabled={saving}
+                      onClick={() => {
+                        setTsubasaPassword(randomBase64(24).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""));
                         setJsonDirty(false);
                       }}
                     >

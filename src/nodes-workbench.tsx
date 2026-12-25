@@ -365,7 +365,7 @@ interface UserRoutedOutboundStatus {
   daily: { used: number; max: number };
 }
 
-const protocols = ["vmess", "vless", "trojan", "ss", "socks5", "http", "hysteria2", "tuic", "anytls", "wireguard", "chitanda"];
+const protocols = ["vmess", "vless", "trojan", "ss", "socks5", "http", "hysteria2", "tuic", "anytls", "wireguard", "chitanda", "tsubasa"];
 
 function isSnellProxy(proxy: Record<string, unknown>): boolean {
   return String(proxy.type || proxy.protocol || "").trim().toLowerCase() === "snell";
@@ -650,6 +650,7 @@ function nodeProtocolKey(protocol: string): string {
     case "hysteria":
     case "hy2": return "hysteria2";
     case "chitanda": return "chitanda";
+    case "tsubasa": return "tsubasa";
     case "dokodemo-door":
     case "anydoor":
     case "tunnel": return "tunnel";
@@ -3726,6 +3727,44 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
                     placeholder={selectedServer?.name || "tokyo-node-01"}
                   />
                 </Field>
+                <div className="form-grid">
+                  <Field label="UDP 智能 FEC（可选）" hint="auto：专线无丢包 0 冗余，弱网自动开启 SIMD GF(256)">
+                    <select
+                      aria-label="Chitanda UDP FEC"
+                      value={draft.chitandaFECMode || ""}
+                      onChange={(event) => setDraft({ ...draft, chitandaFECMode: event.target.value as ManagedInboundDraft["chitandaFECMode"] })}
+                    >
+                      <option value="">关闭（兼容旧版 Wire v2）</option>
+                      <option value="auto">auto（智能检测 · 推荐）</option>
+                      <option value="on">on（常驻 GF(256)）</option>
+                      <option value="off">off</option>
+                    </select>
+                  </Field>
+                  <Field label="UDP 加密套件（可选）" hint="新 Intel/AMD CPU 可选 AES-256-GCM 触发 VAES 加速">
+                    <select
+                      aria-label="Chitanda UDP Cipher"
+                      value={draft.chitandaCipher || ""}
+                      onChange={(event) => setDraft({ ...draft, chitandaCipher: event.target.value as ManagedInboundDraft["chitandaCipher"] })}
+                    >
+                      <option value="">XChaCha20-Poly1305（默认）</option>
+                      <option value="aes-256-gcm">AES-256-GCM (VAES)</option>
+                    </select>
+                  </Field>
+                </div>
+                <div className="form-grid">
+                  <Toggle checked={Boolean(draft.chitandaHARQ)} onChange={(v) => setDraft({ ...draft, chitandaHARQ: v })} label="启用 HARQ 按需补包" />
+                  <Toggle checked={Boolean(draft.chitandaCalibrate)} onChange={(v) => setDraft({ ...draft, chitandaCalibrate: v })} label="启用 Drop-Window 校准" />
+                </div>
+                <Toggle checked={Boolean(draft.chitandaQUICLook)} onChange={(v) => setDraft({ ...draft, chitandaQUICLook: v })} label="启用 UDP QUIC Look 伪装（X25519+ML-KEM-768）" />
+                {draft.chitandaQUICLook ? (
+                  <Field label="HTTP/3 回源目标（look_target）" hint="未认证 QUIC 探测透明转发至真实 HTTP/3 站点">
+                    <input
+                      value={draft.chitandaLookTarget || ""}
+                      onChange={(event) => setDraft({ ...draft, chitandaLookTarget: event.target.value.trim() })}
+                      placeholder="cloudflare.com:443"
+                    />
+                  </Field>
+                ) : null}
               </>
             ) : draft.chitandaTransport === "h1" ? (
               <>
@@ -3798,11 +3837,82 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
                   onChange={(skipCertVerify) => setDraft({ ...draft, skipCertVerify })}
                   label="客户端跳过证书校验 (Skip Cert Verify)"
                 />
+                {draft.chitandaTransport === "h3" || draft.chitandaTransport === "auto" ? (
+                  <Field label="H3 拥塞控制（quic_cc）" hint="默认 BBR，丢包环境下吞吐显著优于 Cubic">
+                    <select
+                      aria-label="Chitanda H3 拥塞控制"
+                      value={draft.chitandaQUICCC || "bbr"}
+                      onChange={(event) => setDraft({ ...draft, chitandaQUICCC: event.target.value as "bbr" | "cubic" })}
+                    >
+                      <option value="bbr">bbr（推荐 · 抗丢包）</option>
+                      <option value="cubic">cubic（经典）</option>
+                    </select>
+                  </Field>
+                ) : null}
               </>
             )}
           </>
         ) : null}
-        {selectedProtocol?.requiresCertificate && draft.protocol !== "chitanda" && !isWSS ? <>{isManagedUUIDProtocol(draft.protocol) ? <Field label="托管证书" hint={tlsMatchHint}><select aria-label="托管证书" value={draft.certificateId} onChange={(event) => chooseTLSCertificate(event.target.value)}><option value="">请选择证书</option>{validCertificates.map((item) => <option value={item.id} key={item.id}>{item.domain}</option>)}</select></Field> : <div className="form-grid">{isAdmin ? <Field label="认证密码"><input value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} /></Field> : null}<Field label="托管证书" hint={tlsMatchHint}><select aria-label="托管证书" value={draft.certificateId} onChange={(event) => chooseTLSCertificate(event.target.value)}><option value="">请选择证书</option>{validCertificates.map((item) => <option value={item.id} key={item.id}>{item.domain}</option>)}</select></Field></div>}<Field label="TLS SNI"><input value={draft.domain} onChange={(event) => updateTLSDomain(event.target.value)} placeholder="edge.example.com" /></Field><Toggle checked={draft.skipCertVerify} onChange={(skipCertVerify) => setDraft({ ...draft, skipCertVerify })} label="客户端跳过证书校验" /></> : null}
+        {draft.protocol === "tsubasa" ? (
+          <>
+            <div className="form-grid">
+              <Field label="外层伪装 (Look)" hint="Chrome QUIC 握手伪装，未认证探测透明转发至真实 HTTP/3 站点">
+                <select
+                  aria-label="Tsubasa 伪装模式"
+                  value={draft.tsubasaLook ?? "quic"}
+                  onChange={(event) => setDraft({ ...draft, tsubasaLook: event.target.value as "" | "quic" })}
+                >
+                  <option value="quic">quic · Chrome QUIC 伪装（推荐）</option>
+                  <option value="">关闭 · TLS 前缀混淆</option>
+                </select>
+              </Field>
+              <Field label="初始用户密码 (Password)" hint="主用户凭据；后续用户独立分配，兼容 tsubasa:// 分享链接">
+                <div className="nw-copy-field">
+                  <input
+                    value={draft.password}
+                    onChange={(event) => setDraft({ ...draft, password: event.target.value.trim() })}
+                    placeholder="强随机密码"
+                  />
+                  <IconButton
+                    label="生成随机密码"
+                    onClick={() => setDraft({ ...draft, password: randomHex(24) })}
+                  >
+                    <RefreshCw size={15} />
+                  </IconButton>
+                </div>
+              </Field>
+            </div>
+            {(draft.tsubasaLook ?? "quic") === "quic" ? (
+              <Field label="伪装回退站点 (Look Target)" hint="未认证 QUIC 探测透明转发到的真实 HTTP/3 目标（host:port）">
+                <input
+                  value={draft.tsubasaLookTarget ?? "cloudflare.com:443"}
+                  onChange={(event) => setDraft({ ...draft, tsubasaLookTarget: event.target.value.trim() })}
+                  placeholder="cloudflare.com:443"
+                />
+              </Field>
+            ) : null}
+            <div className="form-grid">
+              <Toggle
+                checked={draft.tsubasaFEC !== false}
+                onChange={(v) => setDraft({ ...draft, tsubasaFEC: v })}
+                label="自适应 GF(256) FEC 抗丢包"
+              />
+              <Toggle
+                checked={draft.tsubasaHARQ !== false}
+                disabled={draft.tsubasaFEC === false}
+                onChange={(v) => setDraft({ ...draft, tsubasaHARQ: v })}
+                label="HARQ 选择性修复"
+              />
+            </div>
+            <div className="nw-inline-note">
+              <Shield size={16} />
+              <span>
+                <strong>Tsubasa 弱网抗丢包 UDP</strong>：原生支持运行时丢包窗口探测、GF(256) 前向纠错、HARQ 及后量子 X25519+ML-KEM-768 密钥交换，<strong>无需域名与 SSL 证书</strong>。
+              </span>
+            </div>
+          </>
+        ) : null}
+        {selectedProtocol?.requiresCertificate && draft.protocol !== "chitanda" && draft.protocol !== "tsubasa" && !isWSS ? <>{isManagedUUIDProtocol(draft.protocol) ? <Field label="托管证书" hint={tlsMatchHint}><select aria-label="托管证书" value={draft.certificateId} onChange={(event) => chooseTLSCertificate(event.target.value)}><option value="">请选择证书</option>{validCertificates.map((item) => <option value={item.id} key={item.id}>{item.domain}</option>)}</select></Field> : <div className="form-grid">{isAdmin ? <Field label="认证密码"><input value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} /></Field> : null}<Field label="托管证书" hint={tlsMatchHint}><select aria-label="托管证书" value={draft.certificateId} onChange={(event) => chooseTLSCertificate(event.target.value)}><option value="">请选择证书</option>{validCertificates.map((item) => <option value={item.id} key={item.id}>{item.domain}</option>)}</select></Field></div>}<Field label="TLS SNI"><input value={draft.domain} onChange={(event) => updateTLSDomain(event.target.value)} placeholder="edge.example.com" /></Field><Toggle checked={draft.skipCertVerify} onChange={(skipCertVerify) => setDraft({ ...draft, skipCertVerify })} label="客户端跳过证书校验" /></> : null}
         {isAdmin && !isTunnel && !isWireGuard ? (
           <OutboundPolicyEditor value={outboundPolicy} onChange={setOutboundPolicy} disabled={working} />
         ) : null}
@@ -3816,6 +3926,7 @@ function ManagedNodeWizard({ nodes, isAdmin, initialServerID, userContext, onClo
           <div><dt>入站标识（Tag）</dt><dd><code>{draft.tag}</code></dd></div>
           {draft.protocol === "chitanda" ? <div><dt>传输模式</dt><dd><code>{draft.chitandaTransport || "h2"}</code> ({draft.chitandaTransport === "stream" ? "RawStream 专线极速 · 免证书" : draft.chitandaTransport === "h1" ? "纯 IP 全双工 · 免证书" : "TLS 1.3 传输加密"})</dd></div> : null}
           {draft.protocol === "chitanda" && draft.chitandaTransport !== "stream" ? <div><dt>回退防探测</dt><dd><code>{draft.fallbackSite || "default"}</code> {chitandaFallbackType(draft.fallbackSite) === "default" ? "(Vanguard ERP 内置页)" : ""}</dd></div> : null}
+          {draft.protocol === "tsubasa" ? <div><dt>伪装与抗丢包</dt><dd><code>{(draft.tsubasaLook ?? "quic") === "quic" ? `look=quic (${draft.tsubasaLookTarget || "silent"})` : "obfs=tls"}</code> · {draft.tsubasaFEC !== false ? (draft.tsubasaHARQ !== false ? "FEC + HARQ" : "FEC") : "无 FEC"}</dd></div> : null}
           {isTunnel ? <div><dt>目标节点</dt><dd>{selectedForwardNode?.node_name} · <code>{draft.targetAddress}:{draft.targetPort}</code></dd></div> : !isAdmin ? <div><dt>授权归属</dt><dd>当前账号专用</dd></div> : null}
         </dl>
         <details className="secure-inbound-preview"><summary>{isAdmin ? "查看将提交的 Xray JSON" : "查看入站结构（凭据由服务端替换）"}</summary><textarea className="nw-code-editor" aria-label="受管节点 Xray JSON" rows={16} readOnly spellCheck={false} value={JSON.stringify(managedInboundPreview(draft, isAdmin), null, 2)} /></details>

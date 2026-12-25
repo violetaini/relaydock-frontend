@@ -8,6 +8,7 @@ import {
 
 export type ManagedProtocol =
   | "chitanda"
+  | "tsubasa"
   | "vless"
   | "vless-reality"
   | "vless-tls"
@@ -30,7 +31,7 @@ export type ManagedProtocol =
   | "wireguard"
   | "anydoor";
 
-export type ManagedProtocolFamily = "chitanda" | "vless" | "vmess" | "trojan" | "shadowsocks" | "hysteria2" | "socks5" | "http" | "wireguard" | "anydoor";
+export type ManagedProtocolFamily = "chitanda" | "tsubasa" | "vless" | "vmess" | "trojan" | "shadowsocks" | "hysteria2" | "socks5" | "http" | "wireguard" | "anydoor";
 export type ShadowsocksCipher =
   | "aes-128-gcm"
   | "aes-256-gcm"
@@ -78,6 +79,17 @@ export interface ManagedInboundDraft {
   wssSiteValue?: string;
   serverID?: string;
   chitandaTransport?: "h2" | "h3" | "auto" | "stream" | "h1";
+  chitandaQUICCC?: "bbr" | "cubic";
+  chitandaFECMode?: "" | "auto" | "on" | "off";
+  chitandaHARQ?: boolean;
+  chitandaCalibrate?: boolean;
+  chitandaQUICLook?: boolean;
+  chitandaLookTarget?: string;
+  chitandaCipher?: "" | "xchacha20-poly1305" | "aes-256-gcm";
+  tsubasaLook?: "" | "quic";
+  tsubasaLookTarget?: string;
+  tsubasaFEC?: boolean;
+  tsubasaHARQ?: boolean;
 }
 
 export interface ManagedInboundRequest {
@@ -104,6 +116,7 @@ export const managedProtocolOptions: Array<{
   requiresCertificate?: boolean;
 }> = [
   { value: "chitanda", family: "chitanda", familyLabel: "Chitanda", label: "Chitanda (千反田)", detail: "自研高性能抗探测协议 · 全传输模式 (H2 / H3 / Auto / Stream / H1)", requiresCertificate: false },
+  { value: "tsubasa", family: "tsubasa", familyLabel: "Tsubasa", label: "Tsubasa (弱网抗丢包 UDP)", detail: "QUIC 伪装 + 自适应丢包窗口 + GF(256) FEC + HARQ · 免证书", requiresCertificate: false },
   { value: "vless-reality", family: "vless", familyLabel: "VLESS", label: "VLESS Reality", detail: "RAW/TCP · Reality · 伪装目标 SNI 必填" },
   { value: "vless-tls", family: "vless", familyLabel: "VLESS", label: "VLESS TCP TLS", detail: "TCP · 托管 TLS 证书", requiresCertificate: true },
   { value: "vless-grpc-tls", family: "vless", familyLabel: "VLESS", label: "VLESS gRPC TLS", detail: "gRPC · 托管 TLS 证书 · ALPN h2", requiresCertificate: true },
@@ -206,7 +219,7 @@ export function isPackageNodeEligible(node: {
     return false;
   }
 
-  if (proto === "chitanda") {
+  if (proto === "chitanda" || proto === "tsubasa") {
     return Boolean(node.managed_multi_user);
   }
 
@@ -282,6 +295,7 @@ export function protocolDefaults(protocol: ManagedProtocol): Partial<ManagedInbo
   const base = { protocol, port: "443" } as const;
   switch (protocol) {
     case "chitanda": return { ...base, port: "28443", tag: "chitanda-h2", wsPath: "/api/v1/sync", password: randomHex(32), fallbackSite: "default", chitandaTransport: "h2", serverID: "", flow: "" };
+    case "tsubasa": return { ...base, port: "40000", tag: "tsubasa-quic", password: randomHex(24), tsubasaLook: "quic", tsubasaLookTarget: "cloudflare.com:443", tsubasaFEC: true, tsubasaHARQ: true, flow: "" };
     case "vless": return { ...base, tag: "vless-tcp", flow: "", domain: "" };
     case "vless-reality": return { ...base, tag: "vless-reality", flow: "xtls-rprx-vision" };
     case "vless-tls": return { ...base, tag: "vless-tcp-tls", flow: "xtls-rprx-vision" };
@@ -824,6 +838,19 @@ export function buildManagedInboundRequest(
         settings.path = draft.wsPath || "/api/v1/sync";
         settings.fallback = (draft.fallbackSite || "default").trim();
       }
+      if (transport === "h3" || transport === "auto") {
+        settings.quic_cc = draft.chitandaQUICCC || "bbr";
+      }
+      if (transport === "stream" || transport === "h1") {
+        if (draft.chitandaFECMode) settings.fec_mode = draft.chitandaFECMode;
+        if (draft.chitandaHARQ) settings.harq = true;
+        if (draft.chitandaCalibrate) settings.calibrate = true;
+        if (draft.chitandaQUICLook) {
+          settings.quic_look = true;
+          if (draft.chitandaLookTarget?.trim()) settings.look_target = draft.chitandaLookTarget.trim();
+        }
+        if (draft.chitandaCipher) settings.cipher = draft.chitandaCipher;
+      }
 
       inbound = {
         tag: requireInboundTag(draft.tag),
@@ -833,6 +860,39 @@ export function buildManagedInboundRequest(
         settings,
         ...tlsProps,
         streamSettings,
+      };
+      break;
+    }
+    case "tsubasa": {
+      const pw = requirePassword(draft.password);
+      const look = (draft.tsubasaLook ?? "quic").trim().toLowerCase();
+      const settings: Record<string, unknown> = {
+        users: [
+          {
+            email: "admin",
+            password: pw,
+            level: 0,
+          },
+        ],
+        fec: draft.tsubasaFEC !== false,
+        harq: draft.tsubasaHARQ !== false && draft.tsubasaFEC !== false,
+        reorder: true,
+      };
+      if (look) {
+        settings.look = look;
+        const target = (draft.tsubasaLookTarget || "").trim();
+        if (target) settings.look_target = target;
+      } else {
+        settings.obfs = true;
+        settings.obfs_prefix = "tls";
+      }
+      inbound = {
+        tag: requireInboundTag(draft.tag),
+        listen: "0.0.0.0",
+        port: requirePort(draft.port),
+        protocol: "tsubasa",
+        settings,
+        streamSettings: { security: "none" },
       };
       break;
     }
@@ -885,6 +945,9 @@ export function protocolBadgeText(protocol: string | undefined | null): string {
     case "chitanda":
     case "ch":
       return "CH";
+    case "tsubasa":
+    case "ts":
+      return "TS";
     case "dokodemo-door":
     case "dokodemo":
     case "anydoor":

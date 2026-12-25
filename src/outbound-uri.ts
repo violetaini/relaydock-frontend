@@ -27,6 +27,10 @@ export type ParsedOutboundURI = {
     chitandaTransport?: string;
     chitandaServerID?: string;
     chitandaPath?: string;
+    tsubasaLook?: string;
+    tsubasaLookName?: string;
+    tsubasaFEC?: boolean;
+    tsubasaHARQ?: boolean;
   };
 };
 
@@ -34,7 +38,7 @@ export type ParseOutboundURIResult =
   | { ok: true; value: ParsedOutboundURI }
   | { ok: false; error: string };
 
-const SUPPORTED_SCHEMES = "chitanda://、vless://、vmess://、trojan://、ss://、socks5://、http://";
+const SUPPORTED_SCHEMES = "tsubasa://、chitanda://、vless://、vmess://、trojan://、ss://、socks5://、http://";
 
 function safeDecode(raw: string): string {
   try {
@@ -261,6 +265,32 @@ export function parseOutboundShareURI(input: string): ParseOutboundURIResult {
     return { ok: false, error: "链接格式错误，请确认包含有效的地址与端口" };
   }
   const { host: address, port, query, remark } = parsed;
+
+  if (scheme === "tsubasa") {
+    const password = safeDecode(parsed.userinfo);
+    if (!password) {
+      return { ok: false, error: "Tsubasa 链接缺少密码" };
+    }
+    const look = (query.get("look") ?? "").trim().toLowerCase();
+    const sni = (query.get("sni") ?? "").trim();
+    return {
+      ok: true,
+      value: {
+        protocol: "tsubasa",
+        remark,
+        suggestedTag: buildSuggestedTag("tsubasa", remark, address, port),
+        fields: {
+          address,
+          port,
+          password,
+          tsubasaLook: look,
+          tsubasaLookName: sni,
+          tsubasaFEC: true,
+          tsubasaHARQ: true,
+        },
+      },
+    };
+  }
 
   if (scheme === "chitanda") {
     const psk = safeDecode(parsed.userinfo);

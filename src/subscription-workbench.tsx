@@ -1183,6 +1183,7 @@ function NodeSortPanel({
   const protocolNameMap = useMemo(() => {
     const map = new Map<string, string>(knownProtocols.map(p => [p.value, p.label]));
     map.set("chitanda", "Chitanda (chitanda)");
+    map.set("tsubasa", "Tsubasa (tsubasa)");
     return map;
   }, []);
 

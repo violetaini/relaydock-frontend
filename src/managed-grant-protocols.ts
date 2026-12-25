@@ -7,7 +7,8 @@ export type ManagedGrantProtocol =
   | "socks"
   | "http"
   | "snell"
-  | "chitanda";
+  | "chitanda"
+  | "tsubasa";
 
 export type ManagedGrantProtocolProfile =
   | "vless-tcp-none"
@@ -35,7 +36,9 @@ export type ManagedGrantProtocolProfile =
   | "chitanda-h2"
   | "chitanda-h3"
   | "chitanda-auto"
-  | "chitanda-h1";
+  | "chitanda-h1"
+  | "tsubasa"
+  | "tsubasa-quic";
 
 export interface ManagedGrantProtocolProfileOption {
   value: ManagedGrantProtocolProfile;
@@ -116,6 +119,14 @@ export const managedGrantProtocolGroups: ManagedGrantProtocolGroup[] = [
       { value: "chitanda-h3", family: "chitanda", label: "Chitanda H3", detail: "HTTP/3 QUIC · PSK + TLS" },
       { value: "chitanda-auto", family: "chitanda", label: "Chitanda Auto", detail: "H2 / H3 / Auto · PSK + TLS" },
       { value: "chitanda-h1", family: "chitanda", label: "Chitanda H1", detail: "HTTP/1.1 纯 IP · PSK 免证书" },
+    ],
+  },
+  {
+    value: "tsubasa",
+    label: "Tsubasa",
+    profiles: [
+      { value: "tsubasa-quic", family: "tsubasa", label: "Tsubasa QUIC Look", detail: "UDP · Chrome QUIC 伪装 + GF(256) FEC + HARQ · 免证书" },
+      { value: "tsubasa", family: "tsubasa", label: "Tsubasa UDP", detail: "UDP · 弱网抗丢包 + 自适应窗口 · 免证书" },
     ],
   },
 ];

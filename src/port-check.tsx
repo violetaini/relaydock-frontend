@@ -48,7 +48,7 @@ function unwrapPortCheckResponse(raw: unknown): PortCheckResult {
  */
 export function portCheckNetworkForProtocol(protocol: string): string {
   const lower = protocol.trim().toLowerCase();
-  if (lower === "wireguard" || lower === "hysteria" || lower === "hysteria2" || lower === "hy2") {
+  if (lower === "wireguard" || lower === "hysteria" || lower === "hysteria2" || lower === "hy2" || lower === "tsubasa") {
     return "udp";
   }
   if (

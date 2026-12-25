@@ -3086,6 +3086,34 @@ function ServiceHostMetric({ icon, label, value, detail, tone = "blue" }: { icon
   </div>;
 }
 
+const SERVICE_CARD_EDGE_SELECT_PX = 20;
+
+function isServiceCardEdgeHit(event: {
+  target: EventTarget | null;
+  currentTarget: EventTarget | null;
+  clientX: number;
+  clientY: number;
+}): boolean {
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest("button, input, select, textarea, a, label, [role='button'], [role='menuitem']")) {
+    return false;
+  }
+  const card = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+  if (!card) return false;
+  const rect = card.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) {
+    return event.target === event.currentTarget;
+  }
+  const x = event.clientX;
+  const y = event.clientY;
+  return (
+    x - rect.left <= SERVICE_CARD_EDGE_SELECT_PX
+    || rect.right - x <= SERVICE_CARD_EDGE_SELECT_PX
+    || y - rect.top <= SERVICE_CARD_EDGE_SELECT_PX
+    || rect.bottom - y <= SERVICE_CARD_EDGE_SELECT_PX
+  );
+}
+
 function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = false, webSSHEnabled = false, checked, credentialsLoading, xrayWorking, agentWorking, style, dragging = false, onDragPointerDown, onCheck, onOpen, onXrayAction, onAgentUpgrade, onEdit, onEditBilling, onEditTrafficDisplay, onCredentials, onDelete }: {
   server: ManagedServer;
   serviceStatus?: CachedServiceStatus;
@@ -3124,9 +3152,26 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
   const memoryUsage = connected ? boundedUsage(server.mem_used, server.mem_total) : undefined;
   const diskUsage = connected ? boundedUsage(server.disk_used, server.disk_total) : undefined;
   return (
-    <Surface style={style} data-server-id={server.id} onPointerDown={onDragPointerDown} title="长按可拖动排序" className={`service-card ${connected ? "is-online" : "is-offline"} ${checked ? "is-selected" : ""} ${dragging ? "is-dragging" : ""}`}>
+    <Surface
+      style={style}
+      data-server-id={server.id}
+      data-selected={checked ? "true" : "false"}
+      onPointerDown={onDragPointerDown}
+      onPointerMove={(event) => {
+        event.currentTarget.classList.toggle("is-edge-hover", isServiceCardEdgeHit(event));
+      }}
+      onPointerLeave={(event) => {
+        event.currentTarget.classList.remove("is-edge-hover");
+      }}
+      onClick={(event) => {
+        if (!isServiceCardEdgeHit(event)) return;
+        if (window.getSelection()?.toString()) return;
+        onCheck(!checked);
+      }}
+      title="点击边框可选中，长按可拖动排序"
+      className={`service-card ${connected ? "is-online" : "is-offline"} ${checked ? "is-selected" : ""} ${dragging ? "is-dragging" : ""}`}
+    >
       <div className="service-card-head">
-        <label className="service-select" title="选择服务器"><input type="checkbox" checked={checked} onChange={(event) => onCheck(event.target.checked)} aria-label={`选择 ${server.name}`} /></label>
         <div className="service-card-identity"><span className={`service-server-icon ${connected ? "is-online" : ""}`}>{connected ? <Wifi size={19} /> : <WifiOff size={19} />}</span>
         <div className="service-card-title"><strong><span className="service-country" title={server.country_code || "地区未知"}><CountryFlag countryCode={server.country_code} /></span><span className="service-country-name">{server.name}</span></strong>{server.domain ? <small>{server.domain}</small> : null}</div></div>
         <Badge tone={connected ? "good" : statusTone(server.status)}>{connected ? "在线" : "离线"}</Badge>

@@ -388,10 +388,42 @@ describe("service management workbench", () => {
     const { container } = render(<ServicesWorkbenchPage notify={vi.fn()} />);
     await screen.findByText("Edge Hong Kong");
     vi.useFakeTimers();
-    fireEvent.pointerDown(screen.getByRole("checkbox", { name: "选择 Edge Hong Kong" }), { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerDown(screen.getByRole("button", { name: "编辑 Edge Hong Kong" }), { button: 0, clientX: 10, clientY: 10 });
     act(() => { vi.advanceTimersByTime(700); });
     expect(container.querySelector(".service-card.is-dragging")).toBeNull();
     vi.useRealTimers();
+  });
+
+  it("removes card checkboxes and toggles selection only when clicking the card edge zone", async () => {
+    mockServerReads([onlineServer, offlineServer]);
+    const { container } = render(<ServicesWorkbenchPage notify={vi.fn()} />);
+    await screen.findByText("Edge Hong Kong");
+    const card = container.querySelector(`.service-card[data-server-id="${onlineServer.id}"]`) as HTMLElement;
+    expect(card.querySelector('input[type="checkbox"]')).toBeNull();
+
+    vi.spyOn(card, "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, right: 320, bottom: 260, width: 320, height: 260, x: 0, y: 0, toJSON: () => ({}),
+    });
+
+    // Clicking inside the card center must not select it.
+    fireEvent.click(card, { clientX: 160, clientY: 130 });
+    expect(card).toHaveAttribute("data-selected", "false");
+
+    // Clicking an interactive button must not select it.
+    fireEvent.click(within(card).getByRole("button", { name: "编辑 Edge Hong Kong" }), { clientX: 8, clientY: 250 });
+    expect(card).toHaveAttribute("data-selected", "false");
+
+    // Hovering / clicking within the 20px border band toggles selection.
+    fireEvent.pointerMove(card, { clientX: 10, clientY: 120 });
+    expect(card).toHaveClass("is-edge-hover");
+    fireEvent.click(card, { clientX: 10, clientY: 120 });
+    expect(card).toHaveAttribute("data-selected", "true");
+    expect(card).toHaveClass("is-selected");
+
+    fireEvent.click(card, { clientX: 312, clientY: 120 });
+    expect(card).toHaveAttribute("data-selected", "false");
+    fireEvent.pointerLeave(card);
+    expect(card).not.toHaveClass("is-edge-hover");
   });
 
   it("switches and copies card address family manually and persists the choice", async () => {
@@ -474,13 +506,15 @@ describe("service management workbench", () => {
 
   it("never falls back to unselected online servers when an offline server is selected", async () => {
     mockServerReads();
-    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+    const { container } = render(<ServicesWorkbenchPage notify={vi.fn()} />);
 
     await screen.findByText("Edge Hong Kong");
-    fireEvent.click(screen.getByRole("checkbox", { name: "选择 Edge Tokyo" }));
+    const offlineCard = container.querySelector(`.service-card[data-server-id="${offlineServer.id}"]`) as HTMLElement;
+    const onlineCard = container.querySelector(`.service-card[data-server-id="${onlineServer.id}"]`) as HTMLElement;
+    fireEvent.click(offlineCard);
     await waitFor(() => expect(screen.getByRole("button", { name: /升级选中 Agent \(0\/1\)/ })).toBeDisabled());
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "选择 Edge Hong Kong" }));
+    fireEvent.click(onlineCard);
     await waitFor(() => expect(screen.getByRole("button", { name: /升级选中 Agent \(1\/2\)/ })).toBeEnabled());
   });
 

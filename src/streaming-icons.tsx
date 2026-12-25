@@ -12,7 +12,7 @@ export const STREAMING_SERVICE_ORDER = [
   "appletv",
   "bilibili",
   "meta",
-  "instagram",
+  "gemini",
 ] as const;
 
 export const streamingServiceNames: Record<string, string> = {
@@ -27,7 +27,7 @@ export const streamingServiceNames: Record<string, string> = {
   appletv: "Apple TV+",
   bilibili: "Bilibili",
   meta: "Meta",
-  instagram: "Instagram",
+  gemini: "Gemini",
 };
 
 export const streamingServiceShortNames: Record<string, string> = {
@@ -42,7 +42,7 @@ export const streamingServiceShortNames: Record<string, string> = {
   appletv: "Apple TV+",
   bilibili: "Bilibili",
   meta: "Meta",
-  instagram: "IGAudio",
+  gemini: "Gemini",
 };
 
 export function sortStreamingServices<T extends { service: string }>(items: T[]): T[] {
@@ -289,20 +289,20 @@ export function StreamingServiceIcon({ service, size = 18 }: { service: string; 
       </svg>
     );
   }
-  if (service === "instagram") {
+  if (service === "gemini") {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
         <defs>
-          <linearGradient id="rd-ig-grad" x1="0%" y1="100%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#f09433" />
-            <stop offset="35%" stopColor="#e6683c" />
-            <stop offset="65%" stopColor="#dc2743" />
-            <stop offset="100%" stopColor="#bc1888" />
+          <linearGradient id="rd-gemini-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#4285F4" />
+            <stop offset="55%" stopColor="#9B72CB" />
+            <stop offset="100%" stopColor="#C86DD7" />
           </linearGradient>
         </defs>
-        <rect x="2.2" y="2.2" width="19.6" height="19.6" rx="5.6" fill="none" stroke="url(#rd-ig-grad)" strokeWidth="2.1" />
-        <circle cx="12" cy="12" r="4.2" fill="none" stroke="url(#rd-ig-grad)" strokeWidth="2.1" />
-        <circle cx="17.2" cy="6.8" r="1.25" fill="#dc2743" />
+        <path
+          d="M12 1.5C12.9 8 16 11.1 22.5 12 16 12.9 12.9 16 12 22.5 11.1 16 8 12.9 1.5 12 8 11.1 11.1 8 12 1.5Z"
+          fill="url(#rd-gemini-grad)"
+        />
       </svg>
     );
   }

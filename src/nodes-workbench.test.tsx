@@ -1846,7 +1846,12 @@ describe("routed outbound provisioning", () => {
       node_name: "入口-HK-T4",
       outbound: expect.objectContaining({
         protocol: "vless",
-        settings: expect.objectContaining({ vnext: expect.any(Array) }),
+        settings: expect.objectContaining({
+          address: "landing.example.com",
+          port: 443,
+          id: expect.any(String),
+          encryption: "none",
+        }),
         streamSettings: expect.objectContaining({ network: "ws", security: "tls" }),
       }),
     })));

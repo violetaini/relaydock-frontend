@@ -1998,15 +1998,11 @@ describe("service management workbench", () => {
         tag: "edge-reality",
         protocol: "vless",
         settings: {
-          vnext: [{
-            address: "edge.example.com",
-            port: 443,
-            users: [{
-              id: "11111111-2222-4333-8444-555555555555",
-              email: "route@example.com",
-              encryption: "none",
-            }],
-          }],
+          address: "edge.example.com",
+          port: 443,
+          id: "11111111-2222-4333-8444-555555555555",
+          email: "route@example.com",
+          encryption: "none",
         },
         streamSettings: {
           network: "tcp",
@@ -2266,7 +2262,7 @@ describe("service management workbench", () => {
       action: "add",
       outbound: {
         ...original,
-        settings: { servers: [{ ...original.settings.servers[0], method: "aes-256-gcm" }] },
+        settings: { ...original.settings.servers[0], method: "aes-256-gcm" },
       },
     });
   });
@@ -2403,7 +2399,7 @@ describe("service management workbench", () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/admin/remote/outbounds?server_id=11", expect.objectContaining({
       action: "add",
       outbound: expect.objectContaining({
-        settings: { vnext: [{ address: "edge.example.com", port: 443, users: [{ id: "11111111-2222-4333-8444-555555555555", encryption: "none", flow: "xtls-rprx-vision" }] }] },
+        settings: { address: "edge.example.com", port: 443, id: "11111111-2222-4333-8444-555555555555", encryption: "none", flow: "xtls-rprx-vision" },
         streamSettings: expect.objectContaining({ network: "xhttp", security: "reality", xhttpSettings: { path: "/vision", host: "cdn.example.com", mode: "stream-up" } }),
       }),
     })));

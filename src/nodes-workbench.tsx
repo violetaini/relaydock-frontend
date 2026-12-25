@@ -4836,21 +4836,25 @@ function clashToXrayOutbound(config: JsonObject): JsonObject {
   const protocol = type === "ss" ? "shadowsocks" : type;
   const outbound: JsonObject = { protocol, settings: {} };
   if (type === "vless" || type === "vmess") {
-    const user: JsonObject = { id: String(config.uuid || "") };
-    if (!user.id) throw new Error("目标节点缺少 UUID");
-    if (type === "vless") user.encryption = String(config.encryption || "none");
-    else { user.alterId = Number(config.alterId || config["alter-id"] || 0); user.security = String(config.cipher || "auto"); }
-    if (config.flow) user.flow = config.flow;
-    outbound.settings = { vnext: [{ address, port, users: [user] }] };
+    const id = String(config.uuid || "");
+    if (!id) throw new Error("目标节点缺少 UUID");
+    const settings: JsonObject = { address, port, id };
+    if (type === "vless") settings.encryption = String(config.encryption || "none");
+    else settings.security = String(config.cipher || "auto");
+    if (config.flow) settings.flow = config.flow;
+    outbound.settings = settings;
   } else if (type === "trojan") {
     if (!config.password) throw new Error("目标 Trojan 节点缺少密码");
-    outbound.settings = { servers: [{ address, port, password: config.password, ...(config.flow ? { flow: config.flow } : {}) }] };
+    outbound.settings = { address, port, password: config.password };
   } else if (type === "ss" || type === "shadowsocks") {
-    outbound.settings = { servers: [{ address, port, method: config.cipher || config.method, password: config.password }] };
+    outbound.settings = { address, port, method: config.cipher || config.method, password: config.password };
   } else {
-    const server: JsonObject = { address, port };
-    if (config.username || config.password) server.users = [{ user: String(config.username || ""), pass: String(config.password || "") }];
-    outbound.settings = { servers: [server] };
+    const settings: JsonObject = { address, port };
+    if (config.username || config.password) {
+      settings.user = String(config.username || "");
+      settings.pass = String(config.password || "");
+    }
+    outbound.settings = settings;
   }
   const network = String(config.network || "tcp").toLowerCase();
   const reality = config.reality === true || Boolean(config["reality-opts"]);

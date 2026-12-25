@@ -134,10 +134,27 @@ function outboundTag(outbound: XrayConfigObject): string {
   return typeof outbound.tag === "string" ? outbound.tag : "";
 }
 
+function isBlockOutbound(outbound: XrayConfigObject): boolean {
+  const protocol = typeof outbound.protocol === "string" ? outbound.protocol.trim().toLowerCase() : "";
+  if (protocol === "blackhole") return true;
+  if (protocol !== "freedom") return false;
+  const settings = outbound.settings && typeof outbound.settings === "object" && !Array.isArray(outbound.settings)
+    ? outbound.settings as XrayConfigObject
+    : null;
+  if (!settings) return false;
+  const rules = Array.isArray(settings.firewall) ? settings.firewall : Array.isArray(settings.finalRules) ? settings.finalRules : [];
+  if (rules.length !== 1) return false;
+  const first = rules[0];
+  if (!first || typeof first !== "object" || Array.isArray(first)) return false;
+  const rule = first as XrayConfigObject;
+  const action = typeof rule.action === "string" ? rule.action.trim().toLowerCase() : "";
+  return action === "block" && rule.ip === undefined && rule.port === undefined && rule.network === undefined;
+}
+
 function blockTag(config: XrayConfigObject): string {
   const items = outbounds(config);
-  const exact = items.find((item) => item.protocol === "blackhole" && ["blocked", "block"].includes(outboundTag(item)));
-  const anyBlackhole = items.find((item) => item.protocol === "blackhole" && outboundTag(item));
+  const exact = items.find((item) => isBlockOutbound(item) && ["blocked", "block"].includes(outboundTag(item)));
+  const anyBlackhole = items.find((item) => isBlockOutbound(item) && outboundTag(item));
   if (exact) return outboundTag(exact);
   if (anyBlackhole) return outboundTag(anyBlackhole);
   const used = new Set(items.map(outboundTag));

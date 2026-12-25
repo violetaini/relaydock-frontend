@@ -1716,13 +1716,26 @@ function buildOutboundFromEditor(fields: OutboundEditorFields, draft: string): X
   }
 
   const remoteProtocol = ["vless", "vmess"].includes(protocol);
-  const directStyle = settings.address !== undefined && settings.address !== null;
   const existingVnext = !protocolChanged && Array.isArray(settings.vnext)
     ? settings.vnext.filter((item): item is XrayResource => Boolean(item && typeof item === "object" && !Array.isArray(item)))
     : [];
   const existingServers = !protocolChanged && Array.isArray(settings.servers)
     ? settings.servers.filter((item): item is XrayResource => Boolean(item && typeof item === "object" && !Array.isArray(item)))
     : [];
+  const existingFirstVnextUsers = Array.isArray(existingVnext[0]?.users)
+    ? existingVnext[0].users.filter((item): item is XrayResource => Boolean(item && typeof item === "object" && !Array.isArray(item)))
+    : [];
+  const existingFirstServerUsers = Array.isArray(existingServers[0]?.users)
+    ? existingServers[0].users.filter((item): item is XrayResource => Boolean(item && typeof item === "object" && !Array.isArray(item)))
+    : [];
+  // Xray v26.12.22+ removed legacy nested settings.vnext / settings.servers and
+  // Xray v26.3+ already accepts flat settings natively. Emit flat settings by
+  // default and only keep nested arrays when editing an existing multi-target
+  // or multi-user legacy entry so nothing is silently truncated.
+  const preserveLegacyNested = remoteProtocol
+    ? existingVnext.length > 1 || existingFirstVnextUsers.length > 1
+    : existingServers.length > 1 || existingFirstServerUsers.length > 1;
+  const directStyle = !preserveLegacyNested;
   const target: XrayResource = remoteProtocol ? { ...(existingVnext[0] ?? {}) } : { ...(existingServers[0] ?? {}) };
   if (!fields.address.trim()) throw new Error("目标地址不能为空");
   const parsedPort = Number(fields.port);
@@ -1744,10 +1757,9 @@ function buildOutboundFromEditor(fields: OutboundEditorFields, draft: string): X
         delete settings.flow;
       }
       delete settings.vnext;
+      delete settings.servers;
     } else {
-      const existingUsers = Array.isArray(target.users)
-        ? target.users.filter((item): item is XrayResource => Boolean(item && typeof item === "object" && !Array.isArray(item)))
-        : [];
+      const existingUsers = existingFirstVnextUsers;
       const outboundUser = { ...(existingUsers[0] ?? {}) };
       outboundUser.id = fields.id.trim();
       if (fields.email.trim()) outboundUser.email = fields.email.trim(); else delete outboundUser.email;
@@ -1779,13 +1791,17 @@ function buildOutboundFromEditor(fields: OutboundEditorFields, draft: string): X
         if (fields.socksUser.trim()) destination.user = fields.socksUser.trim(); else delete destination.user;
         if (fields.socksPassword.trim()) destination.pass = fields.socksPassword.trim(); else delete destination.pass;
       } else if (fields.socksUser.trim() || fields.socksPassword.trim()) {
-        const existingUsers = Array.isArray(target.users) ? target.users : [];
-        const existingUser = existingUsers[0] && typeof existingUsers[0] === "object" ? existingUsers[0] as XrayResource : {};
+        const existingUsers = existingFirstServerUsers;
+        const existingUser = existingUsers[0] ?? {};
         target.users = [{ ...existingUser, user: fields.socksUser.trim(), pass: fields.socksPassword.trim() }, ...existingUsers.slice(1)];
       } else delete target.users;
     }
-    if (directStyle) delete settings.servers;
-    else settings.servers = [target, ...existingServers.slice(1)];
+    if (directStyle) {
+      delete settings.servers;
+      delete settings.vnext;
+    } else {
+      settings.servers = [target, ...existingServers.slice(1)];
+    }
   }
   parsed.settings = settings;
   stream.network = fields.network || "tcp";

@@ -1,13 +1,13 @@
 .webssh-panel {
-  --ssh-bg: #0b0d10;
-  --ssh-chrome: #141414;
-  --ssh-panel: #181818;
-  --ssh-surface: #1e1e1e;
-  --ssh-border: rgba(255, 255, 255, 0.08);
-  --ssh-border-strong: rgba(255, 255, 255, 0.14);
-  --ssh-text: #e6e6e6;
-  --ssh-muted: #9ca3af;
-  --ssh-accent: #10b981;
+  --ssh-bg: #060807;
+  --ssh-chrome: #131d18;
+  --ssh-panel: #111915;
+  --ssh-surface: #18231e;
+  --ssh-border: #23302a;
+  --ssh-border-strong: #2d3c35;
+  --ssh-text: #e4ece7;
+  --ssh-muted: #8ea398;
+  --ssh-accent: #46c08a;
   display: flex;
   flex-direction: column;
   gap: 0;

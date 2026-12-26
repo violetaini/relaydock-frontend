@@ -144,7 +144,6 @@ function WebSSHLoadingShell({ serverName, label }: { serverName: string; label: 
       <div className="service-webssh-shell-head">
         <div className="service-webssh-shell-identity">
           <span className="service-webssh-shell-dot" aria-hidden="true" />
-          <span className="service-webssh-shell-icon" aria-hidden="true"><TerminalSquare size={15} /></span>
           <strong>{serverName}</strong>
           <span className="service-webssh-shell-pill">正在准备终端</span>
         </div>
@@ -1973,7 +1972,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
   const [servers, setServers] = useState<ManagedServer[]>(() => initialCachedServers ?? []);
   const [recycleBinCount, setRecycleBinCount] = useState(0);
   const [recycleBinOpen, setRecycleBinOpen] = useState(false);
-  const [webSSHPlugin, setWebSSHPlugin] = useState<{ installed: boolean; enabled: boolean } | null>(null);
+  const [webSSHPlugin, setWebSSHPlugin] = useState<{ installed: boolean; enabled: boolean; capability?: string } | null>(null);
   const [serviceStatuses, setServiceStatuses] = useState<Record<number, CachedServiceStatus>>({});
   const [agentVersions, setAgentVersions] = useState<Record<number, CachedAgentVersion>>({});
   const [dashboardConnected, setDashboardConnected] = useState(false);
@@ -2032,9 +2031,9 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
 
   const refreshWebSSHPlugin = useCallback(async () => {
     try {
-      const response = await api.get<{ plugins?: Array<{ id: string; installed?: boolean; enabled?: boolean; can_manage?: boolean }> }>("/api/admin/plugins?installed=1");
+      const response = await api.get<{ plugins?: Array<{ id: string; installed?: boolean; enabled?: boolean; can_manage?: boolean; capability?: string }> }>("/api/admin/plugins?installed=1");
       const webssh = response?.plugins?.find((item) => item.id === "webssh");
-      setWebSSHPlugin(webssh?.installed && webssh?.can_manage ? { installed: true, enabled: Boolean(webssh.enabled) } : null);
+      setWebSSHPlugin(webssh?.installed && webssh?.can_manage ? { installed: true, enabled: Boolean(webssh.enabled), capability: webssh.capability } : null);
     } catch {
       // Optional plugin catalog check should never interrupt server management.
     }
@@ -2620,7 +2619,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
         if (modeChanged) await load(true);
       }} /> : null}
       {editingBilling ? <ServerBillingDialog server={editingBilling} onClose={() => setEditingBilling(null)} onSaved={async () => { notify("账单设置已保存"); await load(true); }} /> : null}
-      {details && detailsServer ? <ServerOperationsDialog key={`${details.server.id}-${details.initialTab}`} server={detailsServer} initialTab={details.initialTab} notify={notify} onClose={() => setDetails(null)} onChanged={refreshDetails} onEditBilling={(target) => setEditingBilling(target)} onUpgrade={(version) => requestAgentUpgrade([detailsServer], version)} /> : null}
+      {details && detailsServer ? <ServerOperationsDialog key={`${details.server.id}-${details.initialTab}`} server={detailsServer} initialTab={details.initialTab} webSSHCapability={webSSHPlugin?.capability} notify={notify} onClose={() => setDetails(null)} onChanged={refreshDetails} onEditBilling={(target) => setEditingBilling(target)} onUpgrade={(version) => requestAgentUpgrade([detailsServer], version)} /> : null}
       {credentials ? <CredentialsDialog value={credentials} notify={notify} onClose={() => setCredentials(null)} onServerChanged={() => void load(true)} /> : null}
       {deleting ? <DeleteServerDialog server={deleting} working={deleteWorking} error={deleteError} refreshVersion={deleteRefreshVersion} notify={notify} onCancel={closeDeleteServer} onConfirm={(shared, force, permanent) => void deleteServer(shared, force, permanent)} /> : null}
       {recycleBinOpen ? <ServerRecycleBinDialog activeServers={servers} notify={notify} onClose={() => setRecycleBinOpen(false)} onChanged={() => void load(true)} onOpenCredentials={(restored) => { setRecycleBinOpen(false); setCredentials(restored); }} /> : null}
@@ -4707,12 +4706,14 @@ function ProbeOverview({ server, version, notify, onRefresh, onEditBilling, onUp
   </div>;
 }
 
-function ServerOperationsDialog({ server, initialTab = "overview", notify, onClose, onChanged, onEditBilling, onUpgrade }: { server: ManagedServer; initialTab?: OperationTab; notify: Notify; onClose: () => void; onChanged: () => Promise<void>; onEditBilling?: (server: ManagedServer) => void; onUpgrade: (version: AgentVersionResponse) => void }) {
+function ServerOperationsDialog({ server, initialTab = "overview", webSSHCapability, notify, onClose, onChanged, onEditBilling, onUpgrade }: { server: ManagedServer; initialTab?: OperationTab; webSSHCapability?: string; notify: Notify; onClose: () => void; onChanged: () => Promise<void>; onEditBilling?: (server: ManagedServer) => void; onUpgrade: (version: AgentVersionResponse) => void }) {
   const probe = server.xray_mode === "probe";
   const portable = isPortableServer(server);
   const [tab, setTab] = useState<OperationTab>(probe && initialTab !== "webssh" ? "overview" : initialTab);
   const [webSSH, setWebSSH] = useState<WebSSHStatus | null>(null);
   const [webSSHState, setWebSSHState] = useState<"loading" | "ready" | "unavailable">(() => server.is_federated ? "unavailable" : "loading");
+  const webSSHCapabilityRef = useRef(webSSHCapability);
+  webSSHCapabilityRef.current = webSSHCapability;
   useEffect(() => {
     if (server.is_federated) {
       setWebSSH(null);
@@ -4724,7 +4725,8 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
     setWebSSHState("loading");
     api.get<WebSSHStatus>(`/api/admin/plugins/webssh/${server.id}`, { signal: request.signal }).then((value) => {
       if (!request.signal.aborted) {
-        setWebSSH(value);
+        const capability = value.capability || webSSHCapabilityRef.current;
+        setWebSSH(capability ? { ...value, capability } : value);
         setWebSSHState("ready");
       }
     }).catch(() => {

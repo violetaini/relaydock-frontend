@@ -689,3 +689,18 @@ it("syncs custom quick commands from the settings editor live into WebSSHPanel a
     })),
   );
 });
+
+it("avoids flashing host chrome before iframe load when initialStatus already advertises webssh.v2", () => {
+  post.mockResolvedValue({ ticket: "v2-no-flash" });
+  render(
+    <WebSSHPanel
+      serverId={7}
+      serverName="Oracle SJC"
+      initialStatus={{ ...available, capability: "webssh.v2" }}
+    />,
+  );
+  // Duplicate host buttons must never flash before the webssh.v2 iframe finishes loading
+  expect(screen.queryByRole("button", { name: "快捷指令" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "文件管理" })).not.toBeInTheDocument();
+  expect(screen.getByText("正在加载终端界面...")).toBeInTheDocument();
+});

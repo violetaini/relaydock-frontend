@@ -57,6 +57,7 @@ export type WebSSHStatus = {
   ready: boolean;
   files_supported?: boolean;
   totp_enabled?: boolean;
+  capability?: string;
 };
 
 type FileEntry = {
@@ -342,7 +343,7 @@ const WebSSHPanel = memo(function WebSSHPanel({
   const [saving, setSaving] = useState(false);
   const [rendererReady, setRendererReady] = useState(false);
   const [rendererFailed, setRendererFailed] = useState(false);
-  const [pluginV2, setPluginV2] = useState(false);
+  const [pluginV2, setPluginV2] = useState(() => initialStatus.capability === "webssh.v2");
   const [rendererSupportsEnter, setRendererSupportsEnter] = useState(false);
 
   const filesPaneId = useId();
@@ -464,7 +465,10 @@ const WebSSHPanel = memo(function WebSSHPanel({
   useEffect(() => {
     if (!status.ready || rendererReady) return;
     const timer = window.setTimeout(() => {
-      if (mounted.current && !rendererReady) setRendererFailed(true);
+      if (mounted.current && !rendererReady) {
+        setRendererFailed(true);
+        setPluginV2(false);
+      }
     }, 6000);
     return () => window.clearTimeout(timer);
   }, [rendererReady, status.ready]);
@@ -763,7 +767,7 @@ const WebSSHPanel = memo(function WebSSHPanel({
     rendererReadyRef.current = false;
     setRendererReady(false);
     setRendererFailed(false);
-    setPluginV2(false);
+    setPluginV2(statusRef.current.capability === "webssh.v2");
     setRendererSupportsEnter(false);
     channel.port1.onmessage = (event) => {
       if (terminalPort.current !== channel.port1) return;
@@ -1558,8 +1562,25 @@ const WebSSHPanel = memo(function WebSSHPanel({
               onLoad={connectRenderer}
             />
             {!rendererReady && !rendererFailed && !blocked && (status.ready || state !== "idle") ? (
-              <div className="webssh-viewport-loading" aria-hidden="true">
-                <span>正在加载终端界面...</span>
+              <div className={`webssh-viewport-loading${pluginV2 ? " is-v2-shell" : ""}`} aria-hidden="true">
+                {pluginV2 ? (
+                  <div className="webssh-topbar webssh-topbar-loading">
+                    <div className="webssh-identity">
+                      <span className={`webssh-status-dot ${statusTone || "is-connecting"}`} />
+                      <div className="webssh-identity-meta">
+                        <div className="webssh-identity-title">
+                          <strong>{serverName}</strong>
+                          <span className={`webssh-status-badge ${statusTone || "is-connecting"}`}>
+                            {statusLabel || "正在连接"}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+                <div className="webssh-viewport-loading-body">
+                  <span>正在加载终端界面...</span>
+                </div>
               </div>
             ) : null}
 

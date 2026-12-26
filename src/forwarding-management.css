@@ -2565,3 +2565,11 @@
   .fm-hop-group { padding: 4px; gap: 3px; border-radius: 9px; }
   .fm-route-arrow svg { width: 13px; height: 13px; }
 }
+
+.fm-cell-error {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--danger, #e07a70);
+}

@@ -2465,14 +2465,34 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     setUpgradeConfirm(candidates);
   };
 
+  const confirmUpgradedAfterStreamDrop = async (serverId: number, previousVersion: string, targetVersion: string): Promise<string | null> => {
+    const prev = cleanVersion(previousVersion);
+    const target = cleanVersion(targetVersion);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        const info = await api.get<AgentVersionResponse>(`/api/admin/remote/agent/version-info?server_id=${serverId}`, { skipCache: true });
+        const current = cleanVersion(info.current);
+        if (current && ((target && current === target) || (!info.upgrade_available && (!prev || current !== prev)))) {
+          return current;
+        }
+      } catch {
+        // Keep retrying briefly while the Agent restarts and reconnects.
+      }
+      if (attempt < 4) await new Promise((resolve) => window.setTimeout(resolve, 2000));
+    }
+    return null;
+  };
+
   const runUpgrade = async (targets: AgentUpgradeCandidate[]) => {
     if (!targets.length) return;
     let done = 0;
     let failed = 0;
     const logs: string[] = [];
-    for (const [current, { server }] of targets.entries()) {
+    for (const [current, target] of targets.entries()) {
+      const { server } = target;
       let transfer: UpgradeTransfer = { stage: 0 };
       let liveOutput = "";
+      let sawRestartPhase = false;
       const publish = () => setUpgrade({ targets, transfer, current, done, failed, logs: [...logs, `${server.name}\n${liveOutput}`], running: true });
       publish();
       try {
@@ -2482,6 +2502,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
         });
         const result = await consumeRemoteServiceStream(response, (output) => {
           for (const line of output.split("\n").map((text) => text.trim()).filter(Boolean)) {
+            if (/Binary replaced|等待 Agent 重连/i.test(line)) sawRestartPhase = true;
             transfer = nextUpgradeTransfer(transfer, line);
             if (!/^Download progress:|^={3,}$|^RelayDock (Portable )?Agent Upgrade/.test(line)) liveOutput += line + "\n";
           }
@@ -2490,6 +2511,14 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
         logs.push(`${server.name}\n${liveOutput}[完成] ${result}`);
         done++;
       } catch (reason) {
+        if (sawRestartPhase) {
+          const confirmed = await confirmUpgradedAfterStreamDrop(server.id, target.current, target.latest);
+          if (confirmed) {
+            logs.push(`${server.name}\n${liveOutput}[完成] 升级成功：v${confirmed}（连接中断后已核对版本）`);
+            done++;
+            continue;
+          }
+        }
         logs.push(`${server.name}\n${liveOutput}[失败] ${messageFrom(reason, "升级失败")}`);
         failed++;
       }
@@ -3196,8 +3225,8 @@ function ServerCard({ server, serviceStatus, agentVersion, webSSHAvailable = fal
               <span className="service-country" title={server.country_code || "地区未知"}><CountryFlag countryCode={server.country_code} /></span>
               <span className="service-country-name">{server.name}</span>
             </strong>
+            {server.domain ? <small className="service-domain" title={server.domain}>{server.domain}</small> : null}
             <div className="service-meta-line">
-              {server.domain ? <small className="service-domain" title={server.domain}>{server.domain}</small> : null}
               {server.is_federated ? <span className="service-meta-tag is-info">共享</span> : null}
               <span className={`service-meta-tag ${probe ? "is-neutral" : "is-muted"}`}>{probe ? "纯探针" : isPortableServer(server) ? "内嵌 Xray" : "Agent 全托管"}</span>
               {server.encrypted ? <span className="service-meta-tag is-good"><ShieldCheck size={12} />加密连接</span> : null}

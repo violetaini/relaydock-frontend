@@ -999,6 +999,63 @@ describe("service management workbench", () => {
     expect(notify).toHaveBeenCalledWith("1 台 Agent 已完成升级", "success");
   });
 
+  it("renders server domain on its own row outside service-meta-line tags", async () => {
+    mockServerReads([{ ...onlineServer, domain: "ieable.xiaofankj.com.cn", encrypted: true }]);
+    render(<ServicesWorkbenchPage notify={vi.fn()} />);
+
+    const domainEl = await screen.findByText("ieable.xiaofankj.com.cn");
+    expect(domainEl.closest(".service-meta-line")).toBeNull();
+    const metaLine = domainEl.nextElementSibling;
+    expect(metaLine).toHaveClass("service-meta-line");
+    expect(metaLine).toHaveTextContent("Agent 全托管");
+    expect(metaLine).toHaveTextContent("加密连接");
+  });
+
+  it("confirms upgraded Agent version via version-info when SSE drops after Binary replaced", async () => {
+    let versionCalls = 0;
+    mockServerReads([onlineServer]);
+    const currentMock = vi.mocked(api.get);
+    const prevImpl = currentMock.getMockImplementation() as ((url: string, options?: unknown) => Promise<unknown>) | undefined;
+    currentMock.mockImplementation((url, options) => {
+      if (typeof url === "string" && url.includes("/api/admin/remote/agent/version-info?server_id=11")) {
+        versionCalls += 1;
+        if (versionCalls >= 2) {
+          return Promise.resolve({ server_id: 11, current: "0.3.1", latest: "0.3.1", upgrade_available: false });
+        }
+      }
+      return prevImpl ? prevImpl(url, options) : Promise.resolve({});
+    });
+
+    const chunks = [
+      'data: {"type":"output","data":"Binary replaced; agent will restart with new version."}\n\n',
+      'data: {"type":"complete","success":true}\n\n',
+    ];
+    let chunkIndex = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (chunkIndex < chunks.length) {
+          controller.enqueue(new TextEncoder().encode(chunks[chunkIndex++]));
+          return;
+        }
+        controller.error(new TypeError("network error"));
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(stream, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    })));
+    const notify = vi.fn();
+    render(<ServicesWorkbenchPage notify={notify} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "升级 Edge Hong Kong Agent" }));
+    const confirm = await screen.findByRole("dialog", { name: "升级 Agent" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "确认升级" }));
+
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("1 台 Agent 已完成升级", "success"));
+    const dialog = await screen.findByRole("dialog", { name: "Agent 批量升级" });
+    expect(within(dialog).getByLabelText("Agent 升级日志")).toHaveTextContent("连接中断后已核对版本");
+  });
+
   it("disables every Agent upgrade entry when the current version is latest", async () => {
     mockServerReads([onlineServer], {
       agentVersion: { server_id: 11, current: "0.4.8", latest: "0.4.8", upgrade_available: false },

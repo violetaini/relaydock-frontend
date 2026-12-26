@@ -48,6 +48,9 @@ async function downloadAuthenticated(
   extraHeaders?: Record<string, string>,
   method: "GET" | "POST" = "GET",
 ): Promise<string> {
+  if (!path.startsWith("/") || path.startsWith("//")) {
+    throw new Error("非法的站内下载地址");
+  }
   const headers = new Headers(extraHeaders);
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);

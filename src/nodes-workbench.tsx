@@ -4417,7 +4417,7 @@ function LineSpeedtestView({ notify }: { notify: NodesWorkbenchNotify }) {
     if (!quiet) setLoading(true);
     setError("");
     try {
-      const response = await api.get<{ targets?: LineSpeedtestTarget[] | null }>("/api/admin/line-speedtest/targets");
+      const response = await api.get<{ targets?: LineSpeedtestTarget[] | null }>("/api/admin/line-speedtest/targets", { skipCache: true });
       if (requestID !== loadTargetsRequestRef.current) return;
       setTargets(response.targets ?? []);
     } catch (reason) {
@@ -4443,7 +4443,7 @@ function LineSpeedtestView({ notify }: { notify: NodesWorkbenchNotify }) {
       polling = true;
       const responses = await Promise.all(jobs.map(async ([key, jobID]): Promise<{ key: string; response: LineSpeedtestJobResponse } | { key: string; error: string }> => {
         try {
-          const response = await api.get<LineSpeedtestJobResponse>(`/api/admin/line-speedtest/jobs/${encodeURIComponent(jobID)}`);
+          const response = await api.get<LineSpeedtestJobResponse>(`/api/admin/line-speedtest/jobs/${encodeURIComponent(jobID)}`, { skipCache: true });
           return { key, response };
         } catch (reason) {
           return { key, error: reasonMessage(reason, "任务状态刷新失败") };
@@ -4692,7 +4692,7 @@ export function SpeedHistoryDialog({ initialNodeID, onClose }: { initialNodeID?:
     setError("");
     try {
       const query = nodeID === "all" ? "limit=200" : `node_id=${encodeURIComponent(nodeID)}&limit=100`;
-      const response = await api.get<{ results?: SpeedResult[] | null }>(`/api/admin/speedtest/results?${query}`);
+      const response = await api.get<{ results?: SpeedResult[] | null }>(`/api/admin/speedtest/results?${query}`, { skipCache: true });
       if (requestID !== loadRequestRef.current) return;
       setResults(response.results ?? []);
     } catch (reason) { if (requestID === loadRequestRef.current) setError(reasonMessage(reason, "测速记录加载失败")); }
@@ -4738,7 +4738,7 @@ export function TestersDialog({ notify, onClose }: { notify: NodesWorkbenchNotif
   const load = useCallback(async (quiet = false) => {
     const requestID = ++loadRequestRef.current;
     if (!quiet) setLoading(true);
-    try { const response = await api.get<{ testers?: SpeedTester[] }>("/api/admin/speedtest/testers"); if (requestID === loadRequestRef.current) setTesters(response.testers ?? []); }
+    try { const response = await api.get<{ testers?: SpeedTester[] }>("/api/admin/speedtest/testers", { skipCache: true }); if (requestID === loadRequestRef.current) setTesters(response.testers ?? []); }
     catch (reason) { if (requestID === loadRequestRef.current) setError(reasonMessage(reason, "测速端列表加载失败")); }
     finally { if (requestID === loadRequestRef.current) setLoading(false); }
   }, []);

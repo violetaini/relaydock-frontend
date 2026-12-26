@@ -41,6 +41,7 @@ import { api, ApiError, getToken } from "./api";
 import { useBranding } from "./brand";
 import { Button } from "./ui";
 import {
+  fetchWebSSHQuickCommands,
   formatQuickCommandForSend,
   loadWebSSHQuickCommands,
   subscribeWebSSHQuickCommands,
@@ -299,7 +300,17 @@ const WebSSHPanel = memo(function WebSSHPanel({
       ? !window.matchMedia("(max-width: 959px)").matches
       : true,
   );
-  useEffect(() => subscribeWebSSHQuickCommands(setQuickCommands), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchWebSSHQuickCommands(controller.signal).then((res) => {
+      if (!controller.signal.aborted) setQuickCommands(res.commands);
+    });
+    const unsubscribe = subscribeWebSSHQuickCommands(setQuickCommands);
+    return () => {
+      controller.abort();
+      unsubscribe();
+    };
+  }, []);
   useEffect(() => {
     if (!moreOpen) return;
     const onPointerDown = (event: MouseEvent) => {
@@ -442,9 +453,13 @@ const WebSSHPanel = memo(function WebSSHPanel({
       sentSizeRef.current = null;
       terminalOnline.current = false;
       pendingOutput.current = { frames: [], bytes: 0 };
-      terminalPort.current?.close();
     };
   }, [clearReconnectTimers, path]);
+
+  useEffect(() => () => {
+    terminalPort.current?.close();
+    terminalPort.current = null;
+  }, []);
 
   useEffect(() => {
     if (!status.ready || rendererReady) return;
@@ -636,7 +651,8 @@ const WebSSHPanel = memo(function WebSSHPanel({
     messageText,
     clipboardMessage,
     saving,
-  }), [blocked, canReconnect, canReconnectOnEnter, clipboardMessage, disconnected, fontPreset, manualDisconnected, messageText, saving, serverName, state, status, statusLabel, statusTone]);
+    quickCommands,
+  }), [blocked, canReconnect, canReconnectOnEnter, clipboardMessage, disconnected, fontPreset, manualDisconnected, messageText, quickCommands, saving, serverName, state, status, statusLabel, statusTone]);
 
   const hostStateRef = useRef(hostStatePayload);
   hostStateRef.current = hostStatePayload;
@@ -666,7 +682,7 @@ const WebSSHPanel = memo(function WebSSHPanel({
     }
     try {
       const target = typeof targetDir === "string" && targetDir ? targetDir : "~";
-      const listing = await api.get<DirectoryListingResponse>(`${path}/files?path=${encodeURIComponent(target)}`);
+      const listing = await api.get<DirectoryListingResponse>(`${pathRef.current}/files?path=${encodeURIComponent(target)}`);
       if (port === terminalPort.current) {
         port.postMessage({ type: "files-list-result", requestId, listing });
       }
@@ -713,7 +729,7 @@ const WebSSHPanel = memo(function WebSSHPanel({
         form.append("dir", uploadDir);
         const file = new File([item.buffer ?? new ArrayBuffer(0)], name, { type: item.type || "application/octet-stream" });
         form.append("file", file, name);
-        await api.post(`${path}/files/upload?dir=${encodeURIComponent(uploadDir)}`, form, { timeoutMs: 120_000 });
+        await api.post(`${pathRef.current}/files/upload?dir=${encodeURIComponent(uploadDir)}`, form, { timeoutMs: 120_000 });
       }
       if (port === terminalPort.current) {
         port.postMessage({ type: "files-transfer-status", status: "" });
@@ -726,6 +742,17 @@ const WebSSHPanel = memo(function WebSSHPanel({
       }
     }
   }
+
+  const pathRef = useRef(path);
+  pathRef.current = path;
+  const disconnectRef = useRef(disconnect);
+  disconnectRef.current = disconnect;
+  const changeNodeSettingRef = useRef(changeNodeSetting);
+  changeNodeSettingRef.current = changeNodeSetting;
+  const fullscreenRef = useRef(fullscreen);
+  fullscreenRef.current = fullscreen;
+  const downloadFileRef = useRef(downloadFile);
+  downloadFileRef.current = downloadFile;
 
   function connectRenderer() {
     const win = renderer.current?.contentWindow;
@@ -773,15 +800,15 @@ const WebSSHPanel = memo(function WebSSHPanel({
         return;
       }
       if (data.type === "disconnect") {
-        disconnect();
+        disconnectRef.current();
         return;
       }
       if (data.type === "node-toggle") {
-        void changeNodeSetting();
+        void changeNodeSettingRef.current();
         return;
       }
       if (data.type === "fullscreen") {
-        void fullscreen();
+        void fullscreenRef.current();
         return;
       }
       if (data.type === "files-list") {
@@ -790,21 +817,25 @@ const WebSSHPanel = memo(function WebSSHPanel({
       }
       if (data.type === "files-mkdir" && typeof data.path === "string") {
         void bridgeFileMutation(channel.port1, Number(data.requestId) || 0, "mkdir", () =>
-          api.post(`${path}/files`, { action: "mkdir", path: data.path }), "新建文件夹失败");
+          api.post(`${pathRef.current}/files`, { action: "mkdir", path: data.path }), "新建文件夹失败");
         return;
       }
       if (data.type === "files-rename" && typeof data.path === "string" && typeof data.target === "string") {
         void bridgeFileMutation(channel.port1, Number(data.requestId) || 0, "rename", () =>
-          api.post(`${path}/files`, { action: "rename", path: data.path, target: data.target }), "重命名失败");
+          api.post(`${pathRef.current}/files`, { action: "rename", path: data.path, target: data.target }), "重命名失败");
         return;
       }
       if (data.type === "files-delete" && typeof data.path === "string") {
         void bridgeFileMutation(channel.port1, Number(data.requestId) || 0, "delete", () =>
-          api.delete(`${path}/files?path=${encodeURIComponent(data.path)}&recursive=1`), "删除失败");
+          api.delete(`${pathRef.current}/files?path=${encodeURIComponent(data.path)}&recursive=1`), "删除失败");
         return;
       }
       if (data.type === "files-download" && typeof data.path === "string" && typeof data.name === "string") {
-        void downloadFile({ name: data.name, path: data.path, is_dir: false, size: 0, mode: "", mod_time: "" }).catch(() => {});
+        void downloadFileRef.current(
+          { name: data.name, path: data.path, is_dir: false, size: 0, mode: "", mod_time: "" },
+          channel.port1,
+          Number(data.requestId) || 0,
+        ).catch(() => {});
         return;
       }
       if (data.type === "files-upload") {
@@ -826,14 +857,17 @@ const WebSSHPanel = memo(function WebSSHPanel({
         sendSocketText(socketRef.current, text);
       }
     };
-    win.postMessage("relaydock-terminal-v1", "*", [channel.port2]);
+    const targetOrigin = typeof window !== "undefined" && window.location.origin && window.location.origin !== "null"
+      ? window.location.origin
+      : "*";
+    win.postMessage("relaydock-terminal-v1", targetOrigin, [channel.port2]);
   }
 
   async function changeNodeSetting() {
     setSaving(true);
     setMessage("");
     try {
-      const saved = await api.put<WebSSHStatus>(path, { enabled: !status.enabled });
+      const saved = await api.put<WebSSHStatus>(pathRef.current, { enabled: !statusRef.current.enabled });
       setStatus(saved);
       if (!saved.enabled) {
         manualDisconnectRef.current = true;
@@ -1122,15 +1156,23 @@ const WebSSHPanel = memo(function WebSSHPanel({
     }
   }
 
-  async function downloadFile(entry: FileEntry) {
+  async function downloadFile(entry: FileEntry, bridgePort?: MessagePort, requestId = 0) {
     if (entry.is_dir) return;
-    setFileError("");
-    setTransferStatus(`正在下载 ${entry.name}...`);
+    const statusText = `正在下载 ${entry.name}...`;
+    if (bridgePort && bridgePort === terminalPort.current) {
+      bridgePort.postMessage({ type: "files-transfer-status", status: statusText });
+    } else {
+      setFileError("");
+      setTransferStatus(statusText);
+    }
     try {
       const headers = new Headers();
       const token = getToken();
       if (token) headers.set("Authorization", `Bearer ${token}`);
-      const response = await fetch(`${path}/files/download?path=${encodeURIComponent(entry.path)}`, { headers });
+      const response = await fetch(`${pathRef.current}/files/download?path=${encodeURIComponent(entry.path)}`, { headers });
+      if (response.status === 401) {
+        window.dispatchEvent(new CustomEvent("relaydock:unauthorized"));
+      }
       if (!response.ok) {
         const text = await response.text().catch(() => "");
         let detail = "下载文件失败";
@@ -1151,10 +1193,22 @@ const WebSSHPanel = memo(function WebSSHPanel({
       anchor.click();
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+      if (bridgePort && bridgePort === terminalPort.current) {
+        bridgePort.postMessage({ type: "files-action-result", requestId, action: "download", ok: true });
+      }
     } catch (error) {
-      setFileError(error instanceof Error ? error.message : "下载文件失败");
+      const msg = error instanceof Error ? error.message : "下载文件失败";
+      if (bridgePort && bridgePort === terminalPort.current) {
+        bridgePort.postMessage({ type: "files-action-result", requestId, action: "download", ok: false, error: msg });
+      } else if (mounted.current) {
+        setFileError(msg);
+      }
     } finally {
-      setTransferStatus("");
+      if (bridgePort && bridgePort === terminalPort.current) {
+        bridgePort.postMessage({ type: "files-transfer-status", status: "" });
+      } else if (mounted.current) {
+        setTransferStatus("");
+      }
     }
   }
 

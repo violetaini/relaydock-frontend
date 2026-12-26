@@ -327,6 +327,9 @@ export function MonitoringDetailPage({
       visible: history.visible,
     };
     sentHistory.current = true;
+    const targetOrigin = typeof window !== "undefined" && window.location.origin && window.location.origin !== "null"
+      ? window.location.origin
+      : "*";
     iframe.current?.contentWindow?.postMessage({
       kind: "relaydock-monitoring:history",
       history: data,
@@ -335,7 +338,7 @@ export function MonitoringDetailPage({
       theme: theme ?? documentTheme,
       glass: isPublic,
       font: fontPreset === "default" ? "sans" : "serif",
-    }, "*");
+    }, targetOrigin);
   }, [frameLoaded, history, mode, theme, documentTheme, isPublic, fontPreset]);
 
   useEffect(() => {

@@ -1,7 +1,7 @@
 {
   "name": "relaydock-console",
   "private": true,
-  "version": "0.6.221",
+  "version": "0.6.222",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -19,7 +19,7 @@
     "qrcode": "^1.5.4",
     "react": "19.2.7",
     "react-dom": "19.2.7",
-    "vite": "8.1.5"
+    "vite": "8.4.6"
   },
   "devDependencies": {
     "@playwright/test": "1.61.1",
@@ -31,6 +31,6 @@
     "@types/react-dom": "19.2.3",
     "jsdom": "29.1.1",
     "typescript": "7.0.2",
-    "vitest": "4.1.10"
+    "vitest": "4.1.12"
   }
 }

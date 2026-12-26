@@ -40,6 +40,7 @@ import type { RemoteServer, ServerListResponse } from "./types";
 import { Badge, Button, ConfirmDialog, Dialog, ErrorState, Field, IconButton, PageHeader, Spinner, Surface, Toggle } from "./ui";
 import { GitHubIcon, GoogleIcon, OIDCIcon } from "./oauth-icons";
 import { WebSSHQuickCommandsEditor } from "./webssh-quick-commands-editor";
+import { fetchWebSSHQuickCommands, saveWebSSHQuickCommands, type WebSSHQuickCommand } from "./webssh-quick-commands";
 import "./settings-workbench.css";
 
 type Notify = (message: string, tone?: "success" | "error") => void;
@@ -797,6 +798,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
   const [panelAutoUpdate, setPanelAutoUpdate] = useState(() => initialCache?.panelAutoUpdate ?? true);
   const [panelAutoUpdateSaving, setPanelAutoUpdateSaving] = useState(false);
   const [serverRecycleDays, setServerRecycleDays] = useState(() => initialCache?.serverRecycleDays ?? 7);
+  const [websshQuickCommandsReadOnly, setWebsshQuickCommandsReadOnly] = useState(false);
   const [mihomoStatus, setMihomoStatus] = useState<MihomoCoreStatus | null>(null);
   const [mihomoLoading, setMihomoLoading] = useState(true);
   const [mihomoWorking, setMihomoWorking] = useState(false);
@@ -990,10 +992,12 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
 
       // 优先走聚合接口（1 次 HTTP 往返替代 28 次分散请求）；旧版控制端或测试环境自动平滑降级。
       let bundleData: Record<string, unknown> | null = null;
+      let bundleErrors: Record<string, string> | undefined;
       try {
         const bundle = await api.get<SettingsBundleResponse>("/api/admin/system-settings/bundle");
         if (bundle?.success && bundle.data && typeof bundle.data === "object") {
           bundleData = bundle.data;
+          bundleErrors = bundle.errors;
         }
       } catch {
         bundleData = null;
@@ -1019,6 +1023,13 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         const recycleBundle = bundleData.server_recycle_bin as { server_recycle_retention_days?: number } | undefined;
         if (typeof recycleBundle?.server_recycle_retention_days === "number") {
           serverRecycleDaysValue = recycleBundle.server_recycle_retention_days;
+        }
+        const quickCommandsBundle = bundleData.webssh_quick_commands as { commands?: WebSSHQuickCommand[] } | undefined;
+        if (Array.isArray(quickCommandsBundle?.commands)) {
+          saveWebSSHQuickCommands(quickCommandsBundle.commands);
+          setWebsshQuickCommandsReadOnly(false);
+        } else if (bundleErrors?.webssh_quick_commands === "Forbidden") {
+          setWebsshQuickCommandsReadOnly(true);
         }
         applyLoadedSettings(
           fromBundle("master_url", "公开 URL", { master_url: location.origin }),
@@ -1119,6 +1130,9 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
         .catch(() => {
           // Keep 7-day default fallback when optional recycle-bin setting endpoint is absent.
         });
+      void fetchWebSSHQuickCommands().then((res) => {
+        if (res.forbidden) setWebsshQuickCommandsReadOnly(true);
+      });
     } catch (reason) {
       setLoadFailures(["全部设置"]);
       setError(messageOf(reason, "设置加载失败"));
@@ -1287,6 +1301,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
       onWallpaperChange?.(uploadedURL);
       setBranding(nextBranding);
       onBrandingChange?.(nextBranding);
+      invalidateViewCache("settings-workbench");
       notify(res.message || "背景视频已上传并启用", "success");
     } catch (reason) {
       const message = messageOf(reason, "上传背景视频失败");
@@ -1305,6 +1320,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
       await api.put("/api/admin/system-settings/login-wallpaper", { login_wallpaper: "" });
       setWallpaper("");
       onWallpaperChange?.("");
+      invalidateViewCache("settings-workbench");
       notify("本地背景视频已清除", "success");
     } catch (reason) {
       const message = messageOf(reason, "清除背景视频失败");
@@ -1397,7 +1413,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
       if (attempt > 0) await delay(2000);
       let status: UpdateStatus;
       try {
-        status = await api.get<UpdateStatus>("/api/admin/update/status");
+        status = await api.get<UpdateStatus>("/api/admin/update/status", { skipCache: true });
       } catch (reason) {
         lastStatus = messageOf(reason, "后端暂时离线");
         continue;
@@ -1635,8 +1651,8 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
             </div>
           </div>
         </SettingSection>
-        <SettingSection icon={<TerminalSquare size={19} />} title="WebSSH 常用指令" description="自定义桌面端终端顶部显示的快捷指令（保存在当前浏览器，手机端自动隐藏）">
-          <WebSSHQuickCommandsEditor />
+        <SettingSection icon={<TerminalSquare size={19} />} title="WebSSH 常用指令" description="自定义桌面端终端顶部显示的常用指令（同步保存至服务端，手机端自动隐藏）">
+          <WebSSHQuickCommandsEditor skipInitialFetch readOnly={websshQuickCommandsReadOnly} />
         </SettingSection>
         <SaveRow label="保存基础设置" saving={saving.has("general")} disabled={saving.size > 0 || loadFailures.length > 0} />
       </form>
@@ -1778,7 +1794,7 @@ export function SettingsWorkbenchPage({ notify, onBrandingChange, onWallpaperCha
           <Toggle checked={tgBot.webapp_dev_preview} onChange={(webapp_dev_preview) => setTGBot({ ...tgBot, webapp_dev_preview })} label="允许本机浏览器预览 Mini App" />
           <p className="tgbot-preview-note">仅从主控本机的 localhost 或 127.0.0.1 访问时生效，并使用首个管理员 Telegram ID 模拟登录；公网访问始终要求 Telegram 签名。</p>
           {tgBot.running && (tgBot.bot_url || (tgBot.webapp_dev_preview && tgBotPreviewURL)) ? <div className="tgbot-links">
-            {tgBot.bot_url ? <a href={tgBot.bot_url} target="_blank" rel="noreferrer"><Bot size={16} /><span><strong>Telegram Bot</strong><small>{tgBot.bot_url}</small></span><ExternalLink size={15} /></a> : null}
+            {tgBot.bot_url && /^https:\/\/t\.me\/[A-Za-z0-9_]+\/?$/i.test(tgBot.bot_url.trim()) ? <a href={tgBot.bot_url.trim()} target="_blank" rel="noreferrer"><Bot size={16} /><span><strong>Telegram Bot</strong><small>{tgBot.bot_url.trim()}</small></span><ExternalLink size={15} /></a> : null}
             {tgBot.webapp_dev_preview && tgBotPreviewURL ? <a href={tgBotPreviewURL} target="_blank" rel="noreferrer"><ExternalLink size={16} /><span><strong>本机预览 Mini App</strong><small>{tgBotPreviewURL}</small></span><ExternalLink size={15} /></a> : null}
           </div> : null}
         </SettingSection>
@@ -2075,7 +2091,7 @@ function SystemUpdatePanel({ info, checking, checkError, runState, progress, log
         {docker ? <span className="system-update-autoupdate-note">仅非 Docker 生效</span> : null}
       </div>
       <div className="system-update-actions">
-        {info?.release_url ? <a className="button button-secondary" href={info.release_url} target="_blank" rel="noreferrer"><ExternalLink size={16} />查看发布页</a> : null}
+        {info?.release_url && /^https?:\/\//i.test(info.release_url.trim()) ? <a className="button button-secondary" href={info.release_url.trim()} target="_blank" rel="noreferrer"><ExternalLink size={16} />查看发布页</a> : null}
         <Button type="button" variant="secondary" onClick={onCheck} disabled={checking || running}><RefreshCw size={16} />{checking ? "正在检查" : "检查更新"}</Button>
         <Button type="button" onClick={onApply} disabled={!canApply || running}><Download size={16} />立即更新</Button>
       </div>

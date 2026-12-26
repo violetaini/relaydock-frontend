@@ -1839,7 +1839,7 @@ export function LoginScreen({ onLogin, wallpaper = "", notice = "" }: { onLogin:
                         type="button"
                         className={`oauth-button oauth-btn-${p.id}`}
                         onClick={() => {
-                          window.location.href = `/api/oauth/${p.id}/login`;
+                          window.location.href = `/api/oauth/${encodeURIComponent(p.id)}/login`;
                         }}
                       >
                         {p.id === "github" ? <GitHubIcon size={18} /> : p.id === "google" ? <GoogleIcon size={18} /> : <OIDCIcon size={18} />}

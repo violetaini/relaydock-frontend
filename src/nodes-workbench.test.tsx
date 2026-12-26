@@ -650,7 +650,7 @@ describe("nodes speedtest workbench", () => {
     ]);
     expect(screen.getByText("12.3 ms").closest(".nw-line-metrics")).not.toBeNull();
     expect(screen.getByText("↓ 812.5 Mbps").closest(".nw-line-throughput")).not.toBeNull();
-    expect(get).toHaveBeenCalledWith("/api/admin/line-speedtest/jobs/job-7");
+    expect(get).toHaveBeenCalledWith("/api/admin/line-speedtest/jobs/job-7", { skipCache: true });
     expect(notify).toHaveBeenCalledWith("东京线路测速完成");
     expect(screen.queryByText("最近测速失败")).not.toBeInTheDocument();
   });

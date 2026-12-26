@@ -367,7 +367,7 @@ function UserListRow({ user, selected, selectionFull, working, onQuickAction, on
  const expired = user.expiry?.expired ?? (!!expiry && new Date(expiry).getTime() <= Date.now());
  const expiresSoon = user.expiry && !expired && user.expiry.days <= 7;
  const meter = user.quota_meter;
- const usedPercent = meter ? Math.min(100, Math.round(meter.used / meter.limit * 100)) : 0;
+ const usedPercent = meter && meter.limit > 0 ? Math.min(100, Math.round(meter.used / meter.limit * 100)) : 0;
  const notice = user.quota_notice;
  const actions = useRef<HTMLDetailsElement>(null);
  const menuSummaryRef = useRef<HTMLElement>(null);

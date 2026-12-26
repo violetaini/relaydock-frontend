@@ -498,7 +498,11 @@ function OAuthIdentitiesPanel({ notify, refreshKey }: { notify: Notify; refreshK
     try {
       const res = await api.post<{ url: string }>("/api/user/oauth/prepare-bind", { provider });
       if (res?.url) {
-        window.location.href = res.url;
+        const parsed = new URL(res.url, window.location.origin);
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+          throw new Error("无效的授权跳转地址");
+        }
+        window.location.href = parsed.toString();
       }
     } catch (err) {
       notify(err instanceof Error ? err.message : "发起绑定失败", "error");

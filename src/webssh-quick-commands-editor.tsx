@@ -1,29 +1,56 @@
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2 } from "lucide-react";
 import {
+  fetchWebSSHQuickCommands,
   loadWebSSHQuickCommands,
   MAX_WEBSSH_QUICK_COMMANDS,
-  resetWebSSHQuickCommands,
-  saveWebSSHQuickCommands,
+  persistResetWebSSHQuickCommands,
+  persistWebSSHQuickCommands,
   subscribeWebSSHQuickCommands,
   type WebSSHQuickCommand,
 } from "./webssh-quick-commands";
 
-export function WebSSHQuickCommandsEditor() {
+export interface WebSSHQuickCommandsEditorProps {
+  /** Skip standalone mount GET when parent (e.g. SettingsWorkbenchPage) hydrates via bundle. */
+  skipInitialFetch?: boolean;
+  readOnly?: boolean;
+}
+
+export function WebSSHQuickCommandsEditor({ skipInitialFetch = false, readOnly: externalReadOnly = false }: WebSSHQuickCommandsEditorProps = {}) {
   const [commands, setCommands] = useState<WebSSHQuickCommand[]>(loadWebSSHQuickCommands);
   const [newLabel, setNewLabel] = useState("");
   const [newCommand, setNewCommand] = useState("");
   const [hint, setHint] = useState("");
+  const [fetchedReadOnly, setFetchedReadOnly] = useState(false);
+  const readOnly = externalReadOnly || fetchedReadOnly;
 
-  useEffect(() => subscribeWebSSHQuickCommands(setCommands), []);
+  useEffect(() => {
+    const unsubscribe = subscribeWebSSHQuickCommands(setCommands);
+    if (skipInitialFetch) {
+      return unsubscribe;
+    }
+    const controller = new AbortController();
+    void fetchWebSSHQuickCommands(controller.signal).then((res) => {
+      if (controller.signal.aborted) return;
+      setCommands(res.commands);
+      if (res.forbidden) setFetchedReadOnly(true);
+    });
+    return () => {
+      controller.abort();
+      unsubscribe();
+    };
+  }, [skipInitialFetch]);
 
   function commit(next: WebSSHQuickCommand[], message: string) {
-    const saved = saveWebSSHQuickCommands(next);
-    setCommands(saved);
-    setHint(message);
+    setCommands(next);
+    void persistWebSSHQuickCommands(next).then(({ commands: saved, remoteSynced }) => {
+      setCommands(saved);
+      setHint(remoteSynced ? `${message}（已同步至服务端）` : message);
+    });
   }
 
   function addCommand() {
+    if (readOnly) return;
     const cmd = newCommand.trim();
     if (!cmd) {
       setHint("请输入要执行的指令内容");
@@ -46,10 +73,12 @@ export function WebSSHQuickCommandsEditor() {
   }
 
   function persistBlur() {
+    if (readOnly) return;
     commit(commands, "已自动保存");
   }
 
   function moveItem(index: number, delta: -1 | 1) {
+    if (readOnly) return;
     const target = index + delta;
     if (target < 0 || target >= commands.length) return;
     const next = [...commands];
@@ -59,13 +88,16 @@ export function WebSSHQuickCommandsEditor() {
   }
 
   function removeItem(id: string) {
+    if (readOnly) return;
     commit(commands.filter((item) => item.id !== id), "已删除并保存");
   }
 
   function resetAll() {
-    const defaults = resetWebSSHQuickCommands();
-    setCommands(defaults);
-    setHint("已恢复默认常用指令");
+    if (readOnly) return;
+    void persistResetWebSSHQuickCommands().then(({ commands: defaults, remoteSynced }) => {
+      setCommands(defaults);
+      setHint(remoteSynced ? "已恢复默认常用指令（已同步至服务端）" : "已恢复默认常用指令");
+    });
   }
 
   return (
@@ -82,9 +114,16 @@ export function WebSSHQuickCommandsEditor() {
                 aria-label={`指令标签 ${index + 1}`}
                 placeholder="标签"
                 maxLength={32}
+                disabled={readOnly}
                 value={item.label}
                 onChange={(e) => updateItem(item.id, { label: e.target.value })}
                 onBlur={persistBlur}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    persistBlur();
+                  }
+                }}
               />
               <input
                 type="text"
@@ -92,9 +131,16 @@ export function WebSSHQuickCommandsEditor() {
                 aria-label={`指令内容 ${index + 1}`}
                 placeholder="Shell 指令"
                 maxLength={500}
+                disabled={readOnly}
                 value={item.command}
                 onChange={(e) => updateItem(item.id, { command: e.target.value })}
                 onBlur={persistBlur}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    persistBlur();
+                  }
+                }}
               />
               <div className="webssh-qc-actions">
                 <button
@@ -102,7 +148,7 @@ export function WebSSHQuickCommandsEditor() {
                   className="webssh-qc-icon-btn"
                   aria-label={`上移 ${item.label}`}
                   title="上移"
-                  disabled={index === 0}
+                  disabled={readOnly || index === 0}
                   onClick={() => moveItem(index, -1)}
                 >
                   <ArrowUp size={14} />
@@ -112,7 +158,7 @@ export function WebSSHQuickCommandsEditor() {
                   className="webssh-qc-icon-btn"
                   aria-label={`下移 ${item.label}`}
                   title="下移"
-                  disabled={index === commands.length - 1}
+                  disabled={readOnly || index === commands.length - 1}
                   onClick={() => moveItem(index, 1)}
                 >
                   <ArrowDown size={14} />
@@ -122,6 +168,7 @@ export function WebSSHQuickCommandsEditor() {
                   className="webssh-qc-icon-btn is-danger"
                   aria-label={`删除 ${item.label}`}
                   title="删除"
+                  disabled={readOnly}
                   onClick={() => removeItem(item.id)}
                 >
                   <Trash2 size={14} />
@@ -132,51 +179,57 @@ export function WebSSHQuickCommandsEditor() {
         )}
       </div>
 
-      <div className="webssh-qc-add">
-        <input
-          type="text"
-          className="webssh-qc-label-input"
-          aria-label="新增指令标签"
-          placeholder="标签（如：Nginx 状态）"
-          maxLength={32}
-          value={newLabel}
-          onChange={(e) => setNewLabel(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              addCommand();
-            }
-          }}
-        />
-        <input
-          type="text"
-          className="webssh-qc-cmd-input"
-          aria-label="新增指令内容"
-          placeholder="指令（如：systemctl status nginx --no-pager）"
-          maxLength={500}
-          value={newCommand}
-          onChange={(e) => setNewCommand(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              addCommand();
-            }
-          }}
-        />
-        <button type="button" className="button button-secondary webssh-qc-add-btn" onClick={addCommand}>
-          <Plus size={14} />
-          添加
-        </button>
-      </div>
+      {!readOnly ? (
+        <div className="webssh-qc-add">
+          <input
+            type="text"
+            className="webssh-qc-label-input"
+            aria-label="新增指令标签"
+            placeholder="标签（如：Nginx 状态）"
+            maxLength={32}
+            value={newLabel}
+            onChange={(e) => setNewLabel(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addCommand();
+              }
+            }}
+          />
+          <input
+            type="text"
+            className="webssh-qc-cmd-input"
+            aria-label="新增指令内容"
+            placeholder="指令（如：systemctl status nginx --no-pager）"
+            maxLength={500}
+            value={newCommand}
+            onChange={(e) => setNewCommand(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addCommand();
+              }
+            }}
+          />
+          <button type="button" className="button button-secondary webssh-qc-add-btn" onClick={addCommand}>
+            <Plus size={14} />
+            添加
+          </button>
+        </div>
+      ) : null}
 
       <div className="webssh-qc-footer">
         <small>
-          {hint || `共 ${commands.length} / ${MAX_WEBSSH_QUICK_COMMANDS} 条 · 保存在当前浏览器，仅桌面端终端显示`}
+          {readOnly
+            ? "仅安装创始人可编辑 WebSSH 常用指令"
+            : (hint || `共 ${commands.length} / ${MAX_WEBSSH_QUICK_COMMANDS} 条 · 同步保存至服务端，仅桌面端终端显示`)}
         </small>
-        <button type="button" className="button button-ghost webssh-qc-reset-btn" onClick={resetAll}>
-          <RotateCcw size={13} />
-          恢复默认
-        </button>
+        {!readOnly ? (
+          <button type="button" className="button button-ghost webssh-qc-reset-btn" onClick={resetAll}>
+            <RotateCcw size={13} />
+            恢复默认
+          </button>
+        ) : null}
       </div>
     </div>
   );

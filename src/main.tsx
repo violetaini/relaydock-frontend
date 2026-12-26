@@ -345,7 +345,7 @@ export function App() {
       if (pollInFlight) return;
       pollInFlight = true;
       try {
-        update(await api.get<unknown>("/api/public/probe-servers"));
+        update(await api.get<unknown>("/api/public/probe-servers", { skipCache: true }));
       } catch {
         // The last valid snapshot remains visible while public polling retries.
       } finally {

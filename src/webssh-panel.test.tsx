@@ -75,7 +75,7 @@ it("sends a one-time credential only inside WSS and closes the socket on unmount
   const transfer = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
   fireEvent.load(frame);
   const [renderer] = RendererChannel.instances;
-  expect(transfer).toHaveBeenCalledWith("relaydock-terminal-v1", "*", [renderer.port2]);
+  expect(transfer).toHaveBeenCalledWith("relaydock-terminal-v1", "https://relay.example.test", [renderer.port2]);
   expect(screen.queryByRole("button", { name: "连接终端" })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("两步验证码")).not.toBeInTheDocument();
   renderer.port1.onmessage({ data: { type: "ready" } });
@@ -662,7 +662,7 @@ it("places disabling WebSSH inside the overflow menu when enabled", async () => 
   await waitFor(() => expect(put).toHaveBeenCalledWith("/api/admin/plugins/webssh/7", { enabled: false }));
 });
 
-it("syncs custom quick commands from the settings editor live into WebSSHPanel", async () => {
+it("syncs custom quick commands from the settings editor live into WebSSHPanel and webssh.v2 host-state", async () => {
   post.mockResolvedValue({ ticket: "qc-ticket" });
   render(
     <>
@@ -670,9 +670,22 @@ it("syncs custom quick commands from the settings editor live into WebSSHPanel",
       <WebSSHPanel serverId={7} serverName="Oracle SJC" initialStatus={available} />
     </>,
   );
+  const frame = screen.getByTitle("Oracle SJC 终端") as HTMLIFrameElement;
+  vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  const [renderer] = RendererChannel.instances;
+  await act(async () => {
+    renderer.port1.onmessage({ data: { type: "ready", capability: "webssh.v2", rows: 24, cols: 80 } });
+  });
   fireEvent.change(screen.getByLabelText("新增指令标签"), { target: { value: "Nginx" } });
   fireEvent.change(screen.getByLabelText("新增指令内容"), { target: { value: "systemctl status nginx --no-pager" } });
   fireEvent.click(screen.getByRole("button", { name: "添加" }));
-  expect(await screen.findByRole("button", { name: "Nginx" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Nginx" })).toHaveAttribute("title", "systemctl status nginx --no-pager");
+  await waitFor(() =>
+    expect(renderer.port1.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: "host-state",
+      quickCommands: expect.arrayContaining([
+        expect.objectContaining({ label: "Nginx", command: "systemctl status nginx --no-pager" }),
+      ]),
+    })),
+  );
 });

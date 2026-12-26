@@ -3251,6 +3251,11 @@ body:has(.dialog-backdrop) :is(
 @media (max-width: 720px) {
   .service-runtime-controls.is-probe { grid-template-columns: minmax(44px, 1fr) auto minmax(96px, auto); }
 }
+@container (max-width: 430px) {
+  .service-runtime-controls { grid-template-columns: auto minmax(0, 1fr) minmax(88px, auto); }
+  .service-runtime-controls.is-probe { grid-template-columns: minmax(0, 1fr) minmax(88px, auto); }
+  .service-runtime-controls .service-address { grid-column: 1 / -1; }
+}
 
 /* Long-press drag reorder (server cards / list rows) */
 .services-card-grid.is-server-dragging,

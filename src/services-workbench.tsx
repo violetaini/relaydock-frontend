@@ -2192,7 +2192,7 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
 
   const connectedKey = servers.filter((server) => server.xray_mode !== "probe" && isConnected(server)).map((server) => server.id).sort((a, b) => a - b).join(",");
   const fallbackStatusKey = servers
-    .filter((server) => isConnected(server) && (!dashboardConnected || !server.ws_connected))
+    .filter((server) => server.xray_mode !== "probe" && isConnected(server) && (!dashboardConnected || !server.ws_connected))
     .map((server) => server.id)
     .sort((a, b) => a - b)
     .join(",");
@@ -2274,6 +2274,10 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     localStorage.setItem("relaydock-services-view", next);
   };
 
+  const draggingServerIDRef = useRef<number | null>(null);
+  draggingServerIDRef.current = draggingServerID;
+  const pressCleanupRef = useRef<(() => void) | null>(null);
+
   // Long-press (0.6s, same feel as the nav reorder) on a card/row starts a
   // drag; moving over another server live-reorders, releasing persists.
   // Presses starting on interactive elements never start a drag.
@@ -2281,6 +2285,10 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     if (serverPressTimer.current) {
       window.clearTimeout(serverPressTimer.current);
       serverPressTimer.current = null;
+    }
+    if (pressCleanupRef.current) {
+      pressCleanupRef.current();
+      pressCleanupRef.current = null;
     }
     serverPressStart.current = null;
   }, []);
@@ -2290,37 +2298,47 @@ export function ServicesWorkbenchPage({ notify, focusServer = "" }: { notify: No
     if ((event.target as HTMLElement).closest("button, input, select, textarea, a, label, [role='button']")) return;
     cancelServerPress();
     serverPressStart.current = { id: serverID, x: event.clientX, y: event.clientY };
+    const onRelease = () => cancelServerPress();
+    window.addEventListener("pointerup", onRelease);
+    window.addEventListener("pointercancel", onRelease);
+    pressCleanupRef.current = () => {
+      window.removeEventListener("pointerup", onRelease);
+      window.removeEventListener("pointercancel", onRelease);
+    };
     serverPressTimer.current = window.setTimeout(() => {
       serverPressTimer.current = null;
+      if (pressCleanupRef.current) {
+        pressCleanupRef.current();
+        pressCleanupRef.current = null;
+      }
       serverDragLastOver.current = null;
+      draggingServerIDRef.current = serverID;
       setDraggingServerID(serverID);
       if (navigator.vibrate) navigator.vibrate(15);
     }, 600);
   }, [cancelServerPress]);
 
   const moveServerDrag = useCallback((clientX: number, clientY: number) => {
-    setDraggingServerID((draggingID) => {
-      if (draggingID == null) return draggingID;
-      const over = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-server-id]");
-      const overID = over ? Number(over.dataset.serverId) : NaN;
-      if (!Number.isFinite(overID) || overID === draggingID || overID === serverDragLastOver.current) return draggingID;
-      serverDragLastOver.current = overID;
-      setServerOrder((current) => moveServerInOrder(mergeServerOrder(serverIDsRef.current, current), draggingID, overID));
-      return draggingID;
-    });
+    const draggingID = draggingServerIDRef.current;
+    if (draggingID == null) return;
+    const over = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-server-id]");
+    const overID = over ? Number(over.dataset.serverId) : NaN;
+    if (!Number.isFinite(overID) || overID === draggingID || overID === serverDragLastOver.current) return;
+    serverDragLastOver.current = overID;
+    setServerOrder((current) => moveServerInOrder(mergeServerOrder(serverIDsRef.current, current), draggingID, overID));
   }, []);
 
   const endServerDrag = useCallback(() => {
     cancelServerPress();
-    setDraggingServerID((draggingID) => {
-      if (draggingID != null) {
-        const merged = mergeServerOrder(serverIDsRef.current, serverOrderRef.current);
-        setServerOrder(merged);
-        try { localStorage.setItem(SERVER_ORDER_STORAGE_KEY, JSON.stringify(merged)); } catch { /* storage unavailable */ }
-        suppressServerClickUntil.current = Date.now() + 400;
-      }
-      return null;
-    });
+    const draggingID = draggingServerIDRef.current;
+    if (draggingID != null) {
+      const merged = mergeServerOrder(serverIDsRef.current, serverOrderRef.current);
+      setServerOrder(merged);
+      try { localStorage.setItem(SERVER_ORDER_STORAGE_KEY, JSON.stringify(merged)); } catch { /* storage unavailable */ }
+      suppressServerClickUntil.current = Date.now() + 400;
+      draggingServerIDRef.current = null;
+      setDraggingServerID(null);
+    }
   }, [cancelServerPress]);
 
   useEffect(() => {
@@ -4747,7 +4765,7 @@ function ServerOperationsDialog({ server, initialTab = "overview", notify, onClo
   const reusesExistingNginx = server.nginx_mode === "reuse_existing";
 
   const refreshDDNSStatus = useCallback(async () => {
-    const result = assertSuccess(await api.get<DDNSStatusResponse>(`/api/admin/servers/${server.id}/ddns-status`), "读取 DDNS 状态失败");
+    const result = assertSuccess(await api.get<DDNSStatusResponse>(`/api/admin/servers/${server.id}/ddns-status`, { skipCache: true }), "读取 DDNS 状态失败");
     setDDNSStatus(result);
     return result;
   }, [server.id]);
@@ -6476,7 +6494,7 @@ function ServerSpeedtestPanel({ server, notify }: { server: ManagedServer; notif
     let timer = 0;
     const poll = async () => {
       try {
-        const response = await api.get<LineSpeedtestJobResponse>(`/api/admin/line-speedtest/jobs/${encodeURIComponent(jobID)}`);
+        const response = await api.get<LineSpeedtestJobResponse>(`/api/admin/line-speedtest/jobs/${encodeURIComponent(jobID)}`, { skipCache: true });
         if (!active) return;
         const state = lineSpeedtestJobState(response);
         if (["completed", "complete", "ok", "success", "succeeded", "done"].includes(state.status)) {

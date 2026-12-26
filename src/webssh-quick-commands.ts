@@ -1,3 +1,5 @@
+import { api, ApiError } from "./api";
+
 export type WebSSHQuickCommand = {
   id: string;
   label: string;
@@ -6,6 +8,7 @@ export type WebSSHQuickCommand = {
 
 export const WEBSSH_QUICK_COMMANDS_STORAGE_KEY = "relaydock-webssh-quick-commands";
 const WEBSSH_QUICK_COMMANDS_EVENT = "relaydock:webssh-quick-commands-changed";
+export const WEBSSH_QUICK_COMMANDS_API_PATH = "/api/admin/plugins/webssh/quick-commands";
 export const MAX_WEBSSH_QUICK_COMMANDS = 24;
 
 export const DEFAULT_WEBSSH_QUICK_COMMANDS: WebSSHQuickCommand[] = [
@@ -45,6 +48,19 @@ function normalizeList(input: unknown): WebSSHQuickCommand[] | null {
   return out;
 }
 
+function writeLocalQuickCommands(normalized: WebSSHQuickCommand[]): void {
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(WEBSSH_QUICK_COMMANDS_STORAGE_KEY, JSON.stringify(normalized));
+    } catch {
+      // Ignore quota / privacy mode storage errors gracefully.
+    }
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(WEBSSH_QUICK_COMMANDS_EVENT));
+  }
+}
+
 export function loadWebSSHQuickCommands(): WebSSHQuickCommand[] {
   if (typeof localStorage === "undefined") return cloneDefaults();
   try {
@@ -60,16 +76,7 @@ export function loadWebSSHQuickCommands(): WebSSHQuickCommand[] {
 
 export function saveWebSSHQuickCommands(commands: WebSSHQuickCommand[]): WebSSHQuickCommand[] {
   const normalized = normalizeList(commands) ?? [];
-  if (typeof localStorage !== "undefined") {
-    try {
-      localStorage.setItem(WEBSSH_QUICK_COMMANDS_STORAGE_KEY, JSON.stringify(normalized));
-    } catch {
-      // Ignore quota / privacy mode storage errors gracefully.
-    }
-  }
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(WEBSSH_QUICK_COMMANDS_EVENT));
-  }
+  writeLocalQuickCommands(normalized);
   return normalized;
 }
 
@@ -86,6 +93,57 @@ export function resetWebSSHQuickCommands(): WebSSHQuickCommand[] {
     window.dispatchEvent(new CustomEvent(WEBSSH_QUICK_COMMANDS_EVENT));
   }
   return defaults;
+}
+
+/**
+ * Fetches founder-persisted quick commands from the backend API and updates the
+ * local cache. Gracefully falls back to localStorage on older backends (404) or
+ * non-founder sessions (403).
+ */
+export async function fetchWebSSHQuickCommands(signal?: AbortSignal): Promise<{ commands: WebSSHQuickCommand[]; remoteSynced: boolean; forbidden?: boolean }> {
+  try {
+    const res = await api.get<{ commands?: WebSSHQuickCommand[] }>(WEBSSH_QUICK_COMMANDS_API_PATH, { skipCache: true, signal });
+    const normalized = normalizeList(res?.commands);
+    if (normalized !== null) {
+      writeLocalQuickCommands(normalized);
+      return { commands: normalized, remoteSynced: true };
+    }
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) {
+      return { commands: loadWebSSHQuickCommands(), remoteSynced: false, forbidden: true };
+    }
+  }
+  return { commands: loadWebSSHQuickCommands(), remoteSynced: false };
+}
+
+export async function persistWebSSHQuickCommands(commands: WebSSHQuickCommand[]): Promise<{ commands: WebSSHQuickCommand[]; remoteSynced: boolean }> {
+  const local = saveWebSSHQuickCommands(commands);
+  try {
+    const res = await api.put<{ commands?: WebSSHQuickCommand[] }>(WEBSSH_QUICK_COMMANDS_API_PATH, { commands: local });
+    const normalized = normalizeList(res?.commands);
+    if (normalized !== null) {
+      writeLocalQuickCommands(normalized);
+      return { commands: normalized, remoteSynced: true };
+    }
+  } catch {
+    // Keep local save when backend does not yet support the endpoint.
+  }
+  return { commands: local, remoteSynced: false };
+}
+
+export async function persistResetWebSSHQuickCommands(): Promise<{ commands: WebSSHQuickCommand[]; remoteSynced: boolean }> {
+  const local = resetWebSSHQuickCommands();
+  try {
+    const res = await api.put<{ commands?: WebSSHQuickCommand[] }>(WEBSSH_QUICK_COMMANDS_API_PATH, { reset: true });
+    const normalized = normalizeList(res?.commands);
+    if (normalized !== null) {
+      writeLocalQuickCommands(normalized);
+      return { commands: normalized, remoteSynced: true };
+    }
+  } catch {
+    // Keep local reset fallback.
+  }
+  return { commands: local, remoteSynced: false };
 }
 
 export function subscribeWebSSHQuickCommands(onChange: (next: WebSSHQuickCommand[]) => void): () => void {

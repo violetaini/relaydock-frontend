@@ -1,7 +1,7 @@
 {
   "name": "relaydock-console",
   "private": true,
-  "version": "0.6.233",
+  "version": "0.6.235",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",

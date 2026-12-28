@@ -3139,10 +3139,9 @@ function ForwardDiagnosticDialog({
                         {seg.success ? (
                           <Badge tone="good">正常</Badge>
                         ) : (
-                          <div>
+                          <span title={seg.error || undefined}>
                             <Badge tone="bad">异常</Badge>
-                            {seg.error ? <small className="fm-cell-note" style={{ color: "var(--red, #c94b45)" }}>{seg.error}</small> : null}
-                          </div>
+                          </span>
                         )}
                       </td>
                     </tr>

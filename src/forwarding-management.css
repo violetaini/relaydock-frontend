@@ -1859,7 +1859,9 @@
 }
 
 .fm-diag-col-addr {
-  width: 175px;
+  width: 205px;
+  max-width: 205px;
+  white-space: nowrap;
 }
 
 .fm-diag-table code {
@@ -1869,9 +1871,17 @@
   border: 1px solid var(--border);
   border-radius: 4px;
   font-family: var(--font-mono, monospace);
-  word-break: break-all;
+  white-space: nowrap;
+  overflow-x: auto;
+  vertical-align: middle;
   display: inline-block;
   max-width: 100%;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.fm-diag-table code::-webkit-scrollbar {
+  display: none;
 }
 
 .fm-diag-col-latency {

@@ -3166,7 +3166,7 @@ function ForwardDiagnosticDialog({
                         </div>
                       </td>
                       <td className="fm-diag-col-addr">
-                        <code>{seg.target_host}:{seg.target_port}</code>
+                        <code title={`${seg.target_host}:${seg.target_port}`}>{seg.target_host}:{seg.target_port}</code>
                       </td>
                       <td className="fm-diag-col-latency">
                         {seg.success ? (

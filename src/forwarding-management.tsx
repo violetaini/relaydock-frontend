@@ -3017,68 +3017,102 @@ function ForwardDiagnosticDialog({
                 </div>
               </div>
 
-              {/* 逐段渲染：连接线（激光流光动画与该段延迟）+ 该段目标节点 */}
-              {health.segments.map((seg, idx) => {
-                const isEntry = idx === 0;
-                const entryBeamCount = entries.length > 1 ? entries.length : 1;
-                const isTarget = idx === health.segments!.length - 1;
-                const isExit = !isTarget && idx === health.segments!.length - 2;
-                const isGood = seg.success && seg.latency_ms <= 300;
-                const isWarn = seg.success && seg.latency_ms > 300;
-                const isErr = !seg.success;
-                const lineTone = isGood ? "is-good" : isWarn ? "is-warn" : "is-error";
-                const delay = `${idx * 0.35}s`;
+              {/* 逐段渲染：多入口时将多条 entry 探测合并为首段，避免在双入口框后再重复画出第二个入口节点 */}
+              {(() => {
+                const rawSegments = health.segments!;
+                const topoSegments: Array<{
+                  seg: (typeof rawSegments)[number];
+                  isEntry: boolean;
+                  entryLatencies?: string;
+                }> = [];
+                if (entries.length > 1) {
+                  const entrySegs = rawSegments.filter((s) => s.type === "entry");
+                  const restSegs = rawSegments.filter((s) => s.type !== "entry");
+                  if (entrySegs.length > 0) {
+                    const okSegs = entrySegs.filter((s) => s.success);
+                    const anyErr = entrySegs.some((s) => !s.success);
+                    const maxLatency = okSegs.length > 0 ? Math.max(...okSegs.map((s) => s.latency_ms)) : 0;
+                    topoSegments.push({
+                      seg: {
+                        ...entrySegs[0],
+                        success: okSegs.length > 0,
+                        latency_ms: maxLatency,
+                      },
+                      isEntry: true,
+                      entryLatencies: okSegs.length > 0
+                        ? `${entrySegs.map((s) => (s.success ? Math.round(s.latency_ms) : "断开")).join(" / ")} ms`
+                        : "断开",
+                    });
+                    if (anyErr && okSegs.length === 0) {
+                      topoSegments[0].seg.success = false;
+                    }
+                  }
+                  for (const s of restSegs) {
+                    topoSegments.push({ seg: s, isEntry: false });
+                  }
+                } else {
+                  rawSegments.forEach((s, i) => topoSegments.push({ seg: s, isEntry: i === 0 }));
+                }
 
-                return (
-                  <Fragment key={idx}>
-                    <div className="fm-flow-connector fm-diag-flow-connector">
-                      <div className={`fm-flow-line ${lineTone} ${isEntry && entryBeamCount > 1 ? "is-multi" : ""}`}>
-                        {seg.success ? Array.from({ length: isEntry ? entryBeamCount : 1 }, (_, beamIndex) => (
-                          <span
-                            key={beamIndex}
-                            className={`fm-flow-beam ${isWarn ? "is-warn" : "is-good"}`}
-                            style={{ animationDelay: `${idx * 0.35 + beamIndex * 0.18}s` }}
-                          />
-                        )) : null}
-                      </div>
-                      <div className="fm-diag-flow-badge-wrap">
-                        <span className={`fm-diag-flow-latency ${lineTone}`}>
-                          {seg.success ? `${Math.round(seg.latency_ms)} ms` : "断开"}
-                        </span>
-                        <span className="fm-flow-step-tag">
-                          {seg.type === "entry" ? "入口握手" : seg.type === "tunnel" ? (isExit ? "出口隧道" : "中转隧道") : "落地交付"}
-                        </span>
-                      </div>
-                    </div>
+                return topoSegments.map(({ seg, isEntry, entryLatencies }, idx) => {
+                  const entryBeamCount = entries.length > 1 ? entries.length : 1;
+                  const isTarget = idx === topoSegments.length - 1;
+                  const isExit = !isTarget && idx === topoSegments.length - 2;
+                  const isGood = seg.success && seg.latency_ms <= 300;
+                  const isWarn = seg.success && seg.latency_ms > 300;
+                  const isErr = !seg.success;
+                  const lineTone = isGood ? "is-good" : isWarn ? "is-warn" : "is-error";
 
-                    {isEntry && entries.length > 1 ? (
-                      <div className="fm-flow-group is-grouped is-entry-group">
-                        {entries.map((item, i) => (
-                          <div key={`${item.host}:${item.port}`} className={`fm-flow-node is-entry ${isErr ? "is-error" : ""}`} style={{ animationDelay: `${i * 0.45}s` }}>
-                            <div className="fm-flow-node-icon"><Server size={15} /></div>
-                            <div className="fm-flow-node-meta">
-                              <strong title={item.name || item.host}><i className="fm-hop-dot" style={{ animationDelay: `${i * 0.45}s` }} aria-hidden="true" />{item.name || item.host}</strong>
-                              <small title={`${item.host}:${item.port}`}>{item.host}:{item.port}</small>
+                  return (
+                    <Fragment key={idx}>
+                      <div className="fm-flow-connector fm-diag-flow-connector">
+                        <div className={`fm-flow-line ${lineTone} ${isEntry && entryBeamCount > 1 ? "is-multi" : ""}`}>
+                          {seg.success ? Array.from({ length: isEntry ? entryBeamCount : 1 }, (_, beamIndex) => (
+                            <span
+                              key={beamIndex}
+                              className={`fm-flow-beam ${isWarn ? "is-warn" : "is-good"}`}
+                              style={{ animationDelay: `${idx * 0.35 + beamIndex * 0.55}s` }}
+                            />
+                          )) : null}
+                        </div>
+                        <div className="fm-diag-flow-badge-wrap">
+                          <span className={`fm-diag-flow-latency ${lineTone}`}>
+                            {entryLatencies ?? (seg.success ? `${Math.round(seg.latency_ms)} ms` : "断开")}
+                          </span>
+                          <span className="fm-flow-step-tag">
+                            {seg.type === "entry" ? "入口握手" : seg.type === "tunnel" ? (isExit ? "出口隧道" : "中转隧道") : "落地交付"}
+                          </span>
+                        </div>
+                      </div>
+
+                      {isEntry && entries.length > 1 ? (
+                        <div className="fm-flow-group is-grouped is-entry-group">
+                          {entries.map((item, i) => (
+                            <div key={`${item.host}:${item.port}`} className={`fm-flow-node is-entry ${isErr ? "is-error" : ""}`} style={{ animationDelay: `${i * 0.45}s` }}>
+                              <div className="fm-flow-node-icon"><Server size={15} /></div>
+                              <div className="fm-flow-node-meta">
+                                <strong title={item.name || item.host}><i className="fm-hop-dot" style={{ animationDelay: `${i * 0.45}s` }} aria-hidden="true" />{item.name || item.host}</strong>
+                                <small title={`${item.host}:${item.port}`}>{item.host}:{item.port}</small>
+                              </div>
+                              <span className={`fm-flow-member-beam ${isErr ? "is-down" : ""}`} />
                             </div>
-                            <span className={`fm-flow-member-beam ${isErr ? "is-down" : ""}`} />
-                          </div>
-                        ))}
-                        
+                          ))}
+                        </div>
+                      ) : (
+                      <div className={`fm-flow-node ${isTarget ? `is-target ${lineTone}` : isEntry ? `is-entry ${isErr ? "is-error" : ""}` : isExit ? `is-exit ${isErr ? "is-error" : ""}` : `is-hop ${isErr ? "is-error" : ""}`}`}>
+                        <div className="fm-flow-node-icon">
+                          {isTarget ? (forward.target_type === "custom" ? <Globe size={15} /> : <Radio size={15} />) : <Server size={15} />}
+                        </div>
+                        <div className="fm-flow-node-meta">
+                          <strong title={seg.target_name}>{seg.target_name}</strong>
+                          <small title={`${seg.target_host}:${seg.target_port}`}>{seg.target_host}:{seg.target_port}</small>
+                        </div>
                       </div>
-                    ) : (
-                    <div className={`fm-flow-node ${isTarget ? `is-target ${lineTone}` : isEntry ? `is-entry ${isErr ? "is-error" : ""}` : isExit ? `is-exit ${isErr ? "is-error" : ""}` : `is-hop ${isErr ? "is-error" : ""}`}`}>
-                      <div className="fm-flow-node-icon">
-                        {isTarget ? (forward.target_type === "custom" ? <Globe size={15} /> : <Radio size={15} />) : <Server size={15} />}
-                      </div>
-                      <div className="fm-flow-node-meta">
-                        <strong title={seg.target_name}>{seg.target_name}</strong>
-                        <small title={`${seg.target_host}:${seg.target_port}`}>{seg.target_host}:{seg.target_port}</small>
-                      </div>
-                    </div>
-                    )}
-                  </Fragment>
-                );
-              })}
+                      )}
+                    </Fragment>
+                  );
+                });
+              })()}
             </div>
           </div>
         ) : null}

@@ -2545,10 +2545,14 @@
 .fm-flow-group.is-entry-group { border-color: color-mix(in srgb, #a78bfa 55%, var(--border)); }
 /* One beam per member departing a grouped column. */
 .fm-flow-line.is-multi {
-  display: grid; gap: 5px; height: auto; background: none; overflow: hidden;
+  height: 2px;
 }
 .fm-flow-line.is-multi .fm-flow-beam {
-  position: relative; left: 0; width: 45%; height: 2px;
+  position: absolute;
+  top: 0;
+  left: -50px;
+  width: 40px;
+  height: 100%;
 }
 @media (max-width: 720px) {
   .fm-entry-list-inline { margin-left: 0; }

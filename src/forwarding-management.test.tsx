@@ -97,6 +97,7 @@ describe("user forwarding workflow", () => {
       target: { type: "managed_node", node_id: 42 },
       network: "tcp_udp",
       requested_entry_port: 2033,
+      source_port_ecmp_mode: "auto",
       source_cidrs: [],
     }, { idempotencyKey: expect.any(String) }));
   }, 15_000);
@@ -144,6 +145,7 @@ describe("user forwarding workflow", () => {
       target: { type: "custom", host: "198.51.100.24", port: 8443 },
       network: "tcp_udp",
       requested_entry_port: 0,
+      source_port_ecmp_mode: "auto",
       source_cidrs: [],
     }, { idempotencyKey: expect.any(String) }));
   }, 15_000);
@@ -779,6 +781,7 @@ describe("administrator tunnel composition", () => {
         target: { type: "managed_node", node_id: 42 },
         network: "tcp_udp",
         requested_entry_port: 2022,
+        source_port_ecmp_mode: "auto",
         source_cidrs: [],
       }, { idempotencyKey: expect.any(String) });
       expect(notify).toHaveBeenCalledWith("转发创建任务已提交");
@@ -1041,7 +1044,7 @@ describe("administrator tunnel composition", () => {
     fireEvent.change(portInput, { target: { value: "9999" } });
 
     // Change target node
-    const nodeSelect = within(dialog).getByRole("combobox");
+    const nodeSelect = within(dialog).getByRole("combobox", { name: "最终目标节点" });
     fireEvent.change(nodeSelect, { target: { value: "43" } });
 
     // Submit form
@@ -1053,6 +1056,7 @@ describe("administrator tunnel composition", () => {
         name: "renamed-forward",
         requested_entry_port: 9999,
         target_node_id: 43,
+        source_port_ecmp_mode: "auto",
         source_cidrs: ["1.1.1.1/32"],
       });
       expect(notify).toHaveBeenCalledWith("转发已更新");

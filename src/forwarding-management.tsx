@@ -238,6 +238,67 @@ interface ForwardHop {
 
 export interface ForwardEntryAddress { host: string; port: number; name?: string }
 
+export type SourcePortECMPMode = "off" | "observe" | "auto" | "percentile";
+
+interface SourcePortBandAnalysis {
+  sample_count: number;
+  band_detected: boolean;
+  boundary_ms?: number;
+  fast_median_ms?: number;
+  slow_median_ms?: number;
+  overall_median_ms?: number;
+  overall_p95_ms?: number;
+}
+
+interface SourcePortTargetStatus {
+  target_id: string;
+  host?: string;
+  port?: number;
+  mode: string;
+  effective_state: string;
+  ready_ports: number;
+  cooling_ports: number;
+  pending_retest: number;
+  in_use_ports: number;
+  pool_goal: number;
+  issued_count: number;
+  fallback_empty: number;
+  fallback_bind: number;
+  hit_rate_percent: number;
+  band: SourcePortBandAnalysis;
+}
+
+interface SourcePortECMPStatus {
+  mode: string;
+  port_min: number;
+  port_max: number;
+  targets: SourcePortTargetStatus[];
+}
+
+const SOURCE_PORT_ECMP_OPTIONS: Array<{ value: SourcePortECMPMode; label: string; hint: string }> = [
+  { value: "auto", label: "自动分档优选（默认开启，无分档直通）", hint: "默认启用。检出双峰延迟分档时自动使用 61000–65535 优质源端口池（125s 冷却隔离、池空零等待回退）；无分档自动直通。" },
+  { value: "observe", label: "仅观测（不介入选端口）", hint: "后台持续采样双峰延迟分布，供诊断面板查看；所有流量走系统默认源端口。" },
+  { value: "percentile", label: "分位优选（快 20% 候选重测）", hint: "即便未检出双峰也提取最快 20% 候选，经冷却独立重测确认后纳入源端口池。" },
+  { value: "off", label: "关闭", hint: "不使用源端口 ECMP 探测与绑定，完全直通。" },
+];
+
+function sourcePortModeLabel(mode?: string): string {
+  const item = SOURCE_PORT_ECMP_OPTIONS.find((opt) => opt.value === (mode || "auto"));
+  return item ? item.label : "自动分档优选（默认开启，无分档直通）";
+}
+
+function sourcePortEffectiveMeta(state?: string): { label: string; tone: "good" | "warn" | "bad" | "info" | "neutral" } {
+  switch ((state || "").toLowerCase()) {
+    case "active_band": return { label: "分档优选生效", tone: "good" };
+    case "active_percentile": return { label: "分位优选生效", tone: "good" };
+    case "observing": return { label: "仅观测", tone: "info" };
+    case "passthrough_flat": return { label: "无分档直通", tone: "neutral" };
+    case "warming_up": return { label: "采样预热中", tone: "warn" };
+    case "deferred": return { label: "探测暂缓", tone: "bad" };
+    default: return { label: state || "未知", tone: "neutral" };
+  }
+}
+
 export interface ForwardRule {
   id: ResourceID;
   public_id?: string;
@@ -254,6 +315,7 @@ export interface ForwardRule {
   target_host?: string;
   target_port?: number;
   network?: string;
+  source_port_ecmp_mode?: SourcePortECMPMode;
   allocated_entry_port?: number;
   entry_port?: number;
   requested_entry_port?: number;
@@ -365,6 +427,7 @@ interface ForwardDraft {
   customPort: string;
   name: string;
   requestedEntryPort: string;
+  sourcePortECMPMode: SourcePortECMPMode;
   sourceCIDRs: string;
 }
 
@@ -2479,6 +2542,9 @@ export function ForwardEditDialog({
   const [requestedEntryPort, setRequestedEntryPort] = useState(
     String(forward.allocated_entry_port || forward.entry_port || currentEntry.port || ""),
   );
+  const [sourcePortECMPMode, setSourcePortECMPMode] = useState<SourcePortECMPMode>(
+    forward.source_port_ecmp_mode || "auto",
+  );
   const [sourceCIDRs, setSourceCIDRs] = useState((forward.source_cidrs || []).join("\n"));
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -2546,6 +2612,7 @@ export function ForwardEditDialog({
             : {
                 target_node_id: Number(targetNodeID) || undefined,
               }),
+          source_port_ecmp_mode: sourcePortECMPMode,
           source_cidrs: cidrs,
         },
         { idempotencyKey: idempotencyKey() },
@@ -2639,6 +2706,7 @@ export function ForwardEditDialog({
               </Field>
               <Field label="最终目标节点" hint="选择流量要送往的目标受管节点">
                 <select
+                  aria-label="最终目标节点"
                   value={targetNodeID}
                   onChange={(e) => setTargetNodeID(e.target.value)}
                 >
@@ -2676,6 +2744,20 @@ export function ForwardEditDialog({
             </div>
           </>
         )}
+        <Field
+          label="TCP 源端口 ECMP 优选（可选）"
+          hint={SOURCE_PORT_ECMP_OPTIONS.find((item) => item.value === sourcePortECMPMode)?.hint}
+        >
+          <select
+            aria-label="TCP 源端口 ECMP 优选"
+            value={sourcePortECMPMode}
+            onChange={(e) => setSourcePortECMPMode(e.target.value as SourcePortECMPMode)}
+          >
+            {SOURCE_PORT_ECMP_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+        </Field>
         <Field
           label="入口来源 CIDR 白名单（可选）"
           hint="每行或逗号分隔；留空表示允许任何客户端访问此入口端口。"
@@ -2796,16 +2878,42 @@ function ForwardDiagnosticDialog({
   forward,
   entries = [],
   health,
+  admin = false,
   onClose,
   onRecheck,
 }: {
   forward: ForwardRule;
   entries?: ForwardEntryAddress[];
   health?: ForwardHealthResult;
+  admin?: boolean;
   onClose: () => void;
   onRecheck: () => void;
 }) {
   const [memberHealth, setMemberHealth] = useState<MemberHealthHop[]>([]);
+  const hasSourcePortECMP = (forward.source_port_ecmp_mode || "auto") !== "off";
+  const [spStatus, setSpStatus] = useState<SourcePortECMPStatus | null>(null);
+  const [spLoading, setSpLoading] = useState(false);
+
+  const loadSourcePortStatus = useCallback(async () => {
+    if (!hasSourcePortECMP) return;
+    setSpLoading(true);
+    try {
+      const id = encodeURIComponent(String(resourceID(forward)));
+      const endpoint = admin
+        ? `/api/admin/forwards/${id}/source-port-status`
+        : `/api/user/forwards/${id}/source-port-status`;
+      const res = await api.get<{ source_port_ecmp?: SourcePortECMPStatus }>(endpoint);
+      setSpStatus(res.source_port_ecmp ?? null);
+    } catch {
+      setSpStatus(null);
+    } finally {
+      setSpLoading(false);
+    }
+  }, [admin, forward, hasSourcePortECMP]);
+
+  useEffect(() => {
+    void loadSourcePortStatus();
+  }, [loadSourcePortStatus]);
   useEffect(() => {
     let cancelled = false;
     const id = encodeURIComponent(String(resourceID(forward)));
@@ -3032,9 +3140,74 @@ function ForwardDiagnosticDialog({
           </div>
         ) : null}
 
+        {hasSourcePortECMP ? (
+          <div className="fm-diag-breakdown fm-mp-status-section">
+            {spStatus?.targets && spStatus.targets.length > 0 ? (
+              <div className="fm-diag-table-wrap">
+                <table className="fm-diag-table fm-mp-diag-table">
+                  <thead>
+                    <tr>
+                      <th>目标路径</th>
+                      <th>状态</th>
+                      <th>双峰分档检测</th>
+                      <th className="fm-diag-num">就绪 / 冷却 / 在用</th>
+                      <th className="fm-diag-num">命中率</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {spStatus.targets.map((sp) => {
+                      const meta = sourcePortEffectiveMeta(sp.effective_state);
+                      return (
+                        <tr key={sp.target_id}>
+                          <td className="fm-diag-cell-main">
+                            <strong>{sp.target_id === "primary" ? (forward.tunnel_name || "主链路") : sp.target_id}</strong>
+                            {admin && sp.host && sp.port ? (
+                              <small className="fm-cell-note"><code>{sp.host}:{sp.port}</code></small>
+                            ) : null}
+                          </td>
+                          <td className="fm-diag-nowrap">
+                            <Badge tone={meta.tone}>{meta.label}</Badge>
+                          </td>
+                          <td className="fm-diag-cell-band">
+                            {sp.band.band_detected ? (
+                              <span>
+                                <strong>分界 {sp.band.boundary_ms?.toFixed(1)} ms</strong>
+                                <small className="fm-cell-note">快 {sp.band.fast_median_ms?.toFixed(1)} · 慢 {sp.band.slow_median_ms?.toFixed(1)} ms（n={sp.band.sample_count}）</small>
+                              </span>
+                            ) : (
+                              <span>
+                                未检出分档
+                                <small className="fm-cell-note">
+                                  {sp.band.sample_count > 0
+                                    ? `中位 ${sp.band.overall_median_ms?.toFixed(1) || "-"} · P95 ${sp.band.overall_p95_ms?.toFixed(1) || "-"} ms（n=${sp.band.sample_count}）`
+                                    : "采样中..."}
+                                </small>
+                              </span>
+                            )}
+                          </td>
+                          <td className="fm-diag-num">
+                            {sp.ready_ports} / {sp.cooling_ports} / {sp.in_use_ports}
+                            <small className="fm-cell-note">目标 {sp.pool_goal}</small>
+                          </td>
+                          <td className="fm-diag-num">
+                            {`${sp.hit_rate_percent.toFixed(1)}%`}
+                            <small className="fm-cell-note">命中 {sp.issued_count} · 回退 {sp.fallback_empty + sp.fallback_bind}</small>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : !spLoading ? (
+              <p className="muted" style={{ fontSize: 13 }}>正在等待入口 Agent 回报源端口分档状态（旧版 expiry-guard 自动使用系统默认源端口）。</p>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="dialog-actions">
           <Button variant="secondary" onClick={onClose}>关闭</Button>
-          <Button disabled={health?.loading} onClick={onRecheck}>
+          <Button disabled={health?.loading} onClick={() => { onRecheck(); if (hasSourcePortECMP) { void loadSourcePortStatus(); } }}>
             {health?.loading ? <Spinner label="" /> : <RefreshCw size={15} />}
             <span>重新检测</span>
           </Button>
@@ -3176,9 +3349,11 @@ function ForwardTable({ forwards, templates, servers = [], admin = false, onActi
     const tunnelTitle = isGrantPlaceholder ? "" : rawTunnelName;
     const health = healthMap[String(id)];
     const errorSummary = state !== "active" ? (forward.last_error_detail || forward.last_error_code || "").trim() : "";
-    return <tr key={String(id)}>{admin ? <td><strong>{forward.username || "-"}</strong></td> : null}<td className="fm-primary-cell"><strong>{forward.name}</strong>{state === "active" && entries.length ? <span className="fm-entry-list">{entries.map((item) => <span className="fm-entry-address" key={`${item.host}:${item.port}`}><small title={item.name || undefined}>{item.host}:{item.port}</small>{onCopy ? <button type="button" className="fm-entry-copy" aria-label={`复制入口 ${item.host}:${item.port}`} title={`复制 ${item.host}:${item.port}`} onClick={() => void onCopy(forward, item)}><Copy size={12} /></button> : null}</span>)}</span> : <small>入口尚未可用</small>}</td><td>{tunnelTitle ? <span>{tunnelTitle}</span> : null}{template ? <RouteLine hops={forwardRouteLineHops(template, entries, forward.hops)} /> : null}</td><td><span>{forward.target_type === "custom" || !forward.target_node_id ? (forward.target_host ? `${forward.target_host}:${forward.target_port}` : forward.target_name || "自定义目标") : (forward.target_node_name || forward.target_name || forward.target_host || `节点 #${forward.target_node_id || "-"}`)}</span><small className="fm-cell-note">{forward.target_type === "custom" || !forward.target_node_id ? "自定义目标 · TCP + UDP" : `TCP + UDP · ${forward.target_port || "节点服务端口"}`}</small></td><td><span>{formatBytes(forward.traffic_used_bytes)}</span><small className="fm-cell-note">{forward.speed_limit_mbps ? `${forward.speed_limit_mbps} Mbps` : "不限速"} · {forward.connection_limit ? `${forward.connection_limit} 连接` : "不限连接"}</small></td><td className="fm-cell-health">{state === "active" && entry.host && entry.port ? <button type="button" className={`fm-health-button ${health?.loading ? "is-loading" : health?.success ? "is-good" : health?.status === "error" ? "is-bad" : ""}`} disabled={health?.loading} title={formatHealthTooltip(health, entry.host, entry.port, entries)} onClick={() => { if (health?.segments && health.segments.length > 0) { setDiagForward(forward); } else { void probeForward(forward); } }}>{health?.loading ? <Spinner label="" /> : <Zap size={14} />}<span>{health?.loading ? "检测中" : health?.success ? `${Math.round(health.tunnel_latency || health.latency || 0)} ms` : health?.status === "error" ? "异常" : "测健康"}</span></button> : <span className="muted" title="入口尚未生效">-</span>}</td><td><span title={errorSummary || undefined}><Badge tone={stateTone(state)}>{stateLabel(state)}</Badge></span>{errorSummary ? <small className="fm-cell-note fm-cell-error" title={errorSummary}>{errorSummary}</small> : null}{forward.effective_expires_at ? <small className="fm-cell-note">至 {displayDate(forward.effective_expires_at)}</small> : null}</td><td><div className="fm-row-actions">{onCopy ? <IconButton label={`复制 ${forward.name} 入口`} disabled={state !== "active" || !entry.host || !entry.port} onClick={() => void onCopy(forward)}><Copy size={18} /></IconButton> : null}{state === "active" && entry.host && entry.port ? <IconButton label={`链路诊断 ${forward.name}`} onClick={() => { setDiagForward(forward); if (!health || !health.segments) { void probeForward(forward); } }}><Activity size={18} /></IconButton> : null}{onEdit ? <IconButton label={`编辑 ${forward.name}`} onClick={() => onEdit(forward)}><Pencil size={18} /></IconButton> : null}{state === "active" ? <IconButton label={`暂停 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "suspend")}><CirclePause size={18} /></IconButton> : <IconButton label={`恢复 ${forward.name}`} disabled={sameID(workingID, id) || ["pending", "provisioning", "cleanup_pending"].includes(state)} onClick={() => void act(forward, "resume")}><CirclePlay size={18} /></IconButton>}{["error", "degraded"].includes(state) ? <IconButton label={`重试 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "retry")}><RefreshCw size={18} /></IconButton> : null}<IconButton label={`删除 ${forward.name}`} onClick={() => onDelete(forward)}><Trash2 size={18} /></IconButton></div></td></tr>;
+    const spMode = forward.source_port_ecmp_mode || "auto";
+    const spBadge = spMode !== "off" ? (spMode === "observe" ? "源端口观测" : "源端口 ECMP") : "";
+    return <tr key={String(id)}>{admin ? <td><strong>{forward.username || "-"}</strong></td> : null}<td className="fm-primary-cell"><div className="fm-name-scroll" title={forward.name}><strong>{forward.name}</strong></div>{state === "active" && entries.length ? <span className="fm-entry-list">{entries.map((item) => <span className="fm-entry-address" key={`${item.host}:${item.port}`}><small title={item.name || undefined}>{item.host}:{item.port}</small>{onCopy ? <button type="button" className="fm-entry-copy" aria-label={`复制入口 ${item.host}:${item.port}`} title={`复制 ${item.host}:${item.port}`} onClick={() => void onCopy(forward, item)}><Copy size={12} /></button> : null}</span>)}</span> : <small>入口尚未可用</small>}</td><td><div className="fm-tunnel-cell-head">{tunnelTitle ? <span>{tunnelTitle}</span> : null}{spBadge ? <span className="fm-mp-badge is-sp" title={sourcePortModeLabel(spMode)}>{spBadge}</span> : null}</div>{template ? <RouteLine hops={forwardRouteLineHops(template, entries, forward.hops)} /> : null}</td><td><span>{forward.target_type === "custom" || !forward.target_node_id ? (forward.target_host ? `${forward.target_host}:${forward.target_port}` : forward.target_name || "自定义目标") : (forward.target_node_name || forward.target_name || forward.target_host || `节点 #${forward.target_node_id || "-"}`)}</span><small className="fm-cell-note">{forward.target_type === "custom" || !forward.target_node_id ? "自定义目标 · TCP + UDP" : `TCP + UDP · ${forward.target_port || "节点服务端口"}`}</small></td><td><span>{formatBytes(forward.traffic_used_bytes)}</span><small className="fm-cell-note">{forward.speed_limit_mbps ? `${forward.speed_limit_mbps} Mbps` : "不限速"} · {forward.connection_limit ? `${forward.connection_limit} 连接` : "不限连接"}</small></td><td className="fm-cell-health">{state === "active" && entry.host && entry.port ? <button type="button" className={`fm-health-button ${health?.loading ? "is-loading" : health?.success ? "is-good" : health?.status === "error" ? "is-bad" : ""}`} disabled={health?.loading} title={formatHealthTooltip(health, entry.host, entry.port, entries)} onClick={() => { if (health?.segments && health.segments.length > 0) { setDiagForward(forward); } else { void probeForward(forward); } }}>{health?.loading ? <Spinner label="" /> : <Zap size={14} />}<span>{health?.loading ? "检测中" : health?.success ? `${Math.round(health.tunnel_latency || health.latency || 0)} ms` : health?.status === "error" ? "异常" : "测健康"}</span></button> : <span className="muted" title="入口尚未生效">-</span>}</td><td><span title={errorSummary || undefined}><Badge tone={stateTone(state)}>{stateLabel(state)}</Badge></span>{errorSummary ? <small className="fm-cell-note fm-cell-error" title={errorSummary}>{errorSummary}</small> : null}{forward.effective_expires_at ? <small className="fm-cell-note">至 {displayDate(forward.effective_expires_at)}</small> : null}</td><td><div className="fm-row-actions">{onCopy ? <IconButton label={`复制 ${forward.name} 入口`} disabled={state !== "active" || !entry.host || !entry.port} onClick={() => void onCopy(forward)}><Copy size={18} /></IconButton> : null}{state === "active" && entry.host && entry.port ? <IconButton label={`链路诊断 ${forward.name}`} onClick={() => { setDiagForward(forward); if (!health || !health.segments) { void probeForward(forward); } }}><Activity size={18} /></IconButton> : null}{onEdit ? <IconButton label={`编辑 ${forward.name}`} onClick={() => onEdit(forward)}><Pencil size={18} /></IconButton> : null}{state === "active" ? <IconButton label={`暂停 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "suspend")}><CirclePause size={18} /></IconButton> : <IconButton label={`恢复 ${forward.name}`} disabled={sameID(workingID, id) || ["pending", "provisioning", "cleanup_pending"].includes(state)} onClick={() => void act(forward, "resume")}><CirclePlay size={18} /></IconButton>}{["error", "degraded"].includes(state) ? <IconButton label={`重试 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "retry")}><RefreshCw size={18} /></IconButton> : null}<IconButton label={`删除 ${forward.name}`} onClick={() => onDelete(forward)}><Trash2 size={18} /></IconButton></div></td></tr>;
   })}</tbody></table></div></Surface>}
-  {diagForward ? <ForwardDiagnosticDialog forward={diagForward} entries={forwardEntries(diagForward, servers, templates)} health={healthMap[String(resourceID(diagForward))]} onClose={() => setDiagForward(null)} onRecheck={() => void probeForward(diagForward)} /> : null}
+  {diagForward ? <ForwardDiagnosticDialog forward={diagForward} entries={forwardEntries(diagForward, servers, templates)} health={healthMap[String(resourceID(diagForward))]} admin={admin} onClose={() => setDiagForward(null)} onRecheck={() => void probeForward(diagForward)} /> : null}
   </div>;
 }
 
@@ -3588,6 +3763,7 @@ export function ForwardWizard({
     customPort: "",
     name: "",
     requestedEntryPort: "",
+    sourcePortECMPMode: "auto",
     sourceCIDRs: "",
   });
   const grantGroups = useMemo(() => groupGrants(grants, templates), [grants, templates]);
@@ -3731,6 +3907,7 @@ export function ForwardWizard({
       : { type: "managed_node", node_id: Number(draft.targetNodeID) },
     network: "tcp_udp",
     requested_entry_port: requestedEntryPort,
+    source_port_ecmp_mode: draft.sourcePortECMPMode,
     source_cidrs: sourceCIDRs,
   });
   const update = <K extends keyof ForwardDraft>(key: K, value: ForwardDraft[K]) => { setDraft((current) => ({ ...current, [key]: value })); setPreflight(null); };
@@ -3929,8 +4106,8 @@ export function ForwardWizard({
           />
         )}
       </> : null}
-      {step === 3 ? <div className="fm-form"><div className="fm-form-grid"><Field label="转发名称"><input autoFocus value={draft.name} onChange={(event) => update("name", event.target.value)} placeholder="例如：香港入口到美国 Reality" /></Field><Field label="网络类型"><select value="tcp_udp" disabled><option value="tcp_udp">TCP + UDP</option></select></Field></div><div className="port-field-group"><Field label="入口端口（可选）" hint="例如 2022；留空时自动分配空闲端口。支持双向隧道两端使用相同入口端口。"><input type="number" min="1" max="65535" value={draft.requestedEntryPort} onChange={(event) => update("requestedEntryPort", event.target.value)} placeholder="自动选择" /></Field><PortCheckHint state={portCheck} /></div><Field label="入口来源 CIDR 白名单（可选）" hint="每行或逗号分隔；留空时遵循隧道模板策略"><textarea rows={4} value={draft.sourceCIDRs} onChange={(event) => update("sourceCIDRs", event.target.value)} placeholder="例如：203.0.113.8/32" /></Field><div className="fm-capability-note"><ShieldCheck size={17} /><span>入口节点绑定入口端口，中转跳点自动分配内部端口，支持双向隧道两端使用相同入口端口。</span></div></div> : null}
-      {step === 4 ? <div className="fm-review"><div className="fm-review-route"><span>固定路线</span>{grantTunnel ? <RouteLine hops={[...routeLineHops(grantTunnel), { name: draft.targetType === "custom" ? (draft.customHost.trim() || "公网目标") : (target?.node_name || "目标节点") }]} /> : <strong>{grant ? tunnelName(grant, templates) : "已授权隧道"} → {draft.targetType === "custom" ? `${draft.customHost.trim()}:${draft.customPort.trim()}` : target?.node_name}</strong>}</div><dl><div><dt>转发名称</dt><dd>{draft.name}</dd></div><div><dt>网络与入口</dt><dd>TCP + UDP · {requestedEntryPort ? `入口端口 ${requestedEntryPort}` : "自动分配入口端口"}</dd></div><div><dt>最终目标</dt><dd>{draft.targetType === "custom" ? `自定义公网目标 (${draft.customHost.trim()}:${draft.customPort.trim()})` : `${target?.node_name || "目标节点"}${target?.original_server ? ` (${target.original_server})` : ""}`}</dd></div><div><dt>有效期</dt><dd>{displayDate(preflight?.effective_expires_at || grant?.expires_at)}</dd></div><div><dt>每转发限速</dt><dd>{grant?.per_forward_speed_mbps ? `${grant.per_forward_speed_mbps} Mbps` : "不限"}</dd></div><div><dt>连接数</dt><dd>{grant?.per_forward_connection_limit || "不限"}</dd></div><div><dt>计费流量</dt><dd>仅入口统计一次</dd></div><div><dt>入口预览</dt><dd>{(() => {
+      {step === 3 ? <div className="fm-form"><div className="fm-form-grid"><Field label="转发名称"><input autoFocus value={draft.name} onChange={(event) => update("name", event.target.value)} placeholder="例如：香港入口到美国 Reality" /></Field><Field label="网络类型"><select value="tcp_udp" disabled><option value="tcp_udp">TCP + UDP</option></select></Field></div><div className="fm-form-grid"><div className="port-field-group"><Field label="入口端口（可选）" hint="例如 2022；留空时自动分配空闲端口。支持双向隧道两端使用相同入口端口。"><input type="number" min="1" max="65535" value={draft.requestedEntryPort} onChange={(event) => update("requestedEntryPort", event.target.value)} placeholder="自动选择" /></Field><PortCheckHint state={portCheck} /></div><Field label="TCP 源端口 ECMP 优选（可选）" hint={SOURCE_PORT_ECMP_OPTIONS.find((item) => item.value === draft.sourcePortECMPMode)?.hint}><select aria-label="TCP 源端口 ECMP 优选" value={draft.sourcePortECMPMode} onChange={(event) => update("sourcePortECMPMode", event.target.value as SourcePortECMPMode)}>{SOURCE_PORT_ECMP_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></Field></div><Field label="入口来源 CIDR 白名单（可选）" hint="每行或逗号分隔；留空时遵循隧道模板策略"><textarea rows={2} value={draft.sourceCIDRs} onChange={(event) => update("sourceCIDRs", event.target.value)} placeholder="例如：203.0.113.8/32" /></Field><div className="fm-capability-note"><ShieldCheck size={17} /><span>入口节点绑定入口端口，中转跳点自动分配内部端口，支持双向隧道两端使用相同入口端口。</span></div></div> : null}
+      {step === 4 ? <div className="fm-review"><div className="fm-review-route"><span>固定路线</span>{grantTunnel ? <RouteLine hops={[...routeLineHops(grantTunnel), { name: draft.targetType === "custom" ? (draft.customHost.trim() || "公网目标") : (target?.node_name || "目标节点") }]} /> : <strong>{grant ? tunnelName(grant, templates) : "已授权隧道"} → {draft.targetType === "custom" ? `${draft.customHost.trim()}:${draft.customPort.trim()}` : target?.node_name}</strong>}</div><dl><div><dt>转发名称</dt><dd>{draft.name}</dd></div><div><dt>网络与入口</dt><dd>TCP + UDP · {requestedEntryPort ? `入口端口 ${requestedEntryPort}` : "自动分配入口端口"}</dd></div>{draft.sourcePortECMPMode !== "off" ? <div><dt>源端口 ECMP</dt><dd>{sourcePortModeLabel(draft.sourcePortECMPMode)}</dd></div> : null}<div><dt>最终目标</dt><dd>{draft.targetType === "custom" ? `自定义公网目标 (${draft.customHost.trim()}:${draft.customPort.trim()})` : `${target?.node_name || "目标节点"}${target?.original_server ? ` (${target.original_server})` : ""}`}</dd></div><div><dt>有效期</dt><dd>{displayDate(preflight?.effective_expires_at || grant?.expires_at)}</dd></div><div><dt>每转发限速</dt><dd>{grant?.per_forward_speed_mbps ? `${grant.per_forward_speed_mbps} Mbps` : "不限"}</dd></div><div><dt>连接数</dt><dd>{grant?.per_forward_connection_limit || "不限"}</dd></div><div><dt>计费流量</dt><dd>仅入口统计一次</dd></div><div><dt>入口预览</dt><dd>{(() => {
               const port = preflight?.entry_port || requestedEntryPort || "自动";
               const hosts = (preflight?.entries?.length || preflight?.entry_members?.length)
                 ? (preflight.entries ?? preflight.entry_members)!.map((item) => item.host || item.address || item.connect_host || item.server_name || "").filter(Boolean)

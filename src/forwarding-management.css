@@ -1685,6 +1685,7 @@
 }
 
 .fm-diag-visualizer .fm-flow-track {
+  align-items: center;
   padding: 8px 6px 12px;
 }
 
@@ -1707,19 +1708,25 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   flex: 1 1 56px;
   min-width: 56px;
   padding: 0 4px;
-  margin-top: 15px; /* exactly center 2px line with 32px circle */
+  margin-top: 0;
   top: 0;
 }
 
 .fm-diag-flow-badge-wrap {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  margin-top: 5px;
+  margin-top: 0;
 }
 
 .fm-diag-flow-latency {

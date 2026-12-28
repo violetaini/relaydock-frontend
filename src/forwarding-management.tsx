@@ -100,7 +100,7 @@ export interface TunnelTemplate {
   grant_count?: number;
   port_range_start?: number;
   port_range_end?: number;
-  ecmp_sensitivity?: "standard" | "high";
+  ecmp_sensitivity?: "standard" | "high" | "ultra";
   version?: number;
   hops?: TunnelHop[];
   server_ids?: number[];
@@ -124,7 +124,7 @@ export interface TunnelTemplateGroup {
   traffic_multiplier_milli?: number;
   port_range_start?: number;
   port_range_end?: number;
-  ecmp_sensitivity?: "standard" | "high";
+  ecmp_sensitivity?: "standard" | "high" | "ultra";
   max_total_forwards: number;
   active_forwards: number;
   grant_count: number;
@@ -430,7 +430,7 @@ interface TemplateDraft {
   maxForwards: string;
   portStart: string;
   portEnd: string;
-  ecmpSensitivity: "standard" | "high";
+  ecmpSensitivity: "standard" | "high" | "ultra";
 }
 
 interface ForwardDraft {
@@ -716,7 +716,7 @@ export function groupTunnelTemplates(
       traffic_multiplier_milli: primary.traffic_multiplier_milli,
       port_range_start: primary.port_range_start,
       port_range_end: primary.port_range_end,
-      ecmp_sensitivity: primary.ecmp_sensitivity === "high" ? "high" : "standard",
+      ecmp_sensitivity: primary.ecmp_sensitivity === "ultra" ? "ultra" : primary.ecmp_sensitivity === "high" ? "high" : "standard",
       max_total_forwards: maxTotalForwards,
       active_forwards: activeForwards,
       grant_count: grantCount,
@@ -1010,7 +1010,7 @@ function templateDraftFrom(group: TunnelTemplateGroup): TemplateDraft {
     maxForwards: group.primary.max_total_forwards ? String(group.primary.max_total_forwards) : "0",
     portStart: String(group.port_range_start || 1024),
     portEnd: String(group.port_range_end || 65535),
-    ecmpSensitivity: group.ecmp_sensitivity === "high" ? "high" : "standard",
+    ecmpSensitivity: group.ecmp_sensitivity === "ultra" ? "ultra" : group.ecmp_sensitivity === "high" ? "high" : "standard",
   };
 }
 
@@ -1856,7 +1856,7 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
         </select>
       </Field>
       <div className="fm-form-grid fm-form-grid-four"><Field label="计费方向"><select value={draft.billingMode} onChange={(event) => update("billingMode", event.target.value as TemplateDraft["billingMode"])}><option value="both">双向</option><option value="upload">仅算上行</option><option value="download">仅算下行</option></select></Field><Field label="流量倍率"><input type="number" min="0.01" step="0.01" value={draft.multiplier} onChange={(event) => update("multiplier", event.target.value)} /></Field><Field label="最大总转发数" hint="0 表示不限"><input type="number" min="0" value={draft.maxForwards} onChange={(event) => update("maxForwards", event.target.value)} /></Field><Field label="网络类型"><select value="tcp_udp" disabled><option value="tcp_udp">TCP + UDP</option></select></Field></div>
-      <div className="fm-form-grid fm-form-grid-three"><Field label="端口范围起点" hint="仅限制可选端口，不会预占整段范围（1–65535）"><input type="number" min="1" max="65535" value={draft.portStart} onChange={(event) => update("portStart", event.target.value)} /></Field><Field label="端口范围终点" hint="未被实际转发使用的端口仍可用于节点"><input type="number" min="1" max="65535" value={draft.portEnd} onChange={(event) => update("portEnd", event.target.value)} /></Field><Field label="ECMP 灵敏度" hint={draft.ecmpSensitivity === "high" ? "捕捉 ≥0.8 ms 分档，适合港台等低延迟线路" : "保守防误报（≥2.0 ms 或 5%），适合跨国/波动线路"}><select aria-label="ECMP 灵敏度" value={draft.ecmpSensitivity} onChange={(event) => update("ecmpSensitivity", event.target.value as TemplateDraft["ecmpSensitivity"])}><option value="standard">标准</option><option value="high">高灵敏</option></select></Field></div>
+      <div className="fm-form-grid fm-form-grid-three"><Field label="端口范围起点" hint="仅限制可选端口，不会预占整段范围（1–65535）"><input type="number" min="1" max="65535" value={draft.portStart} onChange={(event) => update("portStart", event.target.value)} /></Field><Field label="端口范围终点" hint="未被实际转发使用的端口仍可用于节点"><input type="number" min="1" max="65535" value={draft.portEnd} onChange={(event) => update("portEnd", event.target.value)} /></Field><Field label="ECMP 灵敏度" hint={draft.ecmpSensitivity === "ultra" ? "捕捉 ≥0.3 ms 微小分档，极度追求最低延迟" : draft.ecmpSensitivity === "high" ? "捕捉 ≥0.8 ms 分档，适合港台等低延迟线路" : "保守防误报（≥2.0 ms 或 5%），适合跨国/波动线路"}><select aria-label="ECMP 灵敏度" value={draft.ecmpSensitivity} onChange={(event) => update("ecmpSensitivity", event.target.value as TemplateDraft["ecmpSensitivity"])}><option value="standard">标准</option><option value="high">高灵敏</option><option value="ultra">超灵敏</option></select></Field></div>
       {!validPorts ? <div className="fm-preflight is-bad"><ShieldCheck size={18} /><span><strong>端口范围无效</strong><small>起点和终点须为 1–65535 的整数，且起点不能大于终点</small></span></div> : null}
       {preflight ? <div className={`fm-preflight ${preflight.success === false || preflight.ready === false ? "is-bad" : "is-good"}`}><ShieldCheck size={18} /><span><strong>{preflight.success === false || preflight.ready === false ? "预检未通过" : "路线预检通过"}</strong><small>{preflight.message || "服务器、TCP/UDP 能力与端口范围均可用"}</small>{preflight.warnings?.map((warning) => <small key={warning}>{warning}</small>)}</span></div> : null}
       <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose} disabled={Boolean(working)}>取消</Button><Button type="button" variant="secondary" disabled={!valid || Boolean(working)} onClick={() => void runPreflight()}>{working === "preflight" ? <Spinner label="正在预检" /> : <><Zap size={16} />预检路线</>}</Button><Button type="submit" disabled={!valid || (Boolean(templateGroup) && !isDirty) || Boolean(working) || (!templateGroup && (!preflight || preflight.success === false || preflight.ready === false)) || (Boolean(preflight) && (preflight?.success === false || preflight?.ready === false))}>{working === "create" || working === "update" ? <Spinner label="正在保存" /> : templateGroup ? <><Check size={16} />保存修改</> : <><Check size={16} />创建隧道</>}</Button></div>

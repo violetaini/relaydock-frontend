@@ -611,7 +611,7 @@ describe("administrator tunnel composition", () => {
 
     expect(screen.getByText("港台")).toBeInTheDocument();
     expect(screen.getAllByText("双向")).toHaveLength(2); // One for badge, one for billing mode
-    expect(screen.getByText(/2 跳 · 双向 · TCP \+ UDP/)).toBeInTheDocument();
+    expect(screen.queryByText(/2 跳 · 双向 · TCP \+ UDP/)).not.toBeInTheDocument();
 
     // Verify duplicate emergency button (Zap) is removed, leaving only pause/resume, edit, and delete
     expect(screen.queryByRole("button", { name: /紧急停用/ })).not.toBeInTheDocument();

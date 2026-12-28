@@ -252,6 +252,8 @@ interface SourcePortBandAnalysis {
 
 interface SourcePortTargetStatus {
   target_id: string;
+  entry_server?: string;
+  label?: string;
   host?: string;
   port?: number;
   mode: string;
@@ -266,6 +268,15 @@ interface SourcePortTargetStatus {
   fallback_bind: number;
   hit_rate_percent: number;
   band: SourcePortBandAnalysis;
+}
+
+interface SourcePortEntryDiag {
+  server_id: number;
+  server_name: string;
+  guard_version?: string;
+  guard_capable: boolean;
+  status: string;
+  message?: string;
 }
 
 interface SourcePortECMPStatus {
@@ -1505,7 +1516,6 @@ function TemplatePanel({ groups, servers, highlightedTunnelID, highlightedTunnel
   return <div className="fm-panel">
     <div className="fm-toolbar"><div><strong>隧道模板</strong><span>服务器顺序由管理员固定，用户无法修改路线。</span></div><Button onClick={onCreate}><Plus size={17} />创建隧道</Button></div>
     {groups.length === 0 ? <EmptyState icon={<Route size={25} />} title="暂无隧道模板" description="先选择 1 至 8 跳在线受管服务器创建路线（入口可双入口）" action={<Button onClick={onCreate}><Plus size={17} />创建第一条隧道</Button>} /> : <Surface className="table-surface fm-table-surface"><div className="table-wrap"><table className="fm-table fm-template-table"><thead><tr><th>隧道</th><th>服务器路线</th><th>策略</th><th>使用情况</th><th>状态</th><th aria-label="操作" /></tr></thead><tbody>{groups.map((group) => {
-      const hops = group.hops;
       const id = group.id;
       const isWorking = workingKey === group.key;
       const isTarget = Boolean(
@@ -1515,7 +1525,7 @@ function TemplatePanel({ groups, servers, highlightedTunnelID, highlightedTunnel
         )) ||
         (highlightedTunnelName && group.name.toLowerCase() === highlightedTunnelName.toLowerCase())
       );
-      return <tr key={group.key} data-tunnel-id={String(group.id)} className={isTarget ? "is-highlighted" : ""}><td className="fm-primary-cell"><div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><strong>{group.name}</strong>{group.isBidirectional ? <Badge tone="info">双向</Badge> : null}</div>{group.description ? <small>{group.description}</small> : null}</td><td><RouteLine hops={routeLineHops(group.primary)} bidirectional={group.isBidirectional} /><small className="fm-cell-note">{hops.length} 跳 · {group.isBidirectional ? "双向 · " : ""}TCP + UDP</small></td><td><span>{forwardingBillingModeLabel(group.billing_mode)}</span><small className="fm-cell-note">{((group.traffic_multiplier_milli ?? 1000) / 1000).toFixed(2)} 倍 · {group.port_range_start || "-"}–{group.port_range_end || "-"}</small></td><td><span>{group.max_total_forwards ? `${group.active_forwards}/${group.max_total_forwards} 条转发` : "不限制"}</span><small className="fm-cell-note">{group.grant_count} 份授权</small></td><td><Badge tone={stateTone(group.state)}>{stateLabel(group.state)}</Badge></td><td><div className="fm-row-actions">{onCreateForward ? <IconButton label={`使用 ${group.name} 创建转发`} disabled={isWorking || group.state !== "active"} onClick={() => onCreateForward(group)}><Plus size={18} /></IconButton> : null}<IconButton label={`编辑 ${group.name}`} disabled={isWorking} onClick={() => onEdit(group)}><Pencil size={18} /></IconButton>{group.state !== "active" ? <IconButton label={`恢复 ${group.name}`} disabled={isWorking} onClick={() => void changeState(group, "active")}><CirclePlay size={18} /></IconButton> : <IconButton label={`停止 ${group.name} 新建`} disabled={isWorking} onClick={() => void changeState(group, "draining")}><CirclePause size={18} /></IconButton>}<IconButton label={`删除 ${group.name}`} disabled={isWorking} onClick={() => onDelete(group)}><Trash2 size={18} /></IconButton></div></td></tr>;
+      return <tr key={group.key} data-tunnel-id={String(group.id)} className={isTarget ? "is-highlighted" : ""}><td className="fm-primary-cell"><div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><strong>{group.name}</strong>{group.isBidirectional ? <Badge tone="info">双向</Badge> : null}</div>{group.description ? <small>{group.description}</small> : null}</td><td><RouteLine hops={routeLineHops(group.primary)} bidirectional={group.isBidirectional} /></td><td><span>{forwardingBillingModeLabel(group.billing_mode)}</span><small className="fm-cell-note">{((group.traffic_multiplier_milli ?? 1000) / 1000).toFixed(2)} 倍 · {group.port_range_start || "-"}–{group.port_range_end || "-"}</small></td><td><span>{group.max_total_forwards ? `${group.active_forwards}/${group.max_total_forwards} 条转发` : "不限制"}</span><small className="fm-cell-note">{group.grant_count} 份授权</small></td><td><Badge tone={stateTone(group.state)}>{stateLabel(group.state)}</Badge></td><td><div className="fm-row-actions">{onCreateForward ? <IconButton label={`使用 ${group.name} 创建转发`} disabled={isWorking || group.state !== "active"} onClick={() => onCreateForward(group)}><Plus size={18} /></IconButton> : null}<IconButton label={`编辑 ${group.name}`} disabled={isWorking} onClick={() => onEdit(group)}><Pencil size={18} /></IconButton>{group.state !== "active" ? <IconButton label={`恢复 ${group.name}`} disabled={isWorking} onClick={() => void changeState(group, "active")}><CirclePlay size={18} /></IconButton> : <IconButton label={`停止 ${group.name} 新建`} disabled={isWorking} onClick={() => void changeState(group, "draining")}><CirclePause size={18} /></IconButton>}<IconButton label={`删除 ${group.name}`} disabled={isWorking} onClick={() => onDelete(group)}><Trash2 size={18} /></IconButton></div></td></tr>;
     })}</tbody></table></div></Surface>}
   </div>;
 }
@@ -2892,6 +2902,7 @@ function ForwardDiagnosticDialog({
   const [memberHealth, setMemberHealth] = useState<MemberHealthHop[]>([]);
   const hasSourcePortECMP = (forward.source_port_ecmp_mode || "auto") !== "off";
   const [spStatus, setSpStatus] = useState<SourcePortECMPStatus | null>(null);
+  const [spDiagnostics, setSpDiagnostics] = useState<SourcePortEntryDiag[]>([]);
   const [spLoading, setSpLoading] = useState(false);
 
   const loadSourcePortStatus = useCallback(async () => {
@@ -2902,10 +2913,12 @@ function ForwardDiagnosticDialog({
       const endpoint = admin
         ? `/api/admin/forwards/${id}/source-port-status`
         : `/api/user/forwards/${id}/source-port-status`;
-      const res = await api.get<{ source_port_ecmp?: SourcePortECMPStatus }>(endpoint);
+      const res = await api.get<{ source_port_ecmp?: SourcePortECMPStatus; diagnostics?: SourcePortEntryDiag[] }>(endpoint);
       setSpStatus(res.source_port_ecmp ?? null);
+      setSpDiagnostics(Array.isArray(res.diagnostics) ? res.diagnostics : []);
     } catch {
       setSpStatus(null);
+      setSpDiagnostics([]);
     } finally {
       setSpLoading(false);
     }
@@ -3160,7 +3173,7 @@ function ForwardDiagnosticDialog({
                       return (
                         <tr key={sp.target_id}>
                           <td className="fm-diag-cell-main">
-                            <strong>{sp.target_id === "primary" ? (forward.tunnel_name || "主链路") : sp.target_id}</strong>
+                            <strong>{sp.label || (sp.target_id === "primary" ? (forward.tunnel_name || "主链路") : sp.target_id)}</strong>
                             {admin && sp.host && sp.port ? (
                               <small className="fm-cell-note"><code>{sp.host}:{sp.port}</code></small>
                             ) : null}
@@ -3200,7 +3213,22 @@ function ForwardDiagnosticDialog({
                 </table>
               </div>
             ) : !spLoading ? (
-              <p className="muted" style={{ fontSize: 13 }}>正在等待入口 Agent 回报源端口分档状态（旧版 expiry-guard 自动使用系统默认源端口）。</p>
+              spDiagnostics.some((d) => d.message) ? (
+                <div style={{ display: "grid", gap: 4 }}>
+                  {spDiagnostics.filter((d) => d.message).map((d) => (
+                    <p key={d.server_id} className="muted" style={{ fontSize: 13, margin: 0 }}>{d.message}</p>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted" style={{ fontSize: 13 }}>正在等待入口 Agent 回报源端口分档状态（旧版 expiry-guard 自动使用系统默认源端口）。</p>
+              )
+            ) : null}
+            {spStatus?.targets && spStatus.targets.length > 0 && spDiagnostics.some((d) => d.status !== "active" && d.message) ? (
+              <div style={{ display: "grid", gap: 4, marginTop: 8 }}>
+                {spDiagnostics.filter((d) => d.status !== "active" && d.message).map((d) => (
+                  <p key={d.server_id} className="muted" style={{ fontSize: 12.5, margin: 0 }}>{d.message}</p>
+                ))}
+              </div>
             ) : null}
           </div>
         ) : null}
@@ -3349,9 +3377,7 @@ function ForwardTable({ forwards, templates, servers = [], admin = false, onActi
     const tunnelTitle = isGrantPlaceholder ? "" : rawTunnelName;
     const health = healthMap[String(id)];
     const errorSummary = state !== "active" ? (forward.last_error_detail || forward.last_error_code || "").trim() : "";
-    const spMode = forward.source_port_ecmp_mode || "auto";
-    const spBadge = spMode !== "off" ? (spMode === "observe" ? "源端口观测" : "源端口 ECMP") : "";
-    return <tr key={String(id)}>{admin ? <td><strong>{forward.username || "-"}</strong></td> : null}<td className="fm-primary-cell"><div className="fm-name-scroll" title={forward.name}><strong>{forward.name}</strong></div>{state === "active" && entries.length ? <span className="fm-entry-list">{entries.map((item) => <span className="fm-entry-address" key={`${item.host}:${item.port}`}><small title={item.name || undefined}>{item.host}:{item.port}</small>{onCopy ? <button type="button" className="fm-entry-copy" aria-label={`复制入口 ${item.host}:${item.port}`} title={`复制 ${item.host}:${item.port}`} onClick={() => void onCopy(forward, item)}><Copy size={12} /></button> : null}</span>)}</span> : <small>入口尚未可用</small>}</td><td><div className="fm-tunnel-cell-head">{tunnelTitle ? <span>{tunnelTitle}</span> : null}{spBadge ? <span className="fm-mp-badge is-sp" title={sourcePortModeLabel(spMode)}>{spBadge}</span> : null}</div>{template ? <RouteLine hops={forwardRouteLineHops(template, entries, forward.hops)} /> : null}</td><td><span>{forward.target_type === "custom" || !forward.target_node_id ? (forward.target_host ? `${forward.target_host}:${forward.target_port}` : forward.target_name || "自定义目标") : (forward.target_node_name || forward.target_name || forward.target_host || `节点 #${forward.target_node_id || "-"}`)}</span><small className="fm-cell-note">{forward.target_type === "custom" || !forward.target_node_id ? "自定义目标 · TCP + UDP" : `TCP + UDP · ${forward.target_port || "节点服务端口"}`}</small></td><td><span>{formatBytes(forward.traffic_used_bytes)}</span><small className="fm-cell-note">{forward.speed_limit_mbps ? `${forward.speed_limit_mbps} Mbps` : "不限速"} · {forward.connection_limit ? `${forward.connection_limit} 连接` : "不限连接"}</small></td><td className="fm-cell-health">{state === "active" && entry.host && entry.port ? <button type="button" className={`fm-health-button ${health?.loading ? "is-loading" : health?.success ? "is-good" : health?.status === "error" ? "is-bad" : ""}`} disabled={health?.loading} title={formatHealthTooltip(health, entry.host, entry.port, entries)} onClick={() => { if (health?.segments && health.segments.length > 0) { setDiagForward(forward); } else { void probeForward(forward); } }}>{health?.loading ? <Spinner label="" /> : <Zap size={14} />}<span>{health?.loading ? "检测中" : health?.success ? `${Math.round(health.tunnel_latency || health.latency || 0)} ms` : health?.status === "error" ? "异常" : "测健康"}</span></button> : <span className="muted" title="入口尚未生效">-</span>}</td><td><span title={errorSummary || undefined}><Badge tone={stateTone(state)}>{stateLabel(state)}</Badge></span>{errorSummary ? <small className="fm-cell-note fm-cell-error" title={errorSummary}>{errorSummary}</small> : null}{forward.effective_expires_at ? <small className="fm-cell-note">至 {displayDate(forward.effective_expires_at)}</small> : null}</td><td><div className="fm-row-actions">{onCopy ? <IconButton label={`复制 ${forward.name} 入口`} disabled={state !== "active" || !entry.host || !entry.port} onClick={() => void onCopy(forward)}><Copy size={18} /></IconButton> : null}{state === "active" && entry.host && entry.port ? <IconButton label={`链路诊断 ${forward.name}`} onClick={() => { setDiagForward(forward); if (!health || !health.segments) { void probeForward(forward); } }}><Activity size={18} /></IconButton> : null}{onEdit ? <IconButton label={`编辑 ${forward.name}`} onClick={() => onEdit(forward)}><Pencil size={18} /></IconButton> : null}{state === "active" ? <IconButton label={`暂停 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "suspend")}><CirclePause size={18} /></IconButton> : <IconButton label={`恢复 ${forward.name}`} disabled={sameID(workingID, id) || ["pending", "provisioning", "cleanup_pending"].includes(state)} onClick={() => void act(forward, "resume")}><CirclePlay size={18} /></IconButton>}{["error", "degraded"].includes(state) ? <IconButton label={`重试 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "retry")}><RefreshCw size={18} /></IconButton> : null}<IconButton label={`删除 ${forward.name}`} onClick={() => onDelete(forward)}><Trash2 size={18} /></IconButton></div></td></tr>;
+    return <tr key={String(id)}>{admin ? <td><strong>{forward.username || "-"}</strong></td> : null}<td className="fm-primary-cell"><div className="fm-name-scroll" title={forward.name}><strong>{forward.name}</strong></div>{state === "active" && entries.length ? <span className="fm-entry-list">{entries.map((item) => <span className="fm-entry-address" key={`${item.host}:${item.port}`}><small title={item.name || undefined}>{item.host}:{item.port}</small>{onCopy ? <button type="button" className="fm-entry-copy" aria-label={`复制入口 ${item.host}:${item.port}`} title={`复制 ${item.host}:${item.port}`} onClick={() => void onCopy(forward, item)}><Copy size={12} /></button> : null}</span>)}</span> : <small>入口尚未可用</small>}</td><td>{tunnelTitle ? <span>{tunnelTitle}</span> : null}{template ? <RouteLine hops={forwardRouteLineHops(template, entries, forward.hops)} /> : null}</td><td><span>{forward.target_type === "custom" || !forward.target_node_id ? (forward.target_host ? `${forward.target_host}:${forward.target_port}` : forward.target_name || "自定义目标") : (forward.target_node_name || forward.target_name || forward.target_host || `节点 #${forward.target_node_id || "-"}`)}</span><small className="fm-cell-note">{forward.target_type === "custom" || !forward.target_node_id ? "自定义目标 · TCP + UDP" : `TCP + UDP · ${forward.target_port || "节点服务端口"}`}</small></td><td><span>{formatBytes(forward.traffic_used_bytes)}</span><small className="fm-cell-note">{forward.speed_limit_mbps ? `${forward.speed_limit_mbps} Mbps` : "不限速"} · {forward.connection_limit ? `${forward.connection_limit} 连接` : "不限连接"}</small></td><td className="fm-cell-health">{state === "active" && entry.host && entry.port ? <button type="button" className={`fm-health-button ${health?.loading ? "is-loading" : health?.success ? "is-good" : health?.status === "error" ? "is-bad" : ""}`} disabled={health?.loading} title={formatHealthTooltip(health, entry.host, entry.port, entries)} onClick={() => { if (health?.segments && health.segments.length > 0) { setDiagForward(forward); } else { void probeForward(forward); } }}>{health?.loading ? <Spinner label="" /> : <Zap size={14} />}<span>{health?.loading ? "检测中" : health?.success ? `${Math.round(health.tunnel_latency || health.latency || 0)} ms` : health?.status === "error" ? "异常" : "测健康"}</span></button> : <span className="muted" title="入口尚未生效">-</span>}</td><td><span title={errorSummary || undefined}><Badge tone={stateTone(state)}>{stateLabel(state)}</Badge></span>{errorSummary ? <small className="fm-cell-note fm-cell-error" title={errorSummary}>{errorSummary}</small> : null}{forward.effective_expires_at ? <small className="fm-cell-note">至 {displayDate(forward.effective_expires_at)}</small> : null}</td><td><div className="fm-row-actions">{onCopy ? <IconButton label={`复制 ${forward.name} 入口`} disabled={state !== "active" || !entry.host || !entry.port} onClick={() => void onCopy(forward)}><Copy size={18} /></IconButton> : null}{state === "active" && entry.host && entry.port ? <IconButton label={`链路诊断 ${forward.name}`} onClick={() => { setDiagForward(forward); if (!health || !health.segments) { void probeForward(forward); } }}><Activity size={18} /></IconButton> : null}{onEdit ? <IconButton label={`编辑 ${forward.name}`} onClick={() => onEdit(forward)}><Pencil size={18} /></IconButton> : null}{state === "active" ? <IconButton label={`暂停 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "suspend")}><CirclePause size={18} /></IconButton> : <IconButton label={`恢复 ${forward.name}`} disabled={sameID(workingID, id) || ["pending", "provisioning", "cleanup_pending"].includes(state)} onClick={() => void act(forward, "resume")}><CirclePlay size={18} /></IconButton>}{["error", "degraded"].includes(state) ? <IconButton label={`重试 ${forward.name}`} disabled={sameID(workingID, id)} onClick={() => void act(forward, "retry")}><RefreshCw size={18} /></IconButton> : null}<IconButton label={`删除 ${forward.name}`} onClick={() => onDelete(forward)}><Trash2 size={18} /></IconButton></div></td></tr>;
   })}</tbody></table></div></Surface>}
   {diagForward ? <ForwardDiagnosticDialog forward={diagForward} entries={forwardEntries(diagForward, servers, templates)} health={healthMap[String(resourceID(diagForward))]} admin={admin} onClose={() => setDiagForward(null)} onRecheck={() => void probeForward(diagForward)} /> : null}
   </div>;

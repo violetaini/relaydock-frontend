@@ -3198,12 +3198,36 @@ function ForwardDiagnosticDialog({
                             )}
                           </td>
                           <td className="fm-diag-num">
-                            {sp.ready_ports} / {sp.cooling_ports} / {sp.in_use_ports}
-                            <small className="fm-cell-note">目标 {sp.pool_goal}</small>
+                            {sp.effective_state === "passthrough_flat" || sp.effective_state === "observing" ? (
+                              <span>
+                                无需建池
+                                <small className="fm-cell-note">{sp.effective_state === "observing" ? "仅观察" : "零开销直通"}</small>
+                              </span>
+                            ) : sp.effective_state === "warming_up" ? (
+                              <span>
+                                采样中
+                                <small className="fm-cell-note">目标 {sp.pool_goal}</small>
+                              </span>
+                            ) : (
+                              <>
+                                {sp.ready_ports} / {sp.cooling_ports} / {sp.in_use_ports}
+                                <small className="fm-cell-note">目标 {sp.pool_goal}</small>
+                              </>
+                            )}
                           </td>
                           <td className="fm-diag-num">
-                            {`${sp.hit_rate_percent.toFixed(1)}%`}
-                            <small className="fm-cell-note">命中 {sp.issued_count} · 回退 {sp.fallback_empty + sp.fallback_bind}</small>
+                            {(sp.effective_state === "passthrough_flat" || sp.effective_state === "observing" || sp.effective_state === "warming_up") &&
+                            sp.issued_count + sp.fallback_empty + sp.fallback_bind === 0 ? (
+                              <span>
+                                —
+                                <small className="fm-cell-note">{sp.effective_state === "warming_up" ? "等待预热" : "系统默认端口"}</small>
+                              </span>
+                            ) : (
+                              <>
+                                {`${sp.hit_rate_percent.toFixed(1)}%`}
+                                <small className="fm-cell-note">命中 {sp.issued_count} · 回退 {sp.fallback_empty + sp.fallback_bind}</small>
+                              </>
+                            )}
                           </td>
                         </tr>
                       );

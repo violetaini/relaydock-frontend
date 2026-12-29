@@ -33,6 +33,7 @@ export function ProbeGlobeShowcase({
   const [flagUrls, setFlagUrls] = useState<Record<string, string>>({});
 
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const globeRef = useRef<InstanceType<typeof GlobeFactory> | null>(null);
 
   const clusters = useMemo<ProbeCityCluster[]>(() => {
@@ -102,11 +103,22 @@ export function ProbeGlobeShowcase({
         .ringPropagationSpeed(1.8)
         .ringRepeatPeriod(1150);
 
+      const isMobileViewport = () =>
+        window.innerWidth <= 720 || (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
+
+      const BASE_HEIGHT = 390;
+      const MAX_HEIGHT = 600;
+      const MIN_DIST = 228;
+      const MAX_DIST = 340;
+      const BASE_DIST = 272; // globe radius (100) * (1 + altitude 1.72)
+
       const controls = instance.controls();
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
-      controls.minDistance = 135;
-      controls.maxDistance = 460;
+      controls.enablePan = false;
+      controls.enableZoom = !isMobileViewport();
+      controls.minDistance = MIN_DIST;
+      controls.maxDistance = MAX_DIST;
       controls.autoRotate = autoRotate;
       controls.autoRotateSpeed = 0.48;
 
@@ -119,10 +131,13 @@ export function ProbeGlobeShowcase({
       } catch { /* ignore */ }
 
       const cam = REGION_CAMERA.global;
-      const initAlt = window.innerWidth <= 720 ? 1.98 : 1.72;
+      const initAlt = isMobileViewport() ? 1.98 : 1.72;
       instance.pointOfView({ lat: cam.lat, lng: cam.lng, altitude: initAlt }, 0);
       globeRef.current = instance;
       setWebglReady(true);
+
+      let lastAppliedHeight = BASE_HEIGHT;
+      let rafId = 0;
 
       const syncSize = () => {
         if (disposed || !instance || !host) return;
@@ -131,12 +146,52 @@ export function ProbeGlobeShowcase({
           instance.width(rect.width).height(rect.height);
         }
       };
+
+      const syncStageHeightFromZoom = () => {
+        rafId = 0;
+        if (disposed || !instance) return;
+        const stageEl = stageRef.current;
+        if (!stageEl) return;
+        if (isMobileViewport()) {
+          controls.enableZoom = false;
+          if (stageEl.style.height) stageEl.style.height = "";
+          return;
+        }
+        controls.enableZoom = true;
+        const camera = instance.camera();
+        const dist = camera?.position?.length?.() ?? BASE_DIST;
+        const zoomProgress = Math.max(0, Math.min(1, (BASE_DIST - dist) / (BASE_DIST - MIN_DIST)));
+        const nextHeight = Math.round(BASE_HEIGHT + zoomProgress * (MAX_HEIGHT - BASE_HEIGHT));
+        if (Math.abs(nextHeight - lastAppliedHeight) >= 2) {
+          lastAppliedHeight = nextHeight;
+          stageEl.style.height = `${nextHeight}px`;
+          syncSize();
+        }
+      };
+
+      const onControlChange = () => {
+        if (rafId) return;
+        rafId = window.requestAnimationFrame(syncStageHeightFromZoom);
+      };
+      const onWindowResize = () => {
+        controls.enableZoom = !isMobileViewport();
+        if (isMobileViewport() && stageRef.current) {
+          stageRef.current.style.height = "";
+        }
+        syncSize();
+      };
+
+      controls.addEventListener("change", onControlChange);
+      window.addEventListener("resize", onWindowResize);
       syncSize();
       const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncSize) : null;
       ro?.observe(host);
 
       return () => {
         disposed = true;
+        if (rafId) window.cancelAnimationFrame(rafId);
+        controls.removeEventListener("change", onControlChange);
+        window.removeEventListener("resize", onWindowResize);
         ro?.disconnect();
         globeRef.current = null;
         try { instance?._destructor(); } catch { /* ignore */ }
@@ -172,13 +227,29 @@ export function ProbeGlobeShowcase({
     const g = globeRef.current;
     if (!g) return;
     g.ringsData(clusters);
-    const markerItems = clusters.map((c) => ({
-      ...c,
-      flagSrc: flagUrls[c.geo.countryCode] || "",
-    }));
+    const hasHK = clusters.some((c) => c.geo.code === "HKG");
+    const hasTW = clusters.some((c) => c.geo.code === "TPE");
+    const markerItems = clusters.map((c) => {
+      // Gentle cartographic de-collision when both HK & TW are present so flags never touch
+      let pinLat = c.geo.lat;
+      let pinLng = c.geo.lng;
+      if (hasHK && hasTW && c.geo.code === "HKG") {
+        pinLat -= 1.2;
+        pinLng -= 1.8;
+      } else if (hasHK && hasTW && c.geo.code === "TPE") {
+        pinLat += 1.0;
+        pinLng += 1.8;
+      }
+      return {
+        ...c,
+        pinLat,
+        pinLng,
+        flagSrc: flagUrls[c.geo.countryCode] || "",
+      };
+    });
     g.htmlElementsData(markerItems)
-      .htmlLat((d: object) => (d as ProbeCityCluster).geo.lat)
-      .htmlLng((d: object) => (d as ProbeCityCluster).geo.lng)
+      .htmlLat((d: object) => (d as { pinLat: number }).pinLat)
+      .htmlLng((d: object) => (d as { pinLng: number }).pinLng)
       .htmlAltitude(0.02)
       .htmlElement((d: object) => {
         const c = d as ProbeCityCluster & { flagSrc: string };
@@ -194,7 +265,7 @@ export function ProbeGlobeShowcase({
           const flagHtml = src
             ? `<img class="pg-marker-flag" src="${src}" alt="${c.geo.countryCode}" />`
             : `<span class="pg-marker-code">${c.geo.countryCode || c.geo.code}</span>`;
-          el.innerHTML = `<i class="pg-dot"></i>${flagHtml}${c.items.length > 1 ? `<em>${c.items.length}</em>` : ""}`;
+          el.innerHTML = `${flagHtml}${c.items.length > 1 ? `<em>${c.items.length}</em>` : ""}`;
         };
         renderContent(c.flagSrc);
         if (!c.flagSrc && c.geo.countryCode) {
@@ -214,7 +285,7 @@ export function ProbeGlobeShowcase({
 
   return (
     <section className="pg-card" aria-label="全球服务器分布地球">
-      <div className="pg-stage">
+      <div ref={stageRef} className="pg-stage">
         {webglReady ? (
           <div ref={hostRef} className="pg-canvas" />
         ) : (

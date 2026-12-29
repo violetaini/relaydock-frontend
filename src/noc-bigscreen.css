@@ -259,83 +259,76 @@
   backdrop-filter: blur(4px);
 }
 
-/* 3D Globe HTML Flag Markers */
+/* 3D Globe Ultra-Sleek Mini-Flag Pins */
 .noc-city-marker {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(17, 22, 20, 0.84);
-  backdrop-filter: blur(8px);
-  color: #f3f7f5;
-  font-size: 11px;
-  font-weight: 650;
-  white-space: nowrap;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
   cursor: pointer;
   pointer-events: auto;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4);
-  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.72));
+  transition: transform 0.16s ease, filter 0.16s ease;
 }
 
 .noc-city-flag {
   display: block;
-  width: 20px;
-  height: 14px;
-  border-radius: 2px;
+  width: 22px;
+  height: 15px;
+  border-radius: 3px;
   object-fit: cover;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+  box-shadow: 0 0 0 1.5px rgba(103, 197, 145, 0.85);
 }
 
-.noc-city-code {
-  font-size: 10.5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+.noc-city-marker.is-trace .noc-city-flag,
+.noc-city-marker.is-selected .noc-city-flag {
+  box-shadow: 0 0 0 2px #ef936f;
+}
+
+.noc-city-marker.is-down .noc-city-flag {
+  box-shadow: 0 0 0 1.5px rgba(239, 137, 144, 0.92);
+  filter: grayscale(0.45);
 }
 
 .noc-city-marker:hover,
 .noc-city-marker.is-selected {
-  transform: scale(1.08);
-  border-color: var(--accent, #ef936f);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--accent, #ef936f) 48%, transparent);
+  transform: scale(1.18);
+  filter: drop-shadow(0 0 10px rgba(239, 147, 111, 0.75));
 }
 
-.noc-city-marker.is-trace {
-  border-color: var(--accent, #ef936f);
-  background: rgba(45, 28, 22, 0.9);
-  color: #fde9df;
-}
-
-.noc-city-marker.is-down {
-  border-color: rgba(239, 137, 144, 0.65);
-  color: #fecaca;
-}
-
-.noc-city-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #67c591;
-  box-shadow: 0 0 6px #67c591;
-}
-
-.noc-city-marker.is-trace .noc-city-dot {
-  background: #ef936f;
-  box-shadow: 0 0 7px #ef936f;
-}
-
-.noc-city-marker.is-down .noc-city-dot {
-  background: #ef8990;
-  box-shadow: 0 0 6px #ef8990;
+.noc-city-code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(17, 22, 20, 0.9);
+  color: #f3f7f5;
+  font-size: 9.5px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  box-shadow: 0 0 0 1px rgba(103, 197, 145, 0.7);
 }
 
 .noc-city-marker em {
+  position: absolute;
+  top: -6px;
+  right: -7px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-style: normal;
-  padding: 0 5px;
   border-radius: 999px;
-  background: rgba(239, 147, 111, 0.25);
+  background: #141a18;
+  border: 1px solid rgba(239, 147, 111, 0.82);
   color: #fbd3c2;
-  font-size: 10px;
+  font-size: 9px;
+  font-weight: 750;
+  line-height: 1;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
@@ -1151,16 +1144,17 @@
   .noc-region-pills button { padding: 4px 7px; font-size: 11px; }
   .noc-tool-btn { padding: 4px 7px; font-size: 11px; gap: 4px; }
 
-  .noc-city-marker {
-    padding: 2px 5px;
-    gap: 3px;
-    font-size: 10px;
-  }
   .noc-city-flag {
-    width: 17px;
+    width: 18px;
     height: 12px;
   }
-  .noc-city-dot { width: 5px; height: 5px; }
+  .noc-city-marker em {
+    top: -5px;
+    right: -6px;
+    min-width: 12px;
+    height: 12px;
+    font-size: 8.5px;
+  }
 
   .noc-stage { min-height: 0; }
 
@@ -1168,6 +1162,11 @@
     min-height: 300px;
     height: 42vh;
     max-height: 380px;
+  }
+
+  .noc-globe-canvas,
+  .noc-globe-canvas canvas {
+    touch-action: pan-y;
   }
 
   .noc-hud-panel,

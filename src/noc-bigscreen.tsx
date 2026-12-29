@@ -455,11 +455,15 @@ export function NocBigScreenPage({
         .ringPropagationSpeed(1.8)
         .ringRepeatPeriod(1100);
 
+      const isMobileViewport = () =>
+        window.innerWidth <= 720 || (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
       const controls = instance.controls();
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
-      controls.minDistance = 135;
-      controls.maxDistance = 460;
+      controls.enablePan = false;
+      controls.enableZoom = !isMobileViewport();
+      controls.minDistance = 165;
+      controls.maxDistance = 420;
       controls.autoRotate = autoRotate;
       controls.autoRotateSpeed = 0.45;
 
@@ -529,13 +533,28 @@ export function NocBigScreenPage({
     if (!g) return;
     g.arcsData(arcs);
     g.ringsData(clusters.filter((c) => c.onlineCount > 0 || c.inActiveTrace));
-    const markerItems = clusters.map((c) => ({
-      ...c,
-      flagSrc: flagUrls[c.geo.countryCode] || "",
-    }));
+    const hasHK = clusters.some((c) => c.geo.code === "HKG");
+    const hasTW = clusters.some((c) => c.geo.code === "TPE");
+    const markerItems = clusters.map((c) => {
+      let pinLat = c.geo.lat;
+      let pinLng = c.geo.lng;
+      if (hasHK && hasTW && c.geo.code === "HKG") {
+        pinLat -= 1.2;
+        pinLng -= 1.8;
+      } else if (hasHK && hasTW && c.geo.code === "TPE") {
+        pinLat += 1.0;
+        pinLng += 1.8;
+      }
+      return {
+        ...c,
+        pinLat,
+        pinLng,
+        flagSrc: flagUrls[c.geo.countryCode] || "",
+      };
+    });
     g.htmlElementsData(markerItems)
-      .htmlLat((d: object) => (d as CityCluster).geo.lat)
-      .htmlLng((d: object) => (d as CityCluster).geo.lng)
+      .htmlLat((d: object) => (d as { pinLat: number }).pinLat)
+      .htmlLng((d: object) => (d as { pinLng: number }).pinLng)
       .htmlAltitude(0.02)
       .htmlElement((d: object) => {
         const c = d as CityCluster & { flagSrc: string };
@@ -551,7 +570,7 @@ export function NocBigScreenPage({
           const flagHtml = src
             ? `<img class="noc-city-flag" src="${src}" alt="${c.geo.countryCode}" />`
             : `<span class="noc-city-code">${c.geo.countryCode || c.geo.code}</span>`;
-          el.innerHTML = `<i class="noc-city-dot"></i>${flagHtml}${c.servers.length > 1 ? `<em>${c.servers.length}</em>` : ""}`;
+          el.innerHTML = `${flagHtml}${c.servers.length > 1 ? `<em>${c.servers.length}</em>` : ""}`;
         };
         renderContent(c.flagSrc);
         if (!c.flagSrc && c.geo.countryCode) {

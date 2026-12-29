@@ -1785,10 +1785,21 @@ describe("P0-P1 lowest_latency strategy and 3-state diagnostic strip", () => {
             server_id: 11,
             strategy: "lowest_latency",
             target_health: [
-              { host: "188.253.6.193", port: 51812, priority: 0, healthy: true, selected: true, latency_ms: 13.4 },
-              { host: "191.223.209.227", port: 51812, priority: 1, healthy: true, selected: false, latency_ms: 28.2 },
+              { host: "188.253.6.193", port: 51812, priority: 0, healthy: true, selected: true, latency_ms: 13.4, jitter_ms: 1.2, loss_pct: 0, quality_index: 95 },
+              { host: "191.223.209.227", port: 51812, priority: 1, healthy: true, selected: false, latency_ms: 28.2, jitter_ms: 3.0, loss_pct: 0, quality_index: 88 },
             ],
           }],
+          global_route: {
+            enabled: true,
+            multi_hop: true,
+            formula: "综合指数 = 延迟(55%) + 稳定性(45%)",
+            optimal_key: "1->3->5",
+            selected_key: "1->3->5",
+            paths: [
+              { key: "1->3->5", node_names: ["Oracle SJC", "BOIL HKT", "Bestvm TW"], server_ids: [1, 3, 5], total_rtt_ms: 255, total_jitter_ms: 4.5, total_loss_pct: 0, total_cost: 261.75, quality_index: 67, healthy: true, optimal: true, active: true, ecmp_accelerated: true },
+              { key: "1->2->5", node_names: ["Oracle SJC", "DDPS JP", "Bestvm TW"], server_ids: [1, 2, 5], total_rtt_ms: 405, total_jitter_ms: 11.0, total_loss_pct: 0, total_cost: 421.5, quality_index: 52, healthy: true, optimal: false, active: false },
+            ],
+          },
         } as T;
       }
       throw new Error(`unexpected GET ${path}`);
@@ -1816,7 +1827,12 @@ describe("P0-P1 lowest_latency strategy and 3-state diagnostic strip", () => {
     expect(within(strip).getByText("业务流量状态")).toBeInTheDocument();
     expect(within(strip).getByText("活跃 · 3")).toBeInTheDocument();
     expect(within(strip).getByText(/累计 42 次连接/)).toBeInTheDocument();
-    expect(await screen.findByText(/188\.253\.6\.193:51812 · 13 ms · 承载中/)).toBeInTheDocument();
-    expect(screen.getByText(/191\.223\.209\.227:51812 · 28 ms · 健康待命/)).toBeInTheDocument();
+    expect(await screen.findByText(/188\.253\.6\.193:51812 · 13 ms · 指数 95 · 承载中/)).toBeInTheDocument();
+    expect(screen.getByText(/191\.223\.209\.227:51812 · 28 ms · 指数 88 · 健康待命/)).toBeInTheDocument();
+    const globalSection = await screen.findByLabelText("全局 DAG 最优路径与综合指数");
+    expect(within(globalSection).getByText("Oracle SJC ➔ BOIL HKT ➔ Bestvm TW")).toBeInTheDocument();
+    expect(within(globalSection).getByText("Oracle SJC ➔ DDPS JP ➔ Bestvm TW")).toBeInTheDocument();
+    expect(within(globalSection).getByText("67")).toBeInTheDocument();
+    expect(within(globalSection).getByText("最优 · 承载")).toBeInTheDocument();
   });
 });

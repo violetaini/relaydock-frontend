@@ -2816,3 +2816,85 @@
     gap: 8px;
   }
 }
+
+/* Global DAG optimal path & composite quality index table */
+.fm-global-route-section {
+  margin-top: 2px;
+}
+
+.fm-global-route-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 6px;
+}
+
+.fm-global-route-head h4 {
+  margin: 0;
+}
+
+.fm-global-route-head small {
+  font-size: 11.5px;
+}
+
+.fm-global-route-table {
+  min-width: 580px !important;
+}
+
+.fm-global-route-table .fm-diag-col-status {
+  width: 112px;
+}
+
+.fm-global-route-table tbody tr.is-optimal-path td {
+  background: color-mix(in srgb, var(--green, #2e9e6b) 7%, transparent);
+}
+
+.fm-global-path-chain {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.fm-quality-meter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  min-width: 86px;
+}
+
+.fm-quality-score {
+  font-size: 12.5px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  min-width: 24px;
+  text-align: right;
+}
+
+.fm-quality-score.is-good { color: #4ade80; }
+.fm-quality-score.is-info { color: #38bdf8; }
+.fm-quality-score.is-warn { color: #fbbf24; }
+.fm-quality-score.is-bad { color: #f87171; }
+
+.fm-quality-bar {
+  display: inline-block;
+  width: 52px;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 75%, transparent);
+  overflow: hidden;
+}
+
+.fm-quality-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.fm-quality-bar i.is-good { background: #22c55e; }
+.fm-quality-bar i.is-info { background: #38bdf8; }
+.fm-quality-bar i.is-warn { background: #f59e0b; }
+.fm-quality-bar i.is-bad { background: #ef4444; }

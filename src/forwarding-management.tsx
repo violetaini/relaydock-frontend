@@ -1817,7 +1817,7 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
                   <button type="button" className={group.strategy === "round_robin" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "round_robin" } : g))}>负载均衡</button>
                   <button type="button" className={group.strategy === "lowest_latency" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "lowest_latency" } : g))}>最低延迟优选</button>
                 </span>
-                <small className="fm-strategy-hint">{group.strategy === "round_robin" ? "新连接按权重分发到健康成员，故障成员自动摘除。" : group.strategy === "lowest_latency" ? "实时测速并自动切至最低延迟健康成员（15 ms 防抖容差），故障秒级切换。" : "优先走第一台，故障时秒级切到下一台，恢复后回切。"}</small>
+                <small className="fm-strategy-hint">{group.strategy === "round_robin" ? "新连接按权重分发到健康成员，故障成员自动摘除。" : group.strategy === "lowest_latency" ? "按延迟+稳定性综合指数（ECMP快档/抖动/丢包）优选，15 ms 防抖容差；多跳自动启用全局 DAG 最优路径。" : "优先走第一台，故障时秒级切到下一台，恢复后回切。"}</small>
                 </div>}
                 {group.members.map((member, memberIndex) => {
                   const server = eligible.find((sv) => sv.id === member.serverID);
@@ -2903,8 +2903,57 @@ export interface MemberHealthHop {
   listen_port?: number;
   healthy?: boolean;
   strategy?: string;
-  target_health?: Array<{ host: string; port: number; priority: number; healthy: boolean; selected?: boolean; latency_ms?: number }>;
+  target_health?: Array<{
+    host: string;
+    port: number;
+    priority: number;
+    healthy: boolean;
+    selected?: boolean;
+    latency_ms?: number;
+    jitter_ms?: number;
+    loss_pct?: number;
+    score_cost?: number;
+    quality_index?: number;
+    ecmp_fast_ms?: number;
+  }>;
   error?: string;
+}
+
+interface GlobalRoutePath {
+  key: string;
+  node_names: string[];
+  server_ids: number[];
+  entry_server_id?: number;
+  target_host?: string;
+  target_port?: number;
+  total_rtt_ms: number;
+  total_jitter_ms: number;
+  total_loss_pct: number;
+  total_load_cost?: number;
+  total_cost: number;
+  quality_index: number;
+  healthy: boolean;
+  optimal: boolean;
+  active: boolean;
+  ecmp_accelerated?: boolean;
+}
+
+interface GlobalRouteSnapshot {
+  enabled: boolean;
+  multi_hop: boolean;
+  formula?: string;
+  evaluated_at?: string;
+  selected_key?: string;
+  optimal_key?: string;
+  paths?: GlobalRoutePath[];
+}
+
+function qualityIndexTone(score: number, healthy: boolean): "good" | "info" | "warn" | "bad" {
+  if (!healthy) return "bad";
+  if (score >= 80) return "good";
+  if (score >= 60) return "info";
+  if (score >= 40) return "warn";
+  return "bad";
 }
 
 function ForwardDiagnosticDialog({
@@ -2923,6 +2972,7 @@ function ForwardDiagnosticDialog({
   onRecheck: () => void;
 }) {
   const [memberHealth, setMemberHealth] = useState<MemberHealthHop[]>([]);
+  const [globalRoute, setGlobalRoute] = useState<GlobalRouteSnapshot | null>(null);
   const hasSourcePortECMP = (forward.source_port_ecmp_mode || "auto") !== "off";
   const [spStatus, setSpStatus] = useState<SourcePortECMPStatus | null>(null);
   const [spDiagnostics, setSpDiagnostics] = useState<SourcePortEntryDiag[]>([]);
@@ -2947,22 +2997,27 @@ function ForwardDiagnosticDialog({
     }
   }, [admin, forward, hasSourcePortECMP]);
 
+  const loadMemberHealth = useCallback(async () => {
+    const id = encodeURIComponent(String(resourceID(forward)));
+    const scopes = admin ? ["admin", "user"] : ["user", "admin"];
+    for (const scope of scopes) {
+      try {
+        const res = await api.get<{ hops?: MemberHealthHop[]; global_route?: GlobalRouteSnapshot }>(`/api/${scope}/forwards/${id}/member-health`);
+        if (Array.isArray(res.hops) && res.hops.length) {
+          setMemberHealth(res.hops);
+          setGlobalRoute(res.global_route ?? null);
+          return;
+        }
+      } catch { /* try next scope */ }
+    }
+  }, [admin, forward]);
+
   useEffect(() => {
     void loadSourcePortStatus();
   }, [loadSourcePortStatus]);
   useEffect(() => {
-    let cancelled = false;
-    const id = encodeURIComponent(String(resourceID(forward)));
-    (async () => {
-      for (const scope of ["admin", "user"]) {
-        try {
-          const res = await api.get<{ hops?: MemberHealthHop[] }>(`/api/${scope}/forwards/${id}/member-health`);
-          if (!cancelled && Array.isArray(res.hops) && res.hops.length) { setMemberHealth(res.hops); return; }
-        } catch { /* try next scope */ }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [forward]);
+    void loadMemberHealth();
+  }, [loadMemberHealth]);
   const isHealthy = health?.success && health.status === "healthy";
   const isDegraded = health?.success && health.status === "degraded";
   const isError = health?.status === "error";
@@ -3140,14 +3195,91 @@ function ForwardDiagnosticDialog({
                   ? `入口成员 ${hop.member_index + 1}${hop.server_name ? ` · ${hop.server_name}` : ""}（双活）`
                   : `第 ${hop.position + 1} 跳 · ${strategyLabel((hop.strategy as TunnelHopStrategy) || "failover")}`}</strong>
                 <span className="fm-member-health-members">
-                  {(hop.target_health?.length ? hop.target_health : [{ host: hop.host || entries[hop.member_index]?.host || "", port: hop.listen_port || entries[hop.member_index]?.port || 0, priority: hop.member_index, healthy: hop.healthy !== false }]).filter((t) => t.host).map((t) => (
-                    <span key={`${t.host}:${t.port}`} className={`fm-member-chip ${t.healthy ? "is-healthy" : "is-down"} ${t.selected ? "is-selected" : ""}`} title={`${t.host}:${t.port}`}>
-                      {t.host}:{t.port}{t.healthy && t.latency_ms && t.latency_ms > 0 ? ` · ${Math.round(t.latency_ms)} ms` : ""} · {t.healthy ? (hop.position === 0 ? "健康" : t.selected ? "承载中" : "健康待命") : "故障"}
+                  {(hop.target_health?.length ? hop.target_health : [{ host: hop.host || entries[hop.member_index]?.host || "", port: hop.listen_port || entries[hop.member_index]?.port || 0, priority: hop.member_index, healthy: hop.healthy !== false }]).filter((t) => t.host).map((t) => {
+                    const chipTitle = [
+                      `${t.host}:${t.port}`,
+                      t.latency_ms && t.latency_ms > 0 ? `有效延迟 ${t.latency_ms.toFixed(1)} ms` : "",
+                      t.ecmp_fast_ms && t.ecmp_fast_ms > 0 ? `ECMP快档 ${t.ecmp_fast_ms.toFixed(1)} ms` : "",
+                      t.jitter_ms && t.jitter_ms > 0 ? `抖动 ±${t.jitter_ms.toFixed(1)} ms` : "",
+                      t.loss_pct && t.loss_pct > 0 ? `丢包 ${t.loss_pct.toFixed(1)}%` : "",
+                      t.quality_index && t.quality_index > 0 ? `综合指数 ${t.quality_index}/100` : "",
+                    ].filter(Boolean).join(" · ");
+                    return (
+                    <span key={`${t.host}:${t.port}`} className={`fm-member-chip ${t.healthy ? "is-healthy" : "is-down"} ${t.selected ? "is-selected" : ""}`} title={chipTitle}>
+                      {t.host}:{t.port}{t.healthy && t.latency_ms && t.latency_ms > 0 ? ` · ${Math.round(t.latency_ms)} ms` : ""}{t.healthy && t.quality_index && t.quality_index > 0 ? ` · 指数 ${t.quality_index}` : ""} · {t.healthy ? (hop.position === 0 ? "健康" : t.selected ? "承载中" : "健康待命") : "故障"}
                     </span>
-                  ))}
+                    );
+                  })}
                 </span>
               </div>
             ))}
+          </div>
+        ) : null}
+
+        {globalRoute?.enabled && globalRoute.paths && globalRoute.paths.length > 1 ? (
+          <div className="fm-diag-breakdown fm-global-route-section" aria-label="全局 DAG 最优路径与综合指数">
+            <div className="fm-global-route-head">
+              <h4>{globalRoute.multi_hop ? "全局 DAG 最优路径与综合指数" : "候选路径综合优选指数"}</h4>
+              <small className="muted" title={globalRoute.formula || undefined}>
+                延迟 55% + 稳定性 45%（抖动 / 丢包 / ECMP 快档）
+              </small>
+            </div>
+            <div className="fm-diag-table-wrap">
+              <table className="fm-diag-table fm-global-route-table">
+                <thead>
+                  <tr>
+                    <th>候选完整路径</th>
+                    <th className="fm-diag-num">总延迟 / 抖动</th>
+                    <th className="fm-diag-num">丢包率</th>
+                    <th className="fm-diag-num">综合指数</th>
+                    <th className="fm-diag-col-status">状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {globalRoute.paths.map((p) => {
+                    const tone = qualityIndexTone(p.quality_index, p.healthy);
+                    return (
+                      <tr key={p.key} className={p.optimal ? "is-optimal-path" : ""}>
+                        <td className="fm-diag-cell-main">
+                          <div className="fm-global-path-chain" title={p.node_names.join(" ➔ ")}>
+                            <strong>{p.node_names.join(" ➔ ")}</strong>
+                            {p.ecmp_accelerated ? <span className="fm-mp-badge is-sp">ECMP</span> : null}
+                          </div>
+                        </td>
+                        <td className="fm-diag-num">
+                          <span>{Math.round(p.total_rtt_ms)} ms</span>
+                          <small className="fm-cell-note">±{p.total_jitter_ms.toFixed(1)} ms</small>
+                        </td>
+                        <td className="fm-diag-num">
+                          <span className={p.total_loss_pct > 0 ? "text-danger" : ""}>{p.total_loss_pct.toFixed(1)}%</span>
+                        </td>
+                        <td className="fm-diag-num">
+                          <div className="fm-quality-meter" title={`总代价值 ${p.total_cost.toFixed(1)}（越低越优）`}>
+                            <span className={`fm-quality-score is-${tone}`}>{p.healthy ? p.quality_index : 0}</span>
+                            <span className="fm-quality-bar">
+                              <i className={`is-${tone}`} style={{ width: `${p.healthy ? Math.max(4, Math.min(100, p.quality_index)) : 0}%` }} />
+                            </span>
+                          </div>
+                        </td>
+                        <td className="fm-diag-col-status fm-diag-nowrap">
+                          {!p.healthy ? (
+                            <Badge tone="bad">故障</Badge>
+                          ) : p.optimal && p.active ? (
+                            <Badge tone="good">最优 · 承载</Badge>
+                          ) : p.optimal ? (
+                            <Badge tone="good">全局最优</Badge>
+                          ) : p.active ? (
+                            <Badge tone="info">当前承载</Badge>
+                          ) : (
+                            <Badge tone="neutral">备选</Badge>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : null}
 
@@ -3399,7 +3531,7 @@ function ForwardDiagnosticDialog({
 
         <div className="dialog-actions">
           <Button variant="secondary" onClick={onClose}>关闭</Button>
-          <Button disabled={health?.loading} onClick={() => { onRecheck(); if (hasSourcePortECMP) { void loadSourcePortStatus(); } }}>
+          <Button disabled={health?.loading} onClick={() => { onRecheck(); void loadMemberHealth(); if (hasSourcePortECMP) { void loadSourcePortStatus(); } }}>
             {health?.loading ? <Spinner label="" /> : <RefreshCw size={15} />}
             <span>重新检测</span>
           </Button>

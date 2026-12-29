@@ -27,6 +27,11 @@
   background: transparent !important;
 }
 
+/* Transparent vertical-scroll shields on mobile flanking the 3D Earth sphere */
+.pg-scroll-gutter {
+  display: none;
+}
+
 /* Auto-rotate chip merged into the 运行节点 row */
 .pg-rotate-chip {
   display: inline-flex;
@@ -192,6 +197,7 @@
 .pg-dock-city {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 6px;
   padding-right: 8px;
   border-right: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
@@ -210,6 +216,8 @@
 .pg-dock-servers {
   display: inline-flex;
   align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
   gap: 5px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -243,6 +251,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   padding: 2px;
   border: 0;
   background: transparent;
@@ -281,16 +290,30 @@
 @media (max-width: 720px) {
   .pg-card {
     margin-top: -8px;
-    margin-bottom: 2px;
+    margin-bottom: 10px;
   }
 
   .pg-stage {
     height: 290px !important;
   }
 
-  .pg-canvas,
-  .pg-canvas canvas {
+  /* On mobile, let blank left/right areas beside the sphere scroll the page natively */
+  .pg-scroll-gutter {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: var(--pg-side-gutter, 0px);
+    z-index: 4;
+    pointer-events: auto;
     touch-action: pan-y;
+    background: transparent;
+  }
+  .pg-scroll-gutter.is-left {
+    left: 0;
+  }
+  .pg-scroll-gutter.is-right {
+    right: 0;
   }
 
   .pg-marker-flag {
@@ -305,9 +328,30 @@
     font-size: 8.5px;
   }
 
+  /* Normal-flow dock below the globe on mobile so it never overlaps 运行节点 or clips items */
   .pg-selected-dock {
-    bottom: 4px;
-    padding: 5px 8px;
-    gap: 6px;
+    position: relative;
+    left: auto;
+    bottom: auto;
+    transform: none;
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    margin: 6px 0 4px;
+    padding: 6px 10px;
+    gap: 8px;
+    box-sizing: border-box;
+  }
+
+  .pg-dock-servers {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-right: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pg-dock-close {
+    min-width: 22px;
+    min-height: 22px;
   }
 }

@@ -607,7 +607,10 @@ export async function raceHitokotoQuotes(apiUrl: string): Promise<HitokotoQuote>
 function ProbeHitokotoBar({ apiUrl }: { apiUrl: string }) {
   const builtinIndex = useRef(Math.floor(Math.random() * BUILTIN_HITOKOTO_QUOTES.length));
   const loadSeq = useRef(0);
+  const viewportRef = useRef<HTMLSpanElement | null>(null);
+  const trackRef = useRef<HTMLSpanElement | null>(null);
   const [quote, setQuote] = useState<HitokotoQuote>(() => BUILTIN_HITOKOTO_QUOTES[builtinIndex.current]);
+  const [overflowPx, setOverflowPx] = useState(0);
   const load = () => {
     const seq = ++loadSeq.current;
     raceHitokotoQuotes(apiUrl).then(
@@ -620,9 +623,47 @@ function ProbeHitokotoBar({ apiUrl }: { apiUrl: string }) {
     );
   };
   useEffect(load, [apiUrl]);
+  useEffect(() => {
+    const measure = () => {
+      const viewport = viewportRef.current;
+      const track = trackRef.current;
+      if (!viewport || !track) return;
+      const diff = Math.ceil(track.scrollWidth - viewport.clientWidth);
+      setOverflowPx(diff > 2 ? diff : 0);
+    };
+    measure();
+    const raf = window.requestAnimationFrame(measure);
+    window.addEventListener("resize", measure);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (viewportRef.current) ro?.observe(viewportRef.current);
+    if (trackRef.current) ro?.observe(trackRef.current);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", measure);
+      ro?.disconnect();
+    };
+  }, [quote.text, quote.from]);
+  const durationSeconds = Math.max(6, Math.min(20, 4.5 + overflowPx / 18));
   return (
     <button type="button" className="public-probe-hitokoto" title="点击换一句" onClick={load}>
-      {quote.text}{quote.from ? <span> —— 《{quote.from}》</span> : null}
+      <span ref={viewportRef} className={`public-probe-hitokoto-viewport${overflowPx > 0 ? " is-overflowing" : ""}`}>
+        <span
+          key={`${quote.text}|${quote.from}`}
+          ref={trackRef}
+          className="public-probe-hitokoto-track"
+          style={
+            overflowPx > 0
+              ? ({
+                  "--hitokoto-offset": `-${overflowPx}px`,
+                  "--hitokoto-duration": `${durationSeconds.toFixed(1)}s`,
+                } as CSSProperties)
+              : undefined
+          }
+        >
+          {quote.text}
+          {quote.from ? <span className="public-probe-hitokoto-from"> —— 《{quote.from}》</span> : null}
+        </span>
+      </span>
     </button>
   );
 }

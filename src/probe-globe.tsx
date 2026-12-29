@@ -155,8 +155,36 @@ export function ProbeGlobeShowcase({
       globeRef.current = instance;
       setWebglReady(true);
 
+      // Ensure CSS2D HTML flag overlay stacks above mobile side scroll gutters
+      for (const child of host.querySelectorAll<HTMLElement>(".scene-container > div")) {
+        if (!child.classList.contains("scene-nav-info")) {
+          child.style.zIndex = "10";
+        }
+      }
+
       let lastAppliedHeight = BASE_HEIGHT;
       let rafId = 0;
+
+      const updateMobileScrollGutters = () => {
+        if (disposed || !instance || !host) return;
+        const stageEl = stageRef.current;
+        if (!stageEl) return;
+        if (!isMobileViewport()) {
+          stageEl.style.removeProperty("--pg-side-gutter");
+          return;
+        }
+        const rect = host.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const camera = instance.camera() as { position?: { length?: () => number }; fov?: number };
+        const dist = camera?.position?.length?.() ?? 325;
+        const fovRad = ((camera?.fov ?? 50) * Math.PI) / 180;
+        const radius = typeof instance.getGlobeRadius === "function" ? instance.getGlobeRadius() : 100;
+        const tanHalfFov = Math.tan(fovRad / 2);
+        const sinHalf = dist > radius ? radius / Math.sqrt(dist * dist - radius * radius) : 1;
+        const spherePx = (rect.height / 2) * (sinHalf / tanHalfFov);
+        const gutter = Math.max(0, Math.floor(rect.width / 2 - spherePx - 2));
+        stageEl.style.setProperty("--pg-side-gutter", `${gutter}px`);
+      };
 
       const syncSize = () => {
         if (disposed || !instance || !host) return;
@@ -164,6 +192,7 @@ export function ProbeGlobeShowcase({
         if (rect.width > 0 && rect.height > 0) {
           instance.width(rect.width).height(rect.height);
         }
+        updateMobileScrollGutters();
       };
 
       const syncStageHeightFromZoom = () => {
@@ -174,6 +203,7 @@ export function ProbeGlobeShowcase({
         if (isMobileViewport()) {
           controls.enableZoom = false;
           if (stageEl.style.height) stageEl.style.height = "";
+          updateMobileScrollGutters();
           return;
         }
         controls.enableZoom = true;
@@ -340,7 +370,11 @@ export function ProbeGlobeShowcase({
     <section className="pg-card" aria-label="全球服务器分布地球">
       <div ref={stageRef} className="pg-stage">
         {webglReady ? (
-          <div ref={hostRef} className="pg-canvas" />
+          <>
+            <div ref={hostRef} className="pg-canvas" />
+            <div className="pg-scroll-gutter is-left" aria-hidden="true" />
+            <div className="pg-scroll-gutter is-right" aria-hidden="true" />
+          </>
         ) : (
           <div className="pg-fallback">
             {clusters.map((c) => (
@@ -357,37 +391,37 @@ export function ProbeGlobeShowcase({
             ))}
           </div>
         )}
-
-        {selectedCluster ? (
-          <div className="pg-selected-dock">
-            <div className="pg-dock-city">
-              <CountryFlag countryCode={selectedCluster.geo.countryCode} className="pg-flag" />
-              <strong>{selectedCluster.geo.city}</strong>
-            </div>
-            <div className="pg-dock-servers">
-              {selectedCluster.items.map(({ server, index, label }) => (
-                <button
-                  key={server.monitoring_key || `${label}-${index}`}
-                  type="button"
-                  className={`pg-dock-srv ${server.online ? "is-on" : "is-off"}`}
-                  onClick={() => onSelectServer?.(server, index)}
-                >
-                  <i />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="pg-dock-close"
-              aria-label="关闭节点提示"
-              onClick={() => setSelectedCityKey("", null)}
-            >
-              <X size={13} />
-            </button>
-          </div>
-        ) : null}
       </div>
+
+      {selectedCluster ? (
+        <div className="pg-selected-dock">
+          <div className="pg-dock-city">
+            <CountryFlag countryCode={selectedCluster.geo.countryCode} className="pg-flag" />
+            <strong>{selectedCluster.geo.city}</strong>
+          </div>
+          <div className="pg-dock-servers">
+            {selectedCluster.items.map(({ server, index, label }) => (
+              <button
+                key={server.monitoring_key || `${label}-${index}`}
+                type="button"
+                className={`pg-dock-srv ${server.online ? "is-on" : "is-off"}`}
+                onClick={() => onSelectServer?.(server, index)}
+              >
+                <i />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="pg-dock-close"
+            aria-label="关闭节点提示"
+            onClick={() => setSelectedCityKey("", null)}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

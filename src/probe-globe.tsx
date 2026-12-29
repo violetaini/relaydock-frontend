@@ -4,7 +4,7 @@ import GlobeFactory from "globe.gl";
 import earthNightUrl from "./assets/globe/earth-night.jpg";
 import earthTopologyUrl from "./assets/globe/earth-topology.png";
 import { CountryFlag, loadCountryFlagUrl } from "./country-flag";
-import { REGION_CAMERA, resolveServerGeo, type GeoLocation } from "./noc-geo";
+import { REGION_CAMERA, resolveProbeServerGeo, type GeoLocation } from "./noc-geo";
 import type { PublicProbeServer } from "./auth-screens";
 import "./probe-globe.css";
 
@@ -15,47 +15,60 @@ interface ProbeCityCluster {
   onlineCount: number;
 }
 
+export interface ProbeGlobeCitySelection {
+  key: string;
+  city: string;
+  countryCode: string;
+}
+
 export function ProbeGlobeShowcase({
   servers,
   showName,
   autoRotate = true,
+  selectedCityKey: controlledCityKey,
+  onSelectCity,
   onAutoRotateChange,
   onSelectServer,
 }: {
   servers: PublicProbeServer[];
   showName: boolean;
   autoRotate?: boolean;
+  selectedCityKey?: string;
+  onSelectCity?: (city: ProbeGlobeCitySelection | null) => void;
   onAutoRotateChange?: (next: boolean) => void;
   onSelectServer?: (server: PublicProbeServer, index: number) => void;
 }) {
-  const [selectedCityKey, setSelectedCityKey] = useState("");
+  const [internalCityKey, setInternalCityKey] = useState("");
+  const selectedCityKey = controlledCityKey !== undefined ? controlledCityKey : internalCityKey;
+  const setSelectedCityKey = useCallback((nextKey: string, cluster?: ProbeCityCluster | null) => {
+    if (controlledCityKey === undefined) setInternalCityKey(nextKey);
+    if (onSelectCity) {
+      onSelectCity(nextKey && cluster ? { key: nextKey, city: cluster.geo.city, countryCode: cluster.geo.countryCode } : null);
+    }
+  }, [controlledCityKey, onSelectCity]);
+
   const [webglReady, setWebglReady] = useState(true);
   const [flagUrls, setFlagUrls] = useState<Record<string, string>>({});
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const globeRef = useRef<InstanceType<typeof GlobeFactory> | null>(null);
+  const markerElsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const focusClusterRef = useRef<(cluster: ProbeCityCluster) => void>(() => {});
 
   const clusters = useMemo<ProbeCityCluster[]>(() => {
     const map = new Map<string, ProbeCityCluster>();
     servers.forEach((srv, idx) => {
-      const label = showName && srv.name ? srv.name : `服务器 #${idx + 1}`;
-      const geo = resolveServerGeo({
-        id: idx + 1,
-        name: srv.name || label,
-        country_code: srv.country_code,
-        domain: "",
-      });
-      const key = `${geo.code}-${geo.city}`;
-      const cur = map.get(key) ?? {
-        key,
+      const geo = resolveProbeServerGeo(srv, idx, showName);
+      const cur = map.get(geo.key) ?? {
+        key: geo.key,
         geo,
         items: [],
         onlineCount: 0,
       };
-      cur.items.push({ server: srv, index: idx, label });
+      cur.items.push({ server: srv, index: idx, label: geo.label });
       if (srv.online) cur.onlineCount++;
-      map.set(key, cur);
+      map.set(geo.key, cur);
     });
     return [...map.values()].sort((a, b) => b.items.length - a.items.length);
   }, [servers, showName]);
@@ -65,15 +78,20 @@ export function ProbeGlobeShowcase({
     [clusters, selectedCityKey],
   );
 
-  const flyTo = useCallback((lat: number, lng: number, altitude = 1.42) => {
+  const flyTo = useCallback((lat: number, lng: number, altitude = 2.05) => {
     globeRef.current?.pointOfView({ lat, lng, altitude }, 850);
   }, []);
 
   const focusCluster = useCallback((cluster: ProbeCityCluster) => {
-    setSelectedCityKey(cluster.key);
+    if (cluster.key === selectedCityKey) {
+      setSelectedCityKey("", null);
+      return;
+    }
+    setSelectedCityKey(cluster.key, cluster);
     onAutoRotateChange?.(false);
-    flyTo(cluster.geo.lat, cluster.geo.lng, 1.38);
-  }, [flyTo, onAutoRotateChange]);
+    const mobile = window.innerWidth <= 720 || (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
+    flyTo(cluster.geo.lat, cluster.geo.lng, mobile ? 2.15 : 1.98);
+  }, [selectedCityKey, setSelectedCityKey, flyTo, onAutoRotateChange]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -225,12 +243,34 @@ export function ProbeGlobeShowcase({
   }, [clusters]);
 
   useEffect(() => {
+    focusClusterRef.current = focusCluster;
+  }, [focusCluster]);
+
+  // Stable signature so 1-second telemetry refreshes do not destroy & recreate marker DOM nodes
+  const clusterSignature = useMemo(
+    () =>
+      clusters
+        .map((c) => `${c.key}:${c.onlineCount}:${c.items.length}:${flagUrls[c.geo.countryCode] || ""}`)
+        .join("|"),
+    [clusters, flagUrls],
+  );
+  const clustersRef = useRef<ProbeCityCluster[]>(clusters);
+  clustersRef.current = clusters;
+  const flagUrlsRef = useRef<Record<string, string>>(flagUrls);
+  flagUrlsRef.current = flagUrls;
+  const selectedKeyRef = useRef<string>(selectedCityKey);
+  selectedKeyRef.current = selectedCityKey;
+
+  useEffect(() => {
     const g = globeRef.current;
     if (!g) return;
-    g.ringsData(clusters);
-    const hasHK = clusters.some((c) => c.geo.code === "HKG");
-    const hasTW = clusters.some((c) => c.geo.code === "TPE");
-    const markerItems = clusters.map((c) => {
+    const curClusters = clustersRef.current;
+    const curFlags = flagUrlsRef.current;
+    const nextEls = new Map<string, HTMLButtonElement>();
+    g.ringsData(curClusters);
+    const hasHK = curClusters.some((c) => c.geo.code === "HKG");
+    const hasTW = curClusters.some((c) => c.geo.code === "TPE");
+    const markerItems = curClusters.map((c) => {
       let pinLat = c.geo.lat;
       let pinLng = c.geo.lng;
       if (hasHK && hasTW && c.geo.code === "HKG") {
@@ -244,7 +284,7 @@ export function ProbeGlobeShowcase({
         ...c,
         pinLat,
         pinLng,
-        flagSrc: flagUrls[c.geo.countryCode] || "",
+        flagSrc: curFlags[c.geo.countryCode] || "",
       };
     });
     g.htmlTransitionDuration(0)
@@ -256,7 +296,7 @@ export function ProbeGlobeShowcase({
         const c = d as ProbeCityCluster & { flagSrc: string };
         const el = document.createElement("button");
         el.type = "button";
-        const isSelected = c.key === selectedCityKey;
+        const isSelected = c.key === selectedKeyRef.current;
         const isDown = c.onlineCount === 0;
         el.className = `pg-marker ${isDown ? "is-down" : "is-online"} ${isSelected ? "is-selected" : ""}`;
         el.title = `${c.geo.city} · ${c.onlineCount}/${c.items.length} 在线`;
@@ -276,11 +316,23 @@ export function ProbeGlobeShowcase({
         }
         el.onclick = (ev) => {
           ev.stopPropagation();
-          focusCluster(c);
+          const latestCluster = clustersRef.current.find((item) => item.key === c.key) ?? c;
+          focusClusterRef.current(latestCluster);
         };
+        nextEls.set(c.key, el);
         return el;
       });
-  }, [clusters, selectedCityKey, focusCluster, flagUrls]);
+    markerElsRef.current = nextEls;
+  }, [clusterSignature]);
+
+  // Update selection highlight in-place without recreating marker DOM elements
+  useEffect(() => {
+    for (const [key, el] of markerElsRef.current.entries()) {
+      const active = key === selectedCityKey;
+      el.classList.toggle("is-selected", active);
+      el.style.zIndex = active ? "30" : "6";
+    }
+  }, [selectedCityKey]);
 
   if (servers.length === 0) return null;
 
@@ -329,7 +381,7 @@ export function ProbeGlobeShowcase({
               type="button"
               className="pg-dock-close"
               aria-label="关闭节点提示"
-              onClick={() => setSelectedCityKey("")}
+              onClick={() => setSelectedCityKey("", null)}
             >
               <X size={13} />
             </button>

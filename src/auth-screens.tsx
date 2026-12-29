@@ -50,6 +50,8 @@ import { useAppearanceBackground } from "./appearance-background";
 import { CountryFlag, normalizeCountryCode } from "./country-flag";
 import { ProbeStreamingGrid, ProbeStreamingModal, type ProbeStreamingEntry, type ProbeStreamingStackMode } from "./probe-streaming-modal";
 import { MonitoringChartLoading, MonitoringDetailPage, preloadMonitoringDetail } from "./monitoring-detail-entry";
+import { resolveProbeServerGeo } from "./noc-geo";
+import type { ProbeGlobeCitySelection } from "./probe-globe";
 const ProbeGlobeShowcase = lazy(() => import("./probe-globe").then((m) => ({ default: m.ProbeGlobeShowcase })));
 import { GitHubIcon, GoogleIcon, OIDCIcon } from "./oauth-icons";
 import { OSIcon } from "./os-icon";
@@ -699,6 +701,7 @@ export function PublicProbeScreen({
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [globeVisible, setGlobeVisible] = useState(false);
   const [globeAutoRotate, setGlobeAutoRotate] = useState(true);
+  const [globeCityFilter, setGlobeCityFilter] = useState<ProbeGlobeCitySelection | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [financeOpen, setFinanceOpen] = useState(false);
   const [streamingOpen, setStreamingOpen] = useState(false);
@@ -803,9 +806,17 @@ export function PublicProbeScreen({
   const detailBilling = detailTarget ? evaluateServerBilling(detailTarget, billingRates.targetCurrency, billingRates.rateSnapshot.rates) : null;
   const detailExpiryDate = detailTarget ? normalizeDateInput(detailTarget.expired_at) : "";
 
+  const serverPositions = useMemo(() => new Map(servers.map((server, index) => [server, index])), [servers]);
   const filteredServers = useMemo(() => {
     if (detailNode) return [];
     let list = servers;
+    if (globeCityFilter) {
+      const showName = Boolean(probe.show_name);
+      list = list.filter((s) => {
+        const idx = serverPositions.get(s) ?? 0;
+        return resolveProbeServerGeo(s, idx, showName).key === globeCityFilter.key;
+      });
+    }
     if (filterStatus === "online") {
       list = list.filter((s) => s.online);
     } else if (filterStatus === "offline") {
@@ -831,8 +842,7 @@ export function PublicProbeScreen({
       list = [...list].sort((a, b) => (Number(b.cpu_pct) || 0) - (Number(a.cpu_pct) || 0));
     }
     return [...list.filter((server) => server.online), ...list.filter((server) => !server.online)];
-  }, [detailNode, servers, query, filterStatus, sortBy]);
-  const serverPositions = useMemo(() => new Map(servers.map((server, index) => [server, index])), [servers]);
+  }, [detailNode, servers, serverPositions, globeCityFilter, probe.show_name, query, filterStatus, sortBy]);
 
   return (
     <main className="public-probe">
@@ -903,7 +913,10 @@ export function PublicProbeScreen({
                 aria-pressed={globeVisible}
                 onClick={() => {
                   setToolsOpen(false);
-                  setGlobeVisible((v) => !v);
+                  setGlobeVisible((v) => {
+                    if (v) setGlobeCityFilter(null);
+                    return !v;
+                  });
                 }}
               >
                 <Globe size={18} />
@@ -1148,6 +1161,8 @@ export function PublicProbeScreen({
               servers={servers}
               showName={Boolean(probe.show_name)}
               autoRotate={globeAutoRotate}
+              selectedCityKey={globeCityFilter?.key ?? ""}
+              onSelectCity={setGlobeCityFilter}
               onAutoRotateChange={setGlobeAutoRotate}
               onSelectServer={(server, index) => {
                 if (probe.show_monitoring && server.monitoring_key) {
@@ -1174,6 +1189,18 @@ export function PublicProbeScreen({
               >
                 <RotateCw size={13} />
                 <span>自转</span>
+              </button>
+            ) : null}
+            {globeCityFilter ? (
+              <button
+                type="button"
+                className="public-probe-chip-btn pg-region-filter-chip is-active"
+                title={`正在筛选 ${globeCityFilter.city}，点击取消`}
+                onClick={() => setGlobeCityFilter(null)}
+              >
+                <CountryFlag countryCode={globeCityFilter.countryCode} className="pg-filter-flag" />
+                <span>{globeCityFilter.city}</span>
+                <X size={12} />
               </button>
             ) : null}
           </div>

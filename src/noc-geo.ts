@@ -103,6 +103,21 @@ export function resolveServerGeo(server: Pick<RemoteServer, "id" | "name" | "cou
   };
 }
 
+export function resolveProbeServerGeo(
+  server: { name?: string; country_code?: string },
+  index: number,
+  showName = true,
+): GeoLocation & { key: string; label: string } {
+  const label = showName && server.name ? server.name : `服务器 #${index + 1}`;
+  const geo = resolveServerGeo({
+    id: index + 1,
+    name: server.name || label,
+    country_code: server.country_code,
+    domain: "",
+  });
+  return { ...geo, key: `${geo.code}-${geo.city}`, label };
+}
+
 export function formatCoords(lat: number, lng: number): string {
   const latDir = lat >= 0 ? "N" : "S";
   const lngDir = lng >= 0 ? "E" : "W";

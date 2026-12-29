@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { NocBigScreenPage } from "./noc-bigscreen";
-import { formatCoords, formatMbps, resolveServerGeo } from "./noc-geo";
+import { formatCoords, formatMbps, resolveProbeServerGeo, resolveServerGeo } from "./noc-geo";
 
 afterEach(() => {
   cleanup();
@@ -21,6 +21,8 @@ describe("NOC BigScreen geolocation and interactive panels", () => {
     expect(cnHome.lat).toBeGreaterThan(30);
     const usNode = resolveServerGeo({ id: 7, name: "Custom US", country_code: "US" });
     expect(usNode.code).toBe("USA");
+    expect(resolveProbeServerGeo({ name: "Bestvm HK", country_code: "HK" }, 0, true).key).toBe("HKG-香港");
+    expect(resolveProbeServerGeo({ name: "Home", country_code: "CN" }, 1, true).key).toBe("CHN-中国");
     expect(formatCoords(34.05, -118.24)).toBe("34.05°N, 118.24°W");
     expect(formatMbps(125_000)).toBe("1.00 Mbps");
   });

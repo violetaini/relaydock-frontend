@@ -274,7 +274,7 @@
   backdrop-filter: blur(4px);
 }
 
-/* 3D Globe Ultra-Sleek Mini-Flag Pins */
+/* 3D Globe Ultra-Sleek Mini-Flag Pins (transition lives on .noc-city-inner, never on CSS2DObject root) */
 .noc-city-marker {
   position: relative;
   display: inline-flex;
@@ -282,10 +282,19 @@
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 3px;
   background: transparent;
   cursor: pointer;
   pointer-events: auto;
+  transition: none !important;
+  will-change: transform;
+}
+
+.noc-city-inner {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.72));
   transition: transform 0.16s ease, filter 0.16s ease;
 }
@@ -309,8 +318,8 @@
   filter: grayscale(0.45);
 }
 
-.noc-city-marker:hover,
-.noc-city-marker.is-selected {
+.noc-city-marker:hover .noc-city-inner,
+.noc-city-marker.is-selected .noc-city-inner {
   transform: scale(1.18);
   filter: drop-shadow(0 0 10px rgba(239, 147, 111, 0.75));
 }

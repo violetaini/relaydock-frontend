@@ -106,11 +106,12 @@ export function ProbeGlobeShowcase({
       const isMobileViewport = () =>
         window.innerWidth <= 720 || (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
 
-      const BASE_HEIGHT = 390;
-      const MAX_HEIGHT = 600;
-      const MIN_DIST = 228;
-      const MAX_DIST = 340;
-      const BASE_DIST = 272; // globe radius (100) * (1 + altitude 1.72)
+      const BASE_HEIGHT = 400;
+      const MAX_HEIGHT = 650;
+      // Keep camera distance >= 282 so the R=100 Earth + 15% atmosphere halo NEVER clips top/bottom of the 50deg FOV canvas
+      const MIN_DIST = 282;
+      const MAX_DIST = 370;
+      const BASE_DIST = 312; // globe radius (100) * (1 + altitude 2.12)
 
       const controls = instance.controls();
       controls.enableDamping = true;
@@ -131,7 +132,7 @@ export function ProbeGlobeShowcase({
       } catch { /* ignore */ }
 
       const cam = REGION_CAMERA.global;
-      const initAlt = isMobileViewport() ? 1.98 : 1.72;
+      const initAlt = isMobileViewport() ? 2.25 : 2.12;
       instance.pointOfView({ lat: cam.lat, lng: cam.lng, altitude: initAlt }, 0);
       globeRef.current = instance;
       setWebglReady(true);
@@ -230,15 +231,14 @@ export function ProbeGlobeShowcase({
     const hasHK = clusters.some((c) => c.geo.code === "HKG");
     const hasTW = clusters.some((c) => c.geo.code === "TPE");
     const markerItems = clusters.map((c) => {
-      // Gentle cartographic de-collision when both HK & TW are present so flags never touch
       let pinLat = c.geo.lat;
       let pinLng = c.geo.lng;
       if (hasHK && hasTW && c.geo.code === "HKG") {
-        pinLat -= 1.2;
-        pinLng -= 1.8;
+        pinLat -= 0.4;
+        pinLng -= 0.5;
       } else if (hasHK && hasTW && c.geo.code === "TPE") {
-        pinLat += 1.0;
-        pinLng += 1.8;
+        pinLat += 0.3;
+        pinLng += 0.5;
       }
       return {
         ...c,
@@ -247,7 +247,8 @@ export function ProbeGlobeShowcase({
         flagSrc: flagUrls[c.geo.countryCode] || "",
       };
     });
-    g.htmlElementsData(markerItems)
+    g.htmlTransitionDuration(0)
+      .htmlElementsData(markerItems)
       .htmlLat((d: object) => (d as { pinLat: number }).pinLat)
       .htmlLng((d: object) => (d as { pinLng: number }).pinLng)
       .htmlAltitude(0.02)
@@ -265,7 +266,7 @@ export function ProbeGlobeShowcase({
           const flagHtml = src
             ? `<img class="pg-marker-flag" src="${src}" alt="${c.geo.countryCode}" />`
             : `<span class="pg-marker-code">${c.geo.countryCode || c.geo.code}</span>`;
-          el.innerHTML = `${flagHtml}${c.items.length > 1 ? `<em>${c.items.length}</em>` : ""}`;
+          el.innerHTML = `<span class="pg-marker-inner">${flagHtml}${c.items.length > 1 ? `<em>${c.items.length}</em>` : ""}</span>`;
         };
         renderContent(c.flagSrc);
         if (!c.flagSrc && c.geo.countryCode) {

@@ -45,8 +45,8 @@ const COUNTRY_FALLBACK: Record<string, GeoLocation> = {
   JP: { city: "东京", code: "NRT", countryCode: "JP", lat: 35.68, lng: 139.69, region: "asia" },
   SG: { city: "新加坡", code: "SIN", countryCode: "SG", lat: 1.35, lng: 103.82, region: "asia" },
   KR: { city: "首尔", code: "ICN", countryCode: "KR", lat: 37.57, lng: 126.98, region: "asia" },
-  CN: { city: "深圳", code: "SZX", countryCode: "CN", lat: 22.54, lng: 114.06, region: "asia" },
-  US: { city: "圣何塞", code: "SJC", countryCode: "US", lat: 37.34, lng: -121.89, region: "na" },
+  CN: { city: "中国", code: "CHN", countryCode: "CN", lat: 34.34, lng: 108.94, region: "asia" },
+  US: { city: "美国", code: "USA", countryCode: "US", lat: 39.83, lng: -98.58, region: "na" },
   CA: { city: "多伦多", code: "YYZ", countryCode: "CA", lat: 43.65, lng: -79.38, region: "na" },
   DE: { city: "法兰克福", code: "FRA", countryCode: "DE", lat: 50.11, lng: 8.68, region: "eu" },
   GB: { city: "伦敦", code: "LHR", countryCode: "GB", lat: 51.51, lng: -0.13, region: "eu" },
@@ -60,10 +60,10 @@ const COUNTRY_FALLBACK: Record<string, GeoLocation> = {
 };
 
 export const REGION_CAMERA: Record<NocRegion, { lat: number; lng: number; altitude: number; label: string }> = {
-  global: { lat: 28, lng: 148, altitude: 1.78, label: "全球" },
-  asia: { lat: 24, lng: 118, altitude: 1.15, label: "亚太" },
-  na: { lat: 37, lng: -108, altitude: 1.32, label: "北美" },
-  eu: { lat: 50, lng: 10, altitude: 1.22, label: "欧洲" },
+  global: { lat: 28, lng: 168, altitude: 1.98, label: "全球" },
+  asia: { lat: 24, lng: 118, altitude: 1.25, label: "亚太" },
+  na: { lat: 37, lng: -102, altitude: 1.42, label: "北美" },
+  eu: { lat: 50, lng: 10, altitude: 1.32, label: "欧洲" },
 };
 
 export function isServerAlive(server?: Pick<RemoteServer, "status" | "ws_connected"> | null): boolean {

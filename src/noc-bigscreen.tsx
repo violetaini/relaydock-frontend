@@ -470,7 +470,7 @@ export function NocBigScreenPage({
       controls.dampingFactor = 0.08;
       controls.enablePan = false;
       controls.enableZoom = !isMobileViewport();
-      controls.minDistance = 165;
+      controls.minDistance = 245;
       controls.maxDistance = 420;
       controls.autoRotate = autoRotate;
       controls.autoRotateSpeed = 0.45;
@@ -547,11 +547,11 @@ export function NocBigScreenPage({
       let pinLat = c.geo.lat;
       let pinLng = c.geo.lng;
       if (hasHK && hasTW && c.geo.code === "HKG") {
-        pinLat -= 1.2;
-        pinLng -= 1.8;
+        pinLat -= 0.4;
+        pinLng -= 0.5;
       } else if (hasHK && hasTW && c.geo.code === "TPE") {
-        pinLat += 1.0;
-        pinLng += 1.8;
+        pinLat += 0.3;
+        pinLng += 0.5;
       }
       return {
         ...c,
@@ -560,7 +560,8 @@ export function NocBigScreenPage({
         flagSrc: flagUrls[c.geo.countryCode] || "",
       };
     });
-    g.htmlElementsData(markerItems)
+    g.htmlTransitionDuration(0)
+      .htmlElementsData(markerItems)
       .htmlLat((d: object) => (d as { pinLat: number }).pinLat)
       .htmlLng((d: object) => (d as { pinLng: number }).pinLng)
       .htmlAltitude(0.02)
@@ -578,7 +579,7 @@ export function NocBigScreenPage({
           const flagHtml = src
             ? `<img class="noc-city-flag" src="${src}" alt="${c.geo.countryCode}" />`
             : `<span class="noc-city-code">${c.geo.countryCode || c.geo.code}</span>`;
-          el.innerHTML = `${flagHtml}${c.servers.length > 1 ? `<em>${c.servers.length}</em>` : ""}`;
+          el.innerHTML = `<span class="noc-city-inner">${flagHtml}${c.servers.length > 1 ? `<em>${c.servers.length}</em>` : ""}</span>`;
         };
         renderContent(c.flagSrc);
         if (!c.flagSrc && c.geo.countryCode) {

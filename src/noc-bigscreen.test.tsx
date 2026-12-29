@@ -16,6 +16,11 @@ describe("NOC BigScreen geolocation and interactive panels", () => {
     expect(resolveServerGeo({ id: 3, name: "DMIT LAX" }).code).toBe("LAX");
     expect(resolveServerGeo({ id: 4, name: "Bestvm TW" }).code).toBe("TPE");
     expect(resolveServerGeo({ id: 5, name: "Custom Node", country_code: "DE" }).code).toBe("FRA");
+    const cnHome = resolveServerGeo({ id: 6, name: "Home", country_code: "CN" });
+    expect(cnHome.code).toBe("CHN");
+    expect(cnHome.lat).toBeGreaterThan(30);
+    const usNode = resolveServerGeo({ id: 7, name: "Custom US", country_code: "US" });
+    expect(usNode.code).toBe("USA");
     expect(formatCoords(34.05, -118.24)).toBe("34.05°N, 118.24°W");
     expect(formatMbps(125_000)).toBe("1.00 Mbps");
   });

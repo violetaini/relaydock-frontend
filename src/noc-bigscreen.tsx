@@ -388,6 +388,14 @@ export function NocBigScreenPage({
     return arcs.filter((a) => a.fromServerId === activeServer.id || a.toServerId === activeServer.id);
   }, [arcs, activeServer]);
 
+  const otherFleetServers = useMemo(() => {
+    if (!activeServer) return [];
+    return servers
+      .filter((s) => s.id !== activeServer.id)
+      .sort((a, b) => Number(isServerAlive(b)) - Number(isServerAlive(a)) || ((b.current_download_speed || 0) + (b.current_upload_speed || 0)) - ((a.current_download_speed || 0) + (a.current_upload_speed || 0)))
+      .slice(0, 6);
+  }, [servers, activeServer]);
+
   const stats = useMemo(() => {
     const online = servers.filter(isServerAlive).length;
     const activeFwds = forwards.filter((f) => (f.observed_state || f.state) === "active").length;
@@ -908,6 +916,7 @@ export function NocBigScreenPage({
                   role="tab"
                   aria-selected={srv.id === activeServer.id}
                   className={srv.id === activeServer.id ? "is-active" : ""}
+                  title={`${srv.name} · ${srvAlive ? bw : "离线"}`}
                   onClick={() => setSelectedServerId(srv.id)}
                 >
                   <span className="noc-srv-pill-main">
@@ -925,21 +934,24 @@ export function NocBigScreenPage({
           <div className="noc-kv-box">
             <small>节点名称 / IPv4</small>
             <strong title={activeServer.ip_address || "-"}>{activeServer.name}</strong>
-            <small title={activeServer.ip_address || "-"}>{activeServer.ip_address || "未上报"}</small>
+            <small className="is-mono" title={activeServer.ip_address || "-"}>{activeServer.ip_address || "未上报"}</small>
           </div>
           <div className="noc-kv-box">
             <small>实时吞吐</small>
-            <strong>↓ {formatMbps(activeServer.current_download_speed)}</strong>
-            <small>↑ {formatMbps(activeServer.current_upload_speed)}</small>
+            <strong className="is-down">↓ {formatMbps(activeServer.current_download_speed)}</strong>
+            <small className="is-up">↑ {formatMbps(activeServer.current_upload_speed)}</small>
           </div>
           <div className="noc-kv-box">
             <small>CPU / 内存</small>
             <strong>{activeServer.cpu_pct != null ? `${activeServer.cpu_pct.toFixed(1)}%` : "-"}</strong>
+            <div className="noc-kv-meter" aria-hidden="true">
+              <i style={{ width: `${Math.min(100, Math.max(4, Math.round(activeServer.cpu_pct || 0)))}%` }} />
+            </div>
             <small>{memPct != null ? `内存 ${memPct}%` : `累计 ${formatBytes(activeServer.traffic_used)}`}</small>
           </div>
           <div className="noc-kv-box">
             <small>Xray / 链路数</small>
-            <strong>{activeServer.xray_running ? "运行中" : "已停止"}</strong>
+            <strong className={activeServer.xray_running ? "is-down" : ""}>{activeServer.xray_running ? "运行中" : "已停止"}</strong>
             <small>{activeServerPeers.length} 条关联隧道</small>
           </div>
         </div>
@@ -960,44 +972,86 @@ export function NocBigScreenPage({
           ) : null}
         </div>
 
-        <div className="noc-section-label">对端隧道与转发链路（{activeServerPeers.length}）</div>
-        {activeServerPeers.length === 0 ? (
-          <div className="noc-empty-mini">该节点当前尚未编排进多跳隧道。</div>
+        {activeServerPeers.length > 0 ? (
+          <>
+            <div className="noc-section-label">对端隧道与转发链路（{activeServerPeers.length}）</div>
+            <div className="noc-peer-list">
+              {activeServerPeers.map((arc) => {
+                const peerId = arc.fromServerId === activeServer.id ? arc.toServerId : arc.fromServerId;
+                const peerSrv = serverById.get(peerId);
+                const peerGeo = serverGeoMap.get(peerId);
+                return (
+                  <button
+                    key={arc.id}
+                    type="button"
+                    className={`noc-peer-item is-${arc.kind}`}
+                    onClick={() => {
+                      if (peerGeo) {
+                        const peerCluster = clusters.find((c) => c.geo.code === peerGeo.code && c.geo.city === peerGeo.city);
+                        if (peerCluster) focusCity(peerCluster);
+                      }
+                    }}
+                  >
+                    <div className="noc-peer-head">
+                      <span className="noc-peer-name">
+                        {peerGeo ? <CountryFlag countryCode={peerGeo.countryCode} className="noc-flag-sm" /> : null}
+                        <strong>{peerSrv?.name || `#${peerId}`}</strong>
+                      </span>
+                      <span className={`noc-peer-tag is-${arc.kind}`}>
+                        {arc.kind === "alert" ? "异常" : arc.strategy ? strategyLabel(arc.strategy as never) : arc.ecmp ? "ECMP" : "直连"}
+                      </span>
+                    </div>
+                    <div className="noc-peer-sub">
+                      <small title={arc.tunnelName || arc.label}>{arc.tunnelName || arc.label}</small>
+                      {arc.trafficBytes ? <small>{formatBytes(arc.trafficBytes)}</small> : null}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </>
         ) : (
-          <div className="noc-peer-list">
-            {activeServerPeers.map((arc) => {
-              const peerId = arc.fromServerId === activeServer.id ? arc.toServerId : arc.fromServerId;
-              const peerSrv = serverById.get(peerId);
-              const peerGeo = serverGeoMap.get(peerId);
-              return (
-                <button
-                  key={arc.id}
-                  type="button"
-                  className={`noc-peer-item is-${arc.kind}`}
-                  onClick={() => {
-                    if (peerGeo) {
-                      const peerCluster = clusters.find((c) => c.geo.code === peerGeo.code && c.geo.city === peerGeo.city);
-                      if (peerCluster) focusCity(peerCluster);
-                    }
-                  }}
-                >
-                  <div className="noc-peer-head">
-                    <span className="noc-peer-name">
-                      {peerGeo ? <CountryFlag countryCode={peerGeo.countryCode} className="noc-flag-sm" /> : null}
-                      <strong>{peerSrv?.name || `#${peerId}`}</strong>
-                    </span>
-                    <span className={`noc-peer-tag is-${arc.kind}`}>
-                      {arc.kind === "alert" ? "异常" : arc.strategy ? strategyLabel(arc.strategy as never) : arc.ecmp ? "ECMP" : "直连"}
-                    </span>
-                  </div>
-                  <div className="noc-peer-sub">
-                    <small title={arc.tunnelName || arc.label}>{arc.tunnelName || arc.label}</small>
-                    {arc.trafficBytes ? <small>{formatBytes(arc.trafficBytes)}</small> : null}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+          <>
+            <div className="noc-section-label">全网节点速览（点击定位地球）</div>
+            <div className="noc-peer-list">
+              {otherFleetServers.map((srv) => {
+                const g = serverGeoMap.get(srv.id);
+                const srvOn = isServerAlive(srv);
+                return (
+                  <button
+                    key={srv.id}
+                    type="button"
+                    className="noc-peer-item"
+                    onClick={() => {
+                      if (g) {
+                        const targetCluster = clusters.find((c) => c.geo.code === g.code && c.geo.city === g.city);
+                        if (targetCluster) {
+                          setSelectedCityKey(targetCluster.key);
+                          setSelectedServerId(srv.id);
+                          setAutoRotate(false);
+                          flyTo(targetCluster.geo.lat, targetCluster.geo.lng, 1.35);
+                        }
+                      }
+                    }}
+                  >
+                    <div className="noc-peer-head">
+                      <span className="noc-peer-name">
+                        {g ? <CountryFlag countryCode={g.countryCode} className="noc-flag-sm" /> : null}
+                        <strong>{srv.name}</strong>
+                      </span>
+                      <span className={`noc-peer-tag ${srvOn ? "is-optimal" : "is-alert"}`}>
+                        {srvOn ? `CPU ${srv.cpu_pct != null ? `${srv.cpu_pct.toFixed(0)}%` : "-"}` : "离线"}
+                      </span>
+                    </div>
+                    <div className="noc-peer-sub">
+                      <small>{g ? `${g.city} · ${g.code}` : srv.ip_address || "-"}</small>
+                      <small>↓ {formatMbps(srv.current_download_speed)}</small>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </>
         )}
       </div>
     );

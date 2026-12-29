@@ -618,9 +618,11 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
           )}
         </main>
       </div>
-      <div className="floating-tools" aria-label="反馈工具">
-        <a className="icon-button" href="https://github.com/violetaini/relaydock-frontend/issues" target="_blank" rel="noreferrer" aria-label="反馈问题" title="反馈问题"><MessageSquareWarning size={18} /></a>
-      </div>
+      {page !== "bigscreen" ? (
+        <div className="floating-tools" aria-label="反馈工具">
+          <a className="icon-button" href="https://github.com/violetaini/relaydock-frontend/issues" target="_blank" rel="noreferrer" aria-label="反馈问题" title="反馈问题"><MessageSquareWarning size={18} /></a>
+        </div>
+      ) : null}
       {!profile.is_admin && <WebAnnouncementPopup key={profile.username} username={profile.username}/>}
       {toast ? <Toast {...toast} onClose={() => setToast(null)} /> : null}
     </div>

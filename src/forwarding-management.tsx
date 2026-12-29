@@ -1805,20 +1805,20 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
             ? (group.members.length > 1 ? "多入口直连（入口兼出口）" : "入口兼出口服务器")
             : isEntry ? (group.members.length > 1 ? "双入口（双活）" : "入口服务器")
             : index === draft.hopGroups.length - 1 ? "出口服务器" : `中转第 ${index} 跳`;
-          return <li key={`${group.members[0]?.serverID}-${index}`} className={group.members.length > 1 ? "is-hop-group" : ""}>
+          return <li key={`${group.members[0]?.serverID}-${index}`} className={expanded ? "is-hop-group" : ""}>
             <span className="fm-hop-index">{index + 1}</span>
             <span className="fm-hop-group-main">
               <strong>{group.members.map((m) => eligible.find((sv) => sv.id === m.serverID)?.name || `服务器 #${m.serverID}`).join(" + ")}</strong>
               <small>{role}{group.members.length > 1 ? (isEntry ? ` · ${group.members.length} 台同端口双活` : ` · ${strategyLabel(group.strategy)} · ${group.members.length} 台并行`) : first ? ` · ${isServerOnline(first) ? "Agent 在线" : "Agent 离线"}` : ""}</small>
               {expanded ? <span className="fm-hop-group-body">
-                {isEntry ? null : <>
+                {isEntry ? null : <div className="fm-strategy-bar">
                 <span className="fm-strategy-switch" role="group" aria-label={`第 ${index + 1} 跳策略`}>
                   <button type="button" className={group.strategy !== "round_robin" && group.strategy !== "lowest_latency" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "failover" } : g))}>故障转移</button>
                   <button type="button" className={group.strategy === "round_robin" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "round_robin" } : g))}>负载均衡</button>
                   <button type="button" className={group.strategy === "lowest_latency" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "lowest_latency" } : g))}>最低延迟优选</button>
                 </span>
                 <small className="fm-strategy-hint">{group.strategy === "round_robin" ? "新连接按权重分发到健康成员，故障成员自动摘除。" : group.strategy === "lowest_latency" ? "实时测速并自动切至最低延迟健康成员（15 ms 防抖容差），故障秒级切换。" : "优先走第一台，故障时秒级切到下一台，恢复后回切。"}</small>
-                </>}
+                </div>}
                 {group.members.map((member, memberIndex) => {
                   const server = eligible.find((sv) => sv.id === member.serverID);
                   return <span className="fm-hop-member-row" key={member.serverID}>

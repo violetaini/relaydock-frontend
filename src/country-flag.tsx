@@ -78,6 +78,32 @@ const countryFlagAssets = import.meta.glob<string>("../node_modules/country-flag
   import: "default",
 });
 
+const countryFlagUrlCache = new Map<string, string | null>();
+
+export async function loadCountryFlagUrl(countryCode?: unknown, twFlagStyle?: string): Promise<string | null> {
+  const normalizedCode = normalizeCountryCode(countryCode);
+  const assetCode = normalizedCode ? countryCodeAliases[normalizedCode] ?? normalizedCode : undefined;
+  if (!assetCode) return null;
+  const docFlagStyle = typeof document !== "undefined" ? document.documentElement.dataset.twFlagStyle : undefined;
+  const effectiveTw = twFlagStyle || docFlagStyle || "default";
+  if (assetCode === "TW" && effectiveTw === "olympic") return twOlympicFlagAsset;
+  const cacheKey = `${assetCode}:${effectiveTw}`;
+  if (countryFlagUrlCache.has(cacheKey)) return countryFlagUrlCache.get(cacheKey) ?? null;
+  const loader = countryFlagAssets[`../node_modules/country-flag-icons/3x2/${assetCode}.svg`];
+  if (!loader) {
+    countryFlagUrlCache.set(cacheKey, null);
+    return null;
+  }
+  try {
+    const url = await loader();
+    countryFlagUrlCache.set(cacheKey, url);
+    return url;
+  } catch {
+    countryFlagUrlCache.set(cacheKey, null);
+    return null;
+  }
+}
+
 export function normalizeCountryCode(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const code = value.trim().toUpperCase();

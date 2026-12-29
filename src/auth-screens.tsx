@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import {
   Activity,
   ArrowDown,
@@ -35,6 +35,7 @@ import {
   Sun,
   Network,
   Radio,
+  RotateCw,
   Search,
   Server,
   ShieldCheck,
@@ -49,6 +50,7 @@ import { useAppearanceBackground } from "./appearance-background";
 import { CountryFlag, normalizeCountryCode } from "./country-flag";
 import { ProbeStreamingGrid, ProbeStreamingModal, type ProbeStreamingEntry, type ProbeStreamingStackMode } from "./probe-streaming-modal";
 import { MonitoringChartLoading, MonitoringDetailPage, preloadMonitoringDetail } from "./monitoring-detail-entry";
+const ProbeGlobeShowcase = lazy(() => import("./probe-globe").then((m) => ({ default: m.ProbeGlobeShowcase })));
 import { GitHubIcon, GoogleIcon, OIDCIcon } from "./oauth-icons";
 import { OSIcon } from "./os-icon";
 import { ProbeBillingModal, useProbeExchangeRates } from "./probe-billing-modal";
@@ -695,6 +697,8 @@ export function PublicProbeScreen({
     if (typeof window !== "undefined") window.scrollTo?.({ top: 0, behavior: "instant" as ScrollBehavior });
   };
   const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const [globeVisible, setGlobeVisible] = useState(false);
+  const [globeAutoRotate, setGlobeAutoRotate] = useState(true);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [financeOpen, setFinanceOpen] = useState(false);
   const [streamingOpen, setStreamingOpen] = useState(false);
@@ -877,19 +881,34 @@ export function PublicProbeScreen({
               setToolsOpen(false);
               menuButton.current?.focus();
             }}>
-            {!detailNode ? <button
-              type="button"
-              className="public-probe-icon-btn"
-              aria-label="快速搜索"
-              title="快速搜索"
-              onClick={() => {
-                setToolsOpen(false);
-                searchInput.current?.focus({ preventScroll: true });
-                searchInput.current?.scrollIntoView?.({ block: "center" });
-              }}
-            >
-              <Search size={18} />
-            </button> : null}
+            {!detailNode ? <>
+              <button
+                type="button"
+                className="public-probe-icon-btn"
+                aria-label="快速搜索"
+                title="快速搜索"
+                onClick={() => {
+                  setToolsOpen(false);
+                  searchInput.current?.focus({ preventScroll: true });
+                  searchInput.current?.scrollIntoView?.({ block: "center" });
+                }}
+              >
+                <Search size={18} />
+              </button>
+              <button
+                type="button"
+                className={`public-probe-icon-btn ${globeVisible ? "is-active" : ""}`}
+                aria-label="全球地球"
+                title={globeVisible ? "关闭全球节点地球" : "开启全球节点地球"}
+                aria-pressed={globeVisible}
+                onClick={() => {
+                  setToolsOpen(false);
+                  setGlobeVisible((v) => !v);
+                }}
+              >
+                <Globe size={18} />
+              </button>
+            </> : null}
             <button type="button" ref={menuButton} className="public-probe-icon-btn public-probe-menu-toggle"
               aria-label="探针菜单" aria-expanded={toolsOpen} aria-controls="public-probe-tools" onClick={() => setToolsOpen((open) => !open)}>
               <Menu size={18} />
@@ -1123,10 +1142,40 @@ export function PublicProbeScreen({
           ) : null}
         </div>
 
+        {globeVisible && servers.length > 0 ? (
+          <Suspense fallback={null}>
+            <ProbeGlobeShowcase
+              servers={servers}
+              showName={Boolean(probe.show_name)}
+              autoRotate={globeAutoRotate}
+              onAutoRotateChange={setGlobeAutoRotate}
+              onSelectServer={(server, index) => {
+                if (probe.show_monitoring && server.monitoring_key) {
+                  navigateDetail(server.monitoring_key);
+                } else {
+                  setQuickDetail({ server, index });
+                }
+              }}
+            />
+          </Suspense>
+        ) : null}
+
         <div className="public-probe-fleet-bar">
           <div className="public-probe-fleet-left">
             <h2>运行节点</h2>
             <span className="public-probe-badge-count">{filteredServers.length} / {servers.length} NODES</span>
+            {globeVisible && servers.length > 0 ? (
+              <button
+                type="button"
+                className={`public-probe-chip-btn pg-rotate-chip ${globeAutoRotate ? "is-active" : ""}`}
+                aria-pressed={globeAutoRotate}
+                title={globeAutoRotate ? "暂停地球自转" : "开启地球自转"}
+                onClick={() => setGlobeAutoRotate((v) => !v)}
+              >
+                <RotateCw size={13} />
+                <span>自转</span>
+              </button>
+            ) : null}
           </div>
           <div className="public-probe-fleet-right">
             <div className="public-probe-filter-chips">

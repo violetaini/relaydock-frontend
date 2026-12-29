@@ -822,7 +822,8 @@ h2 { font-size: 17px; }
 }
 .sidebar-brand { width: auto; height: 72px; flex: 0 0 auto; padding: 0 19px; border: 0; }
 .sidebar-brand .brand-mark { color: var(--accent-contrast); background: var(--accent); }
-.sidebar-nav { min-width: 0; flex: 1; padding: 13px 10px; display: flex; align-items: center; gap: 8px; overflow-x: auto; overflow-y: hidden; }
+.sidebar-nav { min-width: 0; flex: 1; padding: 13px 10px; display: flex; align-items: center; gap: 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.sidebar-nav::-webkit-scrollbar { display: none; }
 .nav-group { flex: 0 0 auto; margin: 0; display: flex; gap: 8px; }
 .nav-label { display: none; }
 .nav-item {
@@ -4907,8 +4908,11 @@ td { min-height: 62px; }
     align-items: center;
     align-content: center;
     gap: 2px;
-    overflow: hidden;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
   }
+  :root[data-style-theme="flat"] .sidebar-nav::-webkit-scrollbar { display: none; }
   :root[data-style-theme="flat"] .nav-group { display: contents; }
   :root[data-style-theme="flat"] .nav-label { display: none; }
   :root[data-style-theme="flat"] .nav-item {

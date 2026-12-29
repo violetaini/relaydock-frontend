@@ -14,6 +14,7 @@ import {
   Copy,
   FileText,
   Gauge,
+  Globe,
   House,
   LogOut,
   Menu,
@@ -78,13 +79,14 @@ import {
 
 export { filterTrafficHistory } from "./home-dashboard";
 
-type PageKey = "dashboard" | "servers" | "nodes" | "forwarding" | "traffic" | "users" | "packages" | "certificates" | "templates" | "subscribeFiles" | "customRules" | "rulesConfig" | "probeManagement" | "settings" | "plugins" | "account";
+type PageKey = "dashboard" | "bigscreen" | "servers" | "nodes" | "forwarding" | "traffic" | "users" | "packages" | "certificates" | "templates" | "subscribeFiles" | "customRules" | "rulesConfig" | "probeManagement" | "settings" | "plugins" | "account";
 
 interface ToastState { message: string; tone: "success" | "error" }
 type LayoutMode = "top" | "side";
 type ControlState = "checking" | "online" | "offline";
 
 const AccountWorkbenchPage = lazy(() => import("./account-workbench").then((module) => ({ default: module.AccountWorkbenchPage })));
+const NocBigScreenPage = lazy(() => import("./noc-bigscreen").then((module) => ({ default: module.NocBigScreenPage })));
 const contentWorkbench = () => import("./content-workbench");
 const CertificatesWorkbenchPage = lazy(() => contentWorkbench().then((module) => ({ default: module.CertificatesWorkbenchPage })));
 const SubscribeFilesPage = lazy(() => contentWorkbench().then((module) => ({ default: module.SubscribeFilesPage })));
@@ -139,6 +141,7 @@ export function preloadAllModules(): void {
 
 const pageTitles: Record<PageKey, string> = {
   dashboard: "流量信息",
+  bigscreen: "数据大屏",
   servers: "服务管理",
   nodes: "节点管理",
   forwarding: "转发管理",
@@ -156,7 +159,7 @@ const pageTitles: Record<PageKey, string> = {
   account: "账户中心",
 };
 
-const adminOnlyPages = ["servers", "users", "packages", "rulesConfig", "probeManagement", "settings", "plugins"];
+const adminOnlyPages = ["bigscreen", "servers", "users", "packages", "rulesConfig", "probeManagement", "settings", "plugins"];
 
 function resolvePage(isAdmin: boolean): PageKey {
   const candidate = location.hash.replace(/^#\/?/, "").split("?")[0] as PageKey;
@@ -454,6 +457,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
   interface NavEntry { key: PageKey; label: string; icon: ReactNode; visible: boolean }
   const navEntriesAll: NavEntry[] = [
     { key: "dashboard", label: dashboardTitle, icon: <Activity size={18} />, visible: true },
+    { key: "bigscreen", label: "数据大屏", icon: <Globe size={18} />, visible: profile.is_admin },
     { key: "servers", label: "服务管理", icon: <Server size={18} />, visible: profile.is_admin },
     { key: "nodes", label: "节点管理", icon: <Route size={18} />, visible: pageAllowed("nodes", profile.is_admin, userPages) },
     { key: "forwarding", label: "转发管理", icon: <Network size={18} />, visible: pageAllowed("forwarding", profile.is_admin, userPages) },
@@ -593,6 +597,7 @@ export function ConsoleApp({ profile, onLogout, onBrandingChange, onWallpaperCha
             <LazyPageBoundary pageKey={page}>
               <Suspense fallback={<ModuleLoadingFallback label={`正在载入${pageTitle}...`} />}>
                 {page === "dashboard" ? <DashboardPage profile={profile} navigate={navigate} userPages={userPages} /> : null}
+                {page === "bigscreen" && profile.is_admin ? <NocBigScreenPage notify={notify} onNavigate={(target, focus) => navigate(target, focus ? { focus } : undefined)} /> : null}
                 {page === "servers" && profile.is_admin ? <ServicesWorkbenchPage notify={notify} focusServer={routeFocus} /> : null}
                 {page === "nodes" && pageAllowed(page, profile.is_admin, userPages) ? <NodesWorkbench isAdmin={profile.is_admin} notify={notify} /> : null}
                 {page === "forwarding" && pageAllowed(page, profile.is_admin, userPages) ? <ForwardingManagement isAdmin={profile.is_admin} currentUsername={profile.username} notify={notify} /> : null}

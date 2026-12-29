@@ -56,7 +56,7 @@ type UserTab = "forwards" | "grants";
 type ResourceID = string | number;
 type AdminLoadSection = "general" | "templates" | "servers" | "users" | "forwards" | "my-forwards" | "grants";
 
-export type TunnelHopStrategy = "single" | "failover" | "round_robin";
+export type TunnelHopStrategy = "single" | "failover" | "round_robin" | "lowest_latency";
 
 export interface TunnelHopMember {
   server_id: number;
@@ -272,13 +272,24 @@ interface SourcePortTargetStatus {
   band: SourcePortBandAnalysis;
 }
 
+interface SourcePortRelayHealth {
+  loopback_routable: boolean;
+  routing_warning?: string;
+  active_connections: number;
+  total_connections: number;
+  upstream_errors: number;
+  last_traffic_at?: string;
+}
+
 interface SourcePortEntryDiag {
   server_id: number;
   server_name: string;
+  agent_online?: boolean;
   guard_version?: string;
   guard_capable: boolean;
   status: string;
   message?: string;
+  relay_health?: SourcePortRelayHealth;
 }
 
 interface SourcePortECMPStatus {
@@ -626,7 +637,10 @@ export function routeHopGroups(template: TunnelTemplate | undefined, servers: Re
 }
 
 export function strategyLabel(strategy: TunnelHopStrategy): string {
-  return strategy === "round_robin" ? "负载均衡" : strategy === "failover" ? "故障转移" : "单成员";
+  if (strategy === "round_robin") return "负载均衡";
+  if (strategy === "lowest_latency") return "最低延迟优选";
+  if (strategy === "failover") return "故障转移";
+  return "单成员";
 }
 
 export function isReverseHops(
@@ -1540,7 +1554,7 @@ export function RouteLine({ hops, bidirectional = false }: { hops: Array<{ name:
   return <div className="fm-route-line">{hops.map((hop, index) => {
     const grouped = (hop.members?.length ?? 0) > 1;
     const isEntryGroup = grouped && index === 0;
-    const kind = isEntryGroup ? "is-entry-group" : hop.strategy === "round_robin" ? "is-balance-group" : "is-failover-group";
+    const kind = isEntryGroup ? "is-entry-group" : hop.strategy === "round_robin" ? "is-balance-group" : hop.strategy === "lowest_latency" ? "is-latency-group" : "is-failover-group";
     const title = grouped ? hop.members!.map((m) => m.name).join(" / ") : hop.name;
     return <span key={`${hop.name}-${index}`} className="fm-route-step">
       {grouped
@@ -1799,10 +1813,11 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
               {expanded ? <span className="fm-hop-group-body">
                 {isEntry ? null : <>
                 <span className="fm-strategy-switch" role="group" aria-label={`第 ${index + 1} 跳策略`}>
-                  <button type="button" className={group.strategy !== "round_robin" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "failover" } : g))}>故障转移</button>
+                  <button type="button" className={group.strategy !== "round_robin" && group.strategy !== "lowest_latency" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "failover" } : g))}>故障转移</button>
                   <button type="button" className={group.strategy === "round_robin" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "round_robin" } : g))}>负载均衡</button>
+                  <button type="button" className={group.strategy === "lowest_latency" ? "is-active" : ""} onClick={() => setGroups(draft.hopGroups.map((g, i) => i === index ? { ...g, strategy: "lowest_latency" } : g))}>最低延迟优选</button>
                 </span>
-                <small className="fm-strategy-hint">{group.strategy === "round_robin" ? "新连接按权重分发到健康成员，故障成员自动摘除。" : "优先走第一台，故障时秒级切到下一台，恢复后回切。"}</small>
+                <small className="fm-strategy-hint">{group.strategy === "round_robin" ? "新连接按权重分发到健康成员，故障成员自动摘除。" : group.strategy === "lowest_latency" ? "实时测速并自动切至最低延迟健康成员（15 ms 防抖容差），故障秒级切换。" : "优先走第一台，故障时秒级切到下一台，恢复后回切。"}</small>
                 </>}
                 {group.members.map((member, memberIndex) => {
                   const server = eligible.find((sv) => sv.id === member.serverID);
@@ -2888,7 +2903,7 @@ export interface MemberHealthHop {
   listen_port?: number;
   healthy?: boolean;
   strategy?: string;
-  target_health?: Array<{ host: string; port: number; priority: number; healthy: boolean; selected?: boolean }>;
+  target_health?: Array<{ host: string; port: number; priority: number; healthy: boolean; selected?: boolean; latency_ms?: number }>;
   error?: string;
 }
 
@@ -3127,7 +3142,7 @@ function ForwardDiagnosticDialog({
                 <span className="fm-member-health-members">
                   {(hop.target_health?.length ? hop.target_health : [{ host: hop.host || entries[hop.member_index]?.host || "", port: hop.listen_port || entries[hop.member_index]?.port || 0, priority: hop.member_index, healthy: hop.healthy !== false }]).filter((t) => t.host).map((t) => (
                     <span key={`${t.host}:${t.port}`} className={`fm-member-chip ${t.healthy ? "is-healthy" : "is-down"} ${t.selected ? "is-selected" : ""}`} title={`${t.host}:${t.port}`}>
-                      {t.host}:{t.port} · {t.healthy ? (hop.position === 0 ? "健康" : t.selected ? "承载中" : "健康待命") : "故障"}
+                      {t.host}:{t.port}{t.healthy && t.latency_ms && t.latency_ms > 0 ? ` · ${Math.round(t.latency_ms)} ms` : ""} · {t.healthy ? (hop.position === 0 ? "健康" : t.selected ? "承载中" : "健康待命") : "故障"}
                     </span>
                   ))}
                 </span>
@@ -3135,6 +3150,90 @@ function ForwardDiagnosticDialog({
             ))}
           </div>
         ) : null}
+
+        {spDiagnostics.length > 0 ? (() => {
+          const totalEntries = spDiagnostics.length;
+          const onlineCount = spDiagnostics.filter((d) => d.agent_online !== false).length;
+          const agentTone: "good" | "warn" | "bad" = onlineCount === totalEntries ? "good" : onlineCount > 0 ? "warn" : "bad";
+          const agentBadge = onlineCount === totalEntries ? "在线" : onlineCount > 0 ? "部分离线" : "离线";
+          const agentDetail = totalEntries > 1
+            ? `${onlineCount}/${totalEntries} 台入口 Agent 在线`
+            : `${spDiagnostics[0].server_name} ${onlineCount > 0 ? "连接正常" : "未连接"}`;
+
+          const routingBlocked = spDiagnostics.filter((d) => d.status === "routing_blocked" || d.relay_health?.loopback_routable === false);
+          const guardErrors = spDiagnostics.filter((d) => d.status === "error");
+          const guardPending = spDiagnostics.filter((d) => d.status === "guard_upgrade_required" || d.status === "legacy_reapply_required");
+          const guardVersions = [...new Set(spDiagnostics.map((d) => d.guard_version).filter(Boolean))];
+          const guardTone: "good" | "warn" | "bad" = routingBlocked.length > 0 || guardErrors.length > 0 ? "bad" : guardPending.length > 0 ? "warn" : "good";
+          const guardBadge = routingBlocked.length > 0
+            ? "回环被拦截"
+            : guardErrors.length > 0
+            ? "查询异常"
+            : guardPending.length > 0
+            ? "待升级"
+            : "正常";
+          const guardDetail = routingBlocked.length > 0
+            ? "Xray 规则拦截了回环中继"
+            : guardErrors.length > 0
+            ? "入口守卫状态不可读"
+            : guardPending.length > 0
+            ? (guardVersions[0] ? `${guardVersions[0]} 待更新` : "入口守卫待更新")
+            : `回环直通${guardVersions.length ? ` · ${guardVersions[0]}` : ""}`;
+          const guardTitle = [...routingBlocked, ...guardErrors, ...guardPending]
+            .map((d) => d.relay_health?.routing_warning || d.message)
+            .filter(Boolean)
+            .join("；") || guardDetail;
+
+          const relayHealths = spDiagnostics.map((d) => d.relay_health).filter((r): r is SourcePortRelayHealth => Boolean(r));
+          const activeConns = relayHealths.reduce((sum, r) => sum + (r.active_connections || 0), 0);
+          const totalConns = relayHealths.reduce((sum, r) => sum + (r.total_connections || 0), 0);
+          const upstreamErrs = relayHealths.reduce((sum, r) => sum + (r.upstream_errors || 0), 0);
+          const trafficTone: "good" | "info" | "warn" | "neutral" = relayHealths.length === 0
+            ? "neutral"
+            : activeConns > 0
+            ? "good"
+            : totalConns > 0
+            ? (upstreamErrs > 0 ? "warn" : "info")
+            : "neutral";
+          const trafficBadge = relayHealths.length === 0
+            ? "待上报"
+            : activeConns > 0
+            ? `活跃 · ${activeConns}`
+            : totalConns > 0
+            ? "已转发"
+            : "空闲待命";
+          const trafficDetail = relayHealths.length === 0
+            ? "新版入口守卫上线后显示连接计数"
+            : totalConns > 0
+            ? `累计 ${totalConns} 次连接${upstreamErrs > 0 ? ` · 异常 ${upstreamErrs}` : ""}`
+            : "0 活跃连接，转发监听就绪";
+
+          return (
+            <div className="fm-diag-tristate" aria-label="转发运行三态概览">
+              <div className="fm-diag-tristate-card" title={agentDetail}>
+                <div className="fm-diag-tristate-head">
+                  <span>Agent 连接</span>
+                  <Badge tone={agentTone}>{agentBadge}</Badge>
+                </div>
+                <small>{agentDetail}</small>
+              </div>
+              <div className="fm-diag-tristate-card" title={guardTitle}>
+                <div className="fm-diag-tristate-head">
+                  <span>守卫与回环路由</span>
+                  <Badge tone={guardTone}>{guardBadge}</Badge>
+                </div>
+                <small>{guardDetail}</small>
+              </div>
+              <div className="fm-diag-tristate-card" title={trafficDetail}>
+                <div className="fm-diag-tristate-head">
+                  <span>业务流量状态</span>
+                  <Badge tone={trafficTone}>{trafficBadge}</Badge>
+                </div>
+                <small>{trafficDetail}</small>
+              </div>
+            </div>
+          );
+        })() : null}
 
         {health?.segments && health.segments.length > 0 ? (
           <div className="fm-diag-breakdown">
@@ -3700,7 +3799,7 @@ function ForwardFlowVisualizer({
           const isExit = idx === hopGroups.length - 1;
           const totalWeight = group.members.reduce((sum, m) => sum + m.weight, 0) || 1;
           const isGrouped = group.members.length > 1;
-          const groupKind = !isGrouped ? "" : isEntry ? "is-entry-group" : group.strategy === "round_robin" ? "is-balance-group" : "is-failover-group";
+          const groupKind = !isGrouped ? "" : isEntry ? "is-entry-group" : group.strategy === "round_robin" ? "is-balance-group" : group.strategy === "lowest_latency" ? "is-latency-group" : "is-failover-group";
           return (
             <Fragment key={`${group.members[0]?.name}-${idx}`}>
               <div className={`fm-flow-group ${isGrouped ? `is-grouped ${groupKind}` : ""}`}>
@@ -3713,7 +3812,7 @@ function ForwardFlowVisualizer({
                       <div className="fm-flow-node-meta">
                         <strong title={member.name}>{isGrouped ? <i className="fm-hop-dot" style={{ animationDelay: `${memberIndex * 0.45}s` }} aria-hidden="true" /> : null}{member.name}</strong>
                         <small>{group.members.length > 1
-                          ? (isEntry ? "入口 · 双活同端口" : group.strategy === "round_robin" ? `权重 ${member.weight}` : memberIndex === 0 ? "主成员" : "备成员待命")
+                          ? (isEntry ? "入口 · 双活同端口" : group.strategy === "round_robin" ? `权重 ${member.weight}` : group.strategy === "lowest_latency" ? "延迟优选候选" : memberIndex === 0 ? "主成员" : "备成员待命")
                           : isEntry ? "入口 (第1跳)" : isExit ? `出口 (第${hopGroups.length}跳)` : `中转 #${idx + 1}`}</small>
                       </div>
                       {group.members.length > 1 ? (

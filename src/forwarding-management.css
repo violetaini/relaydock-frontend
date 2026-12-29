@@ -2583,6 +2583,8 @@
 .fm-flow-group.is-entry-group { border-color: color-mix(in srgb, #a78bfa 65%, var(--border)); background: color-mix(in srgb, #a78bfa 8%, transparent); --fm-group: #a78bfa; }
 .fm-hop-group.is-balance-group,
 .fm-flow-group.is-balance-group { border-color: color-mix(in srgb, #2dd4bf 60%, var(--border)); background: color-mix(in srgb, #2dd4bf 7%, transparent); --fm-group: #2dd4bf; }
+.fm-hop-group.is-latency-group,
+.fm-flow-group.is-latency-group { border-color: color-mix(in srgb, #38bdf8 62%, var(--border)); background: color-mix(in srgb, #38bdf8 7%, transparent); --fm-group: #38bdf8; }
 .fm-hop-group.is-failover-group,
 .fm-flow-group.is-failover-group { border-color: color-mix(in srgb, var(--amber) 60%, var(--border)); background: color-mix(in srgb, var(--amber) 7%, transparent); --fm-group: var(--amber); }
 .fm-flow-group.is-grouped {
@@ -2700,4 +2702,51 @@
 .fm-diag-cell-main,
 .fm-diag-cell-band {
   white-space: nowrap;
+}
+
+/* 3-state independent status strip inside ForwardDiagnosticDialog */
+.fm-diag-tristate {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.fm-diag-tristate-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 72%, var(--surface-muted));
+}
+
+.fm-diag-tristate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.fm-diag-tristate-head > span:first-child {
+  white-space: nowrap;
+}
+
+.fm-diag-tristate-card > small {
+  font-size: 11.5px;
+  color: var(--text-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 720px) {
+  .fm-diag-tristate {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
 }

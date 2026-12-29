@@ -1678,3 +1678,145 @@ describe("dual entry (entry hop group)", () => {
     await waitFor(() => expect(written).toBe("203.0.113.11:2056"));
   });
 });
+
+describe("P0-P1 lowest_latency strategy and 3-state diagnostic strip", () => {
+  it("supports selecting lowest_latency on non-entry hop groups and labels it properly", async () => {
+    const { strategyLabel, RouteLine } = await import("./forwarding-management");
+    expect(strategyLabel("lowest_latency")).toBe("最低延迟优选");
+
+    const { container } = render(
+      <RouteLine hops={[
+        { name: "入口A", strategy: "single" },
+        { name: "出口B", strategy: "lowest_latency", members: [{ name: "出口B" }, { name: "出口C" }] },
+      ]} />
+    );
+    expect(container.querySelector(".fm-hop-group.is-latency-group")).not.toBeNull();
+
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/tunnel-templates") return { data: { templates: [] } } as T;
+      if (path === "/api/admin/remote-servers") return { servers: [
+        { id: 11, name: "入口A", status: "online", ws_connected: true, is_federated: false },
+        { id: 12, name: "出口B", status: "online", ws_connected: true, is_federated: false },
+        { id: 13, name: "出口C", status: "online", ws_connected: true, is_federated: false },
+      ] } as T;
+      if (path === "/api/admin/users") return { users: [] } as T;
+      if (path === "/api/admin/forwards") return { data: { forwards: [] } } as T;
+      throw new Error(`unexpected GET ${path}`);
+    });
+    const post = vi.spyOn(api, "post").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/tunnel-templates/preflight") return { preflight: { success: true, ready: true } } as T;
+      if (path === "/api/admin/tunnel-templates") return { template: { id: 9 } } as T;
+      throw new Error(`unexpected POST ${path}`);
+    });
+
+    render(<ForwardingManagement isAdmin notify={vi.fn()} />);
+    await screen.findByText("暂无隧道模板");
+    fireEvent.click(screen.getByRole("button", { name: "创建第一条隧道" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "隧道名称" }), { target: { value: "最低延迟链路" } });
+    fireEvent.click(screen.getByRole("button", { name: "加入路线" })); // 入口A
+    fireEvent.click(screen.getByRole("button", { name: "加入路线" })); // 出口B
+    fireEvent.click(screen.getByRole("button", { name: "+ 添加并行成员" }));
+    fireEvent.change(screen.getByLabelText("为第 2 跳选择并行成员"), { target: { value: "13" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加" }));
+    fireEvent.click(screen.getByRole("button", { name: "最低延迟优选" }));
+    expect(screen.getByText(/15 ms 防抖容差/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "预检路线" }));
+    expect(await screen.findByText("路线预检通过")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "创建隧道模板" })).getByRole("button", { name: "创建隧道" }));
+
+    await waitFor(() => expect(post.mock.calls.some(([path]) => path === "/api/admin/tunnel-templates")).toBe(true));
+    const body = post.mock.calls.find(([path]) => path === "/api/admin/tunnel-templates")?.[1] as { hops: unknown };
+    expect(body.hops).toEqual([
+      { strategy: "single", members: [{ server_id: 11, priority: 0, weight: 1 }] },
+      { strategy: "lowest_latency", members: [
+        { server_id: 12, priority: 0, weight: 1 },
+        { server_id: 13, priority: 1, weight: 1 },
+      ] },
+    ]);
+  });
+
+  it("renders 3-state diagnostic strip and member latency chips in ForwardDiagnosticDialog", async () => {
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/tunnel-templates") return { templates: [{
+        id: 50, name: "香港延迟优选", state: "active",
+        hops: [
+          { position: 0, server_id: 11, server_name: "Bestvm HK" },
+          { position: 1, server_id: 12, server_name: "Bestvm TW", strategy: "lowest_latency", members: [
+            { server_id: 12, server_name: "Bestvm TW", priority: 0, weight: 1 },
+            { server_id: 13, server_name: "DMIT HK", priority: 1, weight: 1 },
+          ] },
+        ],
+      }] } as T;
+      if (path === "/api/admin/remote-servers") return { servers: [
+        { id: 11, name: "Bestvm HK", ip_address: "163.53.18.201", status: "online", ws_connected: true, is_federated: false },
+      ] } as T;
+      if (path === "/api/admin/users") return { users: [{ username: "admin", role: "admin" }] } as T;
+      if (path === "/api/admin/forwards") return { forwards: [{
+        id: "fwd_tristate", name: "tristate-demo", username: "admin", tunnel_id: 50, tunnel_name: "香港延迟优选",
+        observed_state: "active", allocated_entry_port: 35001, source_port_ecmp_mode: "auto",
+        hops: [{ position: 0, server_id: 11, server_name: "Bestvm HK", listen_port: 35001 }],
+        target_host: "10.0.0.5", target_port: 443, traffic_used_bytes: 0,
+      }] } as T;
+      if (path === "/api/user/nodes") return { nodes: [] } as T;
+      if (path.endsWith("/forwards/fwd_tristate/source-port-status")) {
+        return {
+          source_port_ecmp: { mode: "auto", port_min: 61000, port_max: 65535, targets: [] },
+          diagnostics: [{
+            server_id: 11,
+            server_name: "Bestvm HK",
+            agent_online: true,
+            guard_version: "v0.6.242",
+            guard_capable: true,
+            status: "active",
+            relay_health: {
+              loopback_routable: true,
+              active_connections: 3,
+              total_connections: 42,
+              upstream_errors: 0,
+            },
+          }],
+        } as T;
+      }
+      if (path.endsWith("/forwards/fwd_tristate/member-health")) {
+        return {
+          hops: [{
+            position: 1,
+            member_index: 0,
+            server_id: 11,
+            strategy: "lowest_latency",
+            target_health: [
+              { host: "188.253.6.193", port: 51812, priority: 0, healthy: true, selected: true, latency_ms: 13.4 },
+              { host: "191.223.209.227", port: 51812, priority: 1, healthy: true, selected: false, latency_ms: 28.2 },
+            ],
+          }],
+        } as T;
+      }
+      throw new Error(`unexpected GET ${path}`);
+    });
+    vi.spyOn(api, "post").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path.endsWith("/forwards/fwd_tristate/probe")) {
+        return {
+          success: true,
+          status: "healthy",
+          latency_ms: 15,
+          segments: [{ type: "entry", source_name: "客户端", target_name: "Bestvm HK", target_host: "163.53.18.201", target_port: 35001, latency_ms: 15, success: true }],
+        } as T;
+      }
+      throw new Error(`unexpected POST ${path}`);
+    });
+
+    render(<ForwardingManagement isAdmin currentUsername="admin" notify={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: /我的转发/ }));
+    expect(await screen.findByText("tristate-demo")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "链路诊断 tristate-demo" }));
+
+    const strip = await screen.findByLabelText("转发运行三态概览");
+    expect(within(strip).getByText("Agent 连接")).toBeInTheDocument();
+    expect(within(strip).getByText("守卫与回环路由")).toBeInTheDocument();
+    expect(within(strip).getByText("业务流量状态")).toBeInTheDocument();
+    expect(within(strip).getByText("活跃 · 3")).toBeInTheDocument();
+    expect(within(strip).getByText(/累计 42 次连接/)).toBeInTheDocument();
+    expect(await screen.findByText(/188\.253\.6\.193:51812 · 13 ms · 承载中/)).toBeInTheDocument();
+    expect(screen.getByText(/191\.223\.209\.227:51812 · 28 ms · 健康待命/)).toBeInTheDocument();
+  });
+});

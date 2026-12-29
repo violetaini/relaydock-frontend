@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity,
   ArrowDown,
@@ -1545,7 +1545,7 @@ function TemplatePanel({ groups, servers, highlightedTunnelID, highlightedTunnel
         )) ||
         (highlightedTunnelName && group.name.toLowerCase() === highlightedTunnelName.toLowerCase())
       );
-      return <tr key={group.key} data-tunnel-id={String(group.id)} className={isTarget ? "is-highlighted" : ""}><td className="fm-primary-cell"><div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><strong>{group.name}</strong>{group.isBidirectional ? <Badge tone="info">双向</Badge> : null}</div>{group.description ? <small>{group.description}</small> : null}</td><td><RouteLine hops={routeLineHops(group.primary)} bidirectional={group.isBidirectional} /></td><td><span>{forwardingBillingModeLabel(group.billing_mode)}</span><small className="fm-cell-note">{((group.traffic_multiplier_milli ?? 1000) / 1000).toFixed(2)} 倍 · {group.port_range_start || "-"}–{group.port_range_end || "-"}</small></td><td><span>{group.max_total_forwards ? `${group.active_forwards}/${group.max_total_forwards} 条转发` : "不限制"}</span><small className="fm-cell-note">{group.grant_count} 份授权</small></td><td><Badge tone={stateTone(group.state)}>{stateLabel(group.state)}</Badge></td><td><div className="fm-row-actions">{onCreateForward ? <IconButton label={`使用 ${group.name} 创建转发`} disabled={isWorking || group.state !== "active"} onClick={() => onCreateForward(group)}><Plus size={18} /></IconButton> : null}<IconButton label={`编辑 ${group.name}`} disabled={isWorking} onClick={() => onEdit(group)}><Pencil size={18} /></IconButton>{group.state !== "active" ? <IconButton label={`恢复 ${group.name}`} disabled={isWorking} onClick={() => void changeState(group, "active")}><CirclePlay size={18} /></IconButton> : <IconButton label={`停止 ${group.name} 新建`} disabled={isWorking} onClick={() => void changeState(group, "draining")}><CirclePause size={18} /></IconButton>}<IconButton label={`删除 ${group.name}`} disabled={isWorking} onClick={() => onDelete(group)}><Trash2 size={18} /></IconButton></div></td></tr>;
+      return <tr key={group.key} data-tunnel-id={String(group.id)} className={isTarget ? "is-highlighted" : ""}><td className="fm-primary-cell"><div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><strong>{group.name}</strong>{group.isBidirectional ? <Badge tone="info">双向</Badge> : null}</div>{group.description ? <small title={group.description}>{group.description}</small> : null}</td><td><RouteLine hops={routeLineHops(group.primary)} bidirectional={group.isBidirectional} /></td><td><span>{forwardingBillingModeLabel(group.billing_mode)}</span><small className="fm-cell-note" title={`${((group.traffic_multiplier_milli ?? 1000) / 1000).toFixed(2)} 倍 · ${group.port_range_start || "-"}–${group.port_range_end || "-"}`}>{((group.traffic_multiplier_milli ?? 1000) / 1000).toFixed(2)} 倍 · {group.port_range_start || "-"}–{group.port_range_end || "-"}</small></td><td><span>{group.max_total_forwards ? `${group.active_forwards}/${group.max_total_forwards} 条转发` : "不限制"}</span><small className="fm-cell-note">{group.grant_count} 份授权</small></td><td><Badge tone={stateTone(group.state)}>{stateLabel(group.state)}</Badge></td><td><div className="fm-row-actions">{onCreateForward ? <IconButton label={`使用 ${group.name} 创建转发`} disabled={isWorking || group.state !== "active"} onClick={() => onCreateForward(group)}><Plus size={18} /></IconButton> : null}<IconButton label={`编辑 ${group.name}`} disabled={isWorking} onClick={() => onEdit(group)}><Pencil size={18} /></IconButton>{group.state !== "active" ? <IconButton label={`恢复 ${group.name}`} disabled={isWorking} onClick={() => void changeState(group, "active")}><CirclePlay size={18} /></IconButton> : <IconButton label={`停止 ${group.name} 新建`} disabled={isWorking} onClick={() => void changeState(group, "draining")}><CirclePause size={18} /></IconButton>}<IconButton label={`删除 ${group.name}`} disabled={isWorking} onClick={() => onDelete(group)}><Trash2 size={18} /></IconButton></div></td></tr>;
     })}</tbody></table></div></Surface>}
   </div>;
 }
@@ -1558,7 +1558,14 @@ export function RouteLine({ hops, bidirectional = false }: { hops: Array<{ name:
     const title = grouped ? hop.members!.map((m) => m.name).join(" / ") : hop.name;
     return <span key={`${hop.name}-${index}`} className="fm-route-step">
       {grouped
-        ? <span className={`fm-hop-group ${kind}`} title={title} aria-label={title}>{hop.members!.map((m, i) => <span key={`${m.name}-${i}`} className="fm-hop fm-hop-member" style={{ animationDelay: `${i * 0.45}s` }} title={m.name}><i className="fm-hop-dot" aria-hidden="true" />{m.name}</span>)}</span>
+        ? (() => {
+            const visible = hop.members!.slice(0, 3);
+            const hidden = hop.members!.length - visible.length;
+            return <span className={`fm-hop-group ${kind}`} title={title} aria-label={title}>
+              {visible.map((m, i) => <span key={`${m.name}-${i}`} className="fm-hop fm-hop-member" style={{ animationDelay: `${i * 0.45}s` }} title={m.name}><i className="fm-hop-dot" aria-hidden="true" />{m.name}</span>)}
+              {hidden > 0 ? <span className="fm-hop fm-hop-member fm-hop-more" title={title}>+{hidden} 台</span> : null}
+            </span>;
+          })()
         : <span className={`fm-hop ${hop.tone ? `is-${hop.tone}` : ""}`} title={hop.name}>{hop.name}</span>}
       {index < hops.length - 1 ? <span className="fm-route-arrow">{bidirectional ? <ArrowLeftRight size={15} /> : <ArrowRight size={15} />}</span> : null}
     </span>;
@@ -1831,7 +1838,7 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
                     </span>
                   </span>;
                 })}
-                {group.members.length < 4 ? <span className="fm-hop-member-add">
+                {group.members.length < 8 ? <span className="fm-hop-member-add">
                   <select aria-label={isEntry ? "为入口跳选择并行入口" : `为第 ${index + 1} 跳选择并行成员`} value={memberPick[index] || ""} onChange={(event) => setMemberPick((cur) => ({ ...cur, [index]: event.target.value }))} disabled={!available.length}>
                     <option value="">{isEntry ? "选择并行入口" : "选择并行成员"}</option>
                     {available.map((server) => <option key={server.id} value={server.id}>{server.name} · {isServerOnline(server) ? "在线" : "离线"}</option>)}
@@ -1844,6 +1851,25 @@ function TemplateDialog({ templateGroup, servers, onClose, onComplete }: { templ
             <div><IconButton type="button" label={`上移 ${first?.name || index + 1}`} disabled={index === 0} onClick={() => moveServer(index, -1)}><ArrowUp size={16} /></IconButton><IconButton type="button" label={`下移 ${first?.name || index + 1}`} disabled={index === draft.hopGroups.length - 1} onClick={() => moveServer(index, 1)}><ArrowDown size={16} /></IconButton><IconButton type="button" label={`移除 ${first?.name || index + 1}`} onClick={() => setGroups(draft.hopGroups.filter((_, i) => i !== index))}><X size={16} /></IconButton></div>
           </li>;
         })}</ol> : <EmptyState icon={<Server size={22} />} title="尚未选择服务器" description="第一跳为用户入口（可加并行入口做双入口），最后一跳连接目标节点" />}
+        {draft.hopGroups.length > 0 ? (
+          <TunnelRouteFlowPreview
+            hopGroups={draft.hopGroups.map((g) => ({
+              strategy: g.strategy,
+              members: g.members.map((m, mi) => {
+                const srv = eligible.find((sv) => sv.id === m.serverID);
+                return {
+                  id: m.serverID,
+                  name: srv?.name || `服务器 #${m.serverID}`,
+                  status: srv && isServerOnline(srv) ? "online" : "offline",
+                  weight: m.weight,
+                  priority: mi,
+                };
+              }),
+            }))}
+            bidirectional={isBidirectional && hasMinBidirectionalServers}
+            ecmpSensitivity={draft.ecmpSensitivity}
+          />
+        ) : null}
       </fieldset>
       <Field
         label="路线方向"
@@ -2977,6 +3003,8 @@ function ForwardDiagnosticDialog({
   const [spStatus, setSpStatus] = useState<SourcePortECMPStatus | null>(null);
   const [spDiagnostics, setSpDiagnostics] = useState<SourcePortEntryDiag[]>([]);
   const [spLoading, setSpLoading] = useState(false);
+  const [diagEntriesExpanded, setDiagEntriesExpanded] = useState(false);
+  const diagScroll = useHorizontalFlowScroll(`${health?.segments?.length ?? 0}-${entries.length}-${diagEntriesExpanded}`);
 
   const loadSourcePortStatus = useCallback(async () => {
     if (!hasSourcePortECMP) return;
@@ -3072,12 +3100,25 @@ function ForwardDiagnosticDialog({
                 <Activity size={14} className="fm-flow-pulse-icon" />
                 <span>实时流量链路拓扑与分段延迟</span>
               </div>
-              <div className={`fm-flow-status-badge is-${isHealthy ? "good" : isDegraded ? "warn" : isError ? "warn" : "info"}`}>
-                {isHealthy ? "✓ 各段探活正常" : isDegraded ? "⚠ 部分分段延迟偏高" : isError ? "✕ 链路存在中断" : "检测就绪"}
+              <div className="fm-tpl-header-right">
+                {diagScroll.overflow ? (
+                  <span className="fm-flow-scroll-controls" aria-label="横向滚动诊断拓扑">
+                    <button type="button" disabled={!diagScroll.left} aria-label="向左滚动拓扑" onClick={() => diagScroll.scrollBy(-260)}>‹</button>
+                    <button type="button" disabled={!diagScroll.right} aria-label="向右滚动拓扑" onClick={() => diagScroll.scrollBy(260)}>›</button>
+                  </span>
+                ) : null}
+                <div className={`fm-flow-status-badge is-${isHealthy ? "good" : isDegraded ? "warn" : isError ? "warn" : "info"}`}>
+                  {isHealthy ? "✓ 各段探活正常" : isDegraded ? "⚠ 部分分段延迟偏高" : isError ? "✕ 链路存在中断" : "检测就绪"}
+                </div>
               </div>
             </div>
 
-            <div className="fm-flow-track">
+            <div className={`fm-flow-track-shell ${diagScroll.left ? "has-fade-left" : ""} ${diagScroll.right ? "has-fade-right" : ""}`}>
+            <div
+              ref={diagScroll.ref}
+              className={`fm-flow-track ${health.segments.length >= 5 ? "is-long" : ""}`}
+              onScroll={diagScroll.onScroll}
+            >
               {/* 初始节点：客户端 / 控制台 */}
               <div className="fm-flow-node is-client">
                 <div className="fm-flow-node-icon"><Laptop size={15} /></div>
@@ -3155,20 +3196,38 @@ function ForwardDiagnosticDialog({
                         </div>
                       </div>
 
-                      {isEntry && entries.length > 1 ? (
-                        <div className="fm-flow-group is-grouped is-entry-group">
-                          {entries.map((item, i) => (
-                            <div key={`${item.host}:${item.port}`} className={`fm-flow-node is-entry ${isErr ? "is-error" : ""}`} style={{ animationDelay: `${i * 0.45}s` }}>
+                      {isEntry && entries.length > 1 ? (() => {
+                        const visibleEntries = diagEntriesExpanded ? entries : entries.slice(0, 4);
+                        const hiddenEntries = entries.slice(visibleEntries.length);
+                        return (
+                        <div className={`fm-flow-group is-grouped is-entry-group ${entries.length >= 3 ? "is-grid" : ""}`}>
+                          {visibleEntries.map((item, i) => (
+                            <div key={`${item.host}:${item.port}`} className={`fm-flow-node is-entry ${isErr ? "is-error" : ""}`} style={{ animationDelay: `${i * 0.35}s` }}>
                               <div className="fm-flow-node-icon"><Server size={15} /></div>
                               <div className="fm-flow-node-meta">
-                                <strong title={item.name || item.host}><i className="fm-hop-dot" style={{ animationDelay: `${i * 0.45}s` }} aria-hidden="true" />{item.name || item.host}</strong>
+                                <strong title={item.name || item.host}><i className="fm-hop-dot" style={{ animationDelay: `${i * 0.35}s` }} aria-hidden="true" />{item.name || item.host}</strong>
                                 <small title={`${item.host}:${item.port}`}>{item.host}:{item.port}</small>
                               </div>
                               <span className={`fm-flow-member-beam ${isErr ? "is-down" : ""}`} />
                             </div>
                           ))}
+                          {hiddenEntries.length > 0 ? (
+                            <button
+                              type="button"
+                              className="fm-flow-group-more"
+                              title={`其余入口：${hiddenEntries.map((m) => m.name || m.host).join("、")}（点击展开）`}
+                              onClick={() => setDiagEntriesExpanded(true)}
+                            >
+                              +{hiddenEntries.length} 台入口（共 {entries.length} 台）
+                            </button>
+                          ) : diagEntriesExpanded && entries.length > 4 ? (
+                            <button type="button" className="fm-flow-group-more" onClick={() => setDiagEntriesExpanded(false)}>
+                              收起（共 {entries.length} 台）
+                            </button>
+                          ) : null}
                         </div>
-                      ) : (
+                        );
+                      })() : (
                       <div className={`fm-flow-node ${isTarget ? `is-target ${lineTone}` : isEntry ? `is-entry ${isErr ? "is-error" : ""}` : isExit ? `is-exit ${isErr ? "is-error" : ""}` : `is-hop ${isErr ? "is-error" : ""}`}`}>
                         <div className="fm-flow-node-icon">
                           {isTarget ? (forward.target_type === "custom" ? <Globe size={15} /> : <Radio size={15} />) : <Server size={15} />}
@@ -3183,6 +3242,7 @@ function ForwardDiagnosticDialog({
                   );
                 });
               })()}
+            </div>
             </div>
           </div>
         ) : null}
@@ -3816,6 +3876,245 @@ function UserGrantCards({ grants, highlightedTunnelID, highlightedTunnelName, on
   })}</div>;
 }
 
+function useHorizontalFlowScroll(depsKey: string) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [state, setState] = useState({ overflow: false, left: false, right: false });
+
+  const sync = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const overflow = el.scrollWidth > el.clientWidth + 6;
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setState((prev) => (prev.overflow === overflow && prev.left === left && prev.right === right ? prev : { overflow, left, right }));
+  }, []);
+
+  useEffect(() => {
+    sync();
+    const el = ref.current;
+    if (!el) return;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [depsKey, sync]);
+
+  const scrollBy = useCallback((delta: number) => {
+    ref.current?.scrollBy({ left: delta, behavior: "smooth" });
+  }, []);
+
+  return { ref, ...state, onScroll: sync, scrollBy };
+}
+
+function TunnelRouteFlowPreview({
+  hopGroups,
+  bidirectional = false,
+  ecmpSensitivity = "standard",
+}: {
+  hopGroups: RouteHopGroup[];
+  bidirectional?: boolean;
+  ecmpSensitivity?: "standard" | "high" | "ultra";
+}) {
+  const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
+  const scrollState = useHorizontalFlowScroll(`${hopGroups.map((g) => g.members.length).join(",")}-${JSON.stringify(expandedGroups)}`);
+
+  if (!hopGroups.length) return null;
+  const entryMembers = hopGroups[0]?.members ?? [];
+  const hasOffline = hopGroups.some((g) => g.members.some((m) => m.status && !["online", "connected"].includes(m.status)));
+  const hasLowestLatency = hopGroups.some((g, i) => i > 0 && g.members.length > 1 && g.strategy === "lowest_latency");
+  const hasMultiHopDAG = hopGroups.length >= 3 && hasLowestLatency;
+  const totalCandidatePaths = hopGroups.reduce((prod, g, idx) => prod * (idx === 0 ? 1 : Math.max(1, g.members.length)), 1);
+  const sensitivityLabel = ecmpSensitivity === "ultra" ? "超灵敏" : ecmpSensitivity === "high" ? "高灵敏" : "标准";
+
+  const statusTone = hasOffline ? "warn" : hasMultiHopDAG || bidirectional ? "info" : "good";
+  const statusText = hasOffline
+    ? "⚠ 路线含离线节点"
+    : hasMultiHopDAG
+    ? "✦ 全局 DAG 综合指数优选"
+    : bidirectional
+    ? "⇄ 双向对称（同步生成反向）"
+    : hasLowestLatency
+    ? "✦ 延迟 + 稳定性综合优选"
+    : `✓ ${hopGroups.length} 跳链路就绪`;
+
+  return (
+    <div className="fm-flow-visualizer fm-tpl-visualizer" aria-label="隧道动态路线示意图">
+      <div className="fm-flow-header">
+        <div className="fm-flow-title">
+          <Activity size={14} className="fm-flow-pulse-icon" />
+          <span>动态路线示意图</span>
+          <small className="fm-tpl-path-count">
+            {hopGroups.length} 跳{totalCandidatePaths > 1 ? ` · ${entryMembers.length > 1 ? "多入口 × " : ""}${totalCandidatePaths} 条路径` : ""}
+          </small>
+        </div>
+        <div className="fm-tpl-header-right">
+          {scrollState.overflow ? (
+            <span className="fm-flow-scroll-controls" aria-label="横向滚动路线图">
+              <button type="button" disabled={!scrollState.left} aria-label="向左滚动路线图" onClick={() => scrollState.scrollBy(-260)}>‹</button>
+              <button type="button" disabled={!scrollState.right} aria-label="向右滚动路线图" onClick={() => scrollState.scrollBy(260)}>›</button>
+            </span>
+          ) : null}
+          <div className={`fm-flow-status-badge is-${statusTone}`}>{statusText}</div>
+        </div>
+      </div>
+
+      <div className={`fm-flow-track-shell ${scrollState.left ? "has-fade-left" : ""} ${scrollState.right ? "has-fade-right" : ""}`}>
+      <div
+        ref={scrollState.ref}
+        className={`fm-flow-track ${hopGroups.length >= 5 ? "is-long" : ""}`}
+        onScroll={scrollState.onScroll}
+      >
+        <div className="fm-flow-node is-client">
+          <div className="fm-flow-node-icon"><Laptop size={15} /></div>
+          <div className="fm-flow-node-meta">
+            <strong>客户端</strong>
+            <small>用户入站</small>
+          </div>
+        </div>
+
+        <div className="fm-flow-connector">
+          <div className={`fm-flow-line ${entryMembers.length > 1 ? "is-multi" : ""}`}>
+            {Array.from({ length: Math.min(3, Math.max(1, entryMembers.length)) }, (_, beamIndex) => (
+              <span key={beamIndex} className="fm-flow-beam" style={{ animationDelay: `${beamIndex * 0.28}s` }} />
+            ))}
+          </div>
+          <span className="fm-flow-step-tag">{entryMembers.length > 1 ? "任一入口入站" : "入站连接"}</span>
+        </div>
+
+        {hopGroups.map((group, idx) => {
+          const isEntry = idx === 0;
+          const isExit = idx === hopGroups.length - 1;
+          const totalWeight = group.members.reduce((sum, m) => sum + m.weight, 0) || 1;
+          const isGrouped = group.members.length > 1;
+          const isGrid = group.members.length >= 3;
+          const isExpanded = Boolean(expandedGroups[idx]);
+          const maxVisible = isExpanded ? group.members.length : 4;
+          const visibleMembers = group.members.slice(0, maxVisible);
+          const hiddenMembers = group.members.slice(maxVisible);
+          const groupKind = !isGrouped
+            ? ""
+            : isEntry
+            ? "is-entry-group"
+            : group.strategy === "round_robin"
+            ? "is-balance-group"
+            : group.strategy === "lowest_latency"
+            ? "is-latency-group"
+            : "is-failover-group";
+
+          return (
+            <Fragment key={`${group.members[0]?.id ?? idx}-${idx}`}>
+              <div className={`fm-flow-group ${isGrouped ? `is-grouped ${groupKind}` : ""} ${isGrid ? "is-grid" : ""}`}>
+                {visibleMembers.map((member, memberIndex) => {
+                  const online = !member.status || ["online", "connected"].includes(member.status);
+                  const standby = !isEntry && group.strategy === "failover" && memberIndex > 0 && online;
+                  const roleNote = !online
+                    ? "Agent 离线"
+                    : isGrouped
+                    ? (isEntry
+                      ? "双活入口"
+                      : group.strategy === "round_robin"
+                      ? `权重 ${member.weight}`
+                      : group.strategy === "lowest_latency"
+                      ? "综合指数优选"
+                      : memberIndex === 0
+                      ? "主成员"
+                      : "备成员待命")
+                    : isEntry && isExit
+                    ? "入口兼出口"
+                    : isEntry
+                    ? "入口 (第1跳)"
+                    : isExit
+                    ? `出口 (第${hopGroups.length}跳)`
+                    : `中转 #${idx + 1}`;
+                  return (
+                    <div
+                      key={member.id}
+                      className={`fm-flow-node ${isEntry ? "is-entry" : isExit ? "is-exit" : "is-hop"} ${!online ? "is-error" : ""} ${standby ? "is-standby" : ""}`}
+                      style={isGrouped ? { animationDelay: `${memberIndex * 0.35}s` } : undefined}
+                    >
+                      <div className="fm-flow-node-icon"><Server size={15} /></div>
+                      <div className="fm-flow-node-meta">
+                        <strong title={member.name}>
+                          {isGrouped ? <i className="fm-hop-dot" style={{ animationDelay: `${memberIndex * 0.35}s` }} aria-hidden="true" /> : null}
+                          {member.name}
+                        </strong>
+                        <small>{roleNote}</small>
+                      </div>
+                      {isGrouped ? (
+                        <span
+                          className={`fm-flow-member-beam ${!online ? "is-down" : standby ? "is-standby" : group.strategy === "lowest_latency" ? "is-latency" : ""}`}
+                          style={group.strategy === "round_robin" && online ? { height: `${2 + Math.round((member.weight / totalWeight) * 4)}px` } : undefined}
+                        />
+                      ) : null}
+                    </div>
+                  );
+                })}
+                {hiddenMembers.length > 0 ? (
+                  <button
+                    type="button"
+                    className="fm-flow-group-more"
+                    title={`其余成员：${hiddenMembers.map((m) => m.name).join("、")}（点击展开）`}
+                    onClick={() => setExpandedGroups((cur) => ({ ...cur, [idx]: true }))}
+                  >
+                    +{hiddenMembers.length} 台候选（共 {group.members.length} 台）
+                  </button>
+                ) : isExpanded && group.members.length > 4 ? (
+                  <button
+                    type="button"
+                    className="fm-flow-group-more"
+                    onClick={() => setExpandedGroups((cur) => ({ ...cur, [idx]: false }))}
+                  >
+                    收起（共 {group.members.length} 台）
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="fm-flow-connector">
+                <div className={`fm-flow-line ${isGrouped ? "is-multi" : ""} ${!isExit && group.strategy === "lowest_latency" ? "is-good" : ""}`}>
+                  {Array.from({ length: Math.min(3, Math.max(1, group.members.length)) }, (_, beamIndex) => (
+                    <span
+                      key={beamIndex}
+                      className={`fm-flow-beam ${!isExit && hasLowestLatency ? "is-good" : ""}`}
+                      style={{ animationDelay: `${(idx + 1) * 0.32 + beamIndex * 0.25}s` }}
+                    />
+                  ))}
+                  {bidirectional && !isExit ? (
+                    <span className="fm-flow-beam is-reverse" style={{ animationDelay: `${(idx + 1) * 0.4 + 0.6}s` }} />
+                  ) : null}
+                </div>
+                <span className="fm-flow-step-tag">
+                  {isExit
+                    ? "出口交付"
+                    : bidirectional
+                    ? "双向穿透"
+                    : hopGroups[idx + 1]?.members.length > 1
+                    ? strategyLabel(hopGroups[idx + 1].strategy)
+                    : "隧道穿透"}
+                </span>
+              </div>
+            </Fragment>
+          );
+        })}
+
+        <div className="fm-flow-node is-target">
+          <div className="fm-flow-node-icon"><Globe size={15} /></div>
+          <div className="fm-flow-node-meta">
+            <strong>落地目标</strong>
+            <small>节点 / 自定义</small>
+          </div>
+        </div>
+      </div>
+      </div>
+
+      <div className="fm-tpl-flow-meta">
+        <span>⚡ 入口 ECMP 源端口优选：<strong>{sensitivityLabel}</strong>（全策略生效）</span>
+        {hasMultiHopDAG ? <span>🧭 自动按延迟 55% + 稳定性 45% 全局 DAG 选最优完整路径</span> : null}
+        {bidirectional ? <span>⇄ 反向模板自动镜像全部跳序与策略</span> : null}
+        {scrollState.overflow ? <span>↔ 超长链路支持左右滑动或点击右上角箭头浏览全跳</span> : null}
+      </div>
+    </div>
+  );
+}
+
 function ForwardFlowVisualizer({
   grantTunnel,
   grant,
@@ -3896,6 +4195,9 @@ function ForwardFlowVisualizer({
     diagnostic += ` 双入口双活：${entryMembers.map((m) => m.name).join("、")} 同端口监听，客户端连任一入口都通。`;
   }
 
+  const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
+  const wizardScroll = useHorizontalFlowScroll(`${hopGroups.map((g) => g.members.length).join(",")}-${JSON.stringify(expandedGroups)}`);
+
   return (
     <div className="fm-flow-visualizer" aria-label="流量走向动效图">
       <div className="fm-flow-header">
@@ -3903,12 +4205,25 @@ function ForwardFlowVisualizer({
           <Activity size={14} className="fm-flow-pulse-icon" />
           <span>实时流量走向模拟</span>
         </div>
-        <div className={`fm-flow-status-badge is-${tone}`}>
-          {statusBadge}
+        <div className="fm-tpl-header-right">
+          {wizardScroll.overflow ? (
+            <span className="fm-flow-scroll-controls" aria-label="横向滚动向导流量图">
+              <button type="button" disabled={!wizardScroll.left} aria-label="向左滚动流量图" onClick={() => wizardScroll.scrollBy(-260)}>‹</button>
+              <button type="button" disabled={!wizardScroll.right} aria-label="向右滚动流量图" onClick={() => wizardScroll.scrollBy(260)}>›</button>
+            </span>
+          ) : null}
+          <div className={`fm-flow-status-badge is-${tone}`}>
+            {statusBadge}
+          </div>
         </div>
       </div>
 
-      <div className="fm-flow-track">
+      <div className={`fm-flow-track-shell ${wizardScroll.left ? "has-fade-left" : ""} ${wizardScroll.right ? "has-fade-right" : ""}`}>
+      <div
+        ref={wizardScroll.ref}
+        className={`fm-flow-track ${hopGroups.length >= 4 ? "is-long" : ""}`}
+        onScroll={wizardScroll.onScroll}
+      >
         <div className="fm-flow-node is-client">
           <div className="fm-flow-node-icon"><Laptop size={15} /></div>
           <div className="fm-flow-node-meta">
@@ -3919,7 +4234,7 @@ function ForwardFlowVisualizer({
 
         <div className="fm-flow-connector">
           <div className={`fm-flow-line ${entryMembers.length > 1 ? "is-multi" : ""}`}>
-            {Array.from({ length: Math.max(1, entryMembers.length) }, (_, beamIndex) => (
+            {Array.from({ length: Math.min(3, Math.max(1, entryMembers.length)) }, (_, beamIndex) => (
               <span key={beamIndex} className="fm-flow-beam" style={{ animationDelay: `${beamIndex * 0.18}s` }} />
             ))}
           </div>
@@ -3931,37 +4246,58 @@ function ForwardFlowVisualizer({
           const isExit = idx === hopGroups.length - 1;
           const totalWeight = group.members.reduce((sum, m) => sum + m.weight, 0) || 1;
           const isGrouped = group.members.length > 1;
+          const isGrid = group.members.length >= 3;
+          const isExpanded = Boolean(expandedGroups[idx]);
+          const visibleMembers = isExpanded ? group.members : group.members.slice(0, 4);
+          const hiddenMembers = group.members.slice(visibleMembers.length);
           const groupKind = !isGrouped ? "" : isEntry ? "is-entry-group" : group.strategy === "round_robin" ? "is-balance-group" : group.strategy === "lowest_latency" ? "is-latency-group" : "is-failover-group";
           return (
             <Fragment key={`${group.members[0]?.name}-${idx}`}>
-              <div className={`fm-flow-group ${isGrouped ? `is-grouped ${groupKind}` : ""}`}>
-                {group.members.map((member, memberIndex) => {
+              <div className={`fm-flow-group ${isGrouped ? `is-grouped ${groupKind}` : ""} ${isGrid ? "is-grid" : ""}`}>
+                {visibleMembers.map((member, memberIndex) => {
                   const online = !member.status || ["online", "connected"].includes(member.status);
                   const standby = !isEntry && group.strategy === "failover" && memberIndex > 0 && online;
                   return (
-                    <div key={member.id} className={`fm-flow-node ${isEntry ? "is-entry" : isExit ? "is-exit" : "is-hop"} ${!online ? "is-error" : ""} ${standby ? "is-standby" : ""}`} style={isGrouped ? { animationDelay: `${memberIndex * 0.45}s` } : undefined}>
+                    <div key={member.id} className={`fm-flow-node ${isEntry ? "is-entry" : isExit ? "is-exit" : "is-hop"} ${!online ? "is-error" : ""} ${standby ? "is-standby" : ""}`} style={isGrouped ? { animationDelay: `${memberIndex * 0.35}s` } : undefined}>
                       <div className="fm-flow-node-icon"><Server size={15} /></div>
                       <div className="fm-flow-node-meta">
-                        <strong title={member.name}>{isGrouped ? <i className="fm-hop-dot" style={{ animationDelay: `${memberIndex * 0.45}s` }} aria-hidden="true" /> : null}{member.name}</strong>
+                        <strong title={member.name}>{isGrouped ? <i className="fm-hop-dot" style={{ animationDelay: `${memberIndex * 0.35}s` }} aria-hidden="true" /> : null}{member.name}</strong>
                         <small>{group.members.length > 1
                           ? (isEntry ? "入口 · 双活同端口" : group.strategy === "round_robin" ? `权重 ${member.weight}` : group.strategy === "lowest_latency" ? "延迟优选候选" : memberIndex === 0 ? "主成员" : "备成员待命")
                           : isEntry ? "入口 (第1跳)" : isExit ? `出口 (第${hopGroups.length}跳)` : `中转 #${idx + 1}`}</small>
                       </div>
                       {group.members.length > 1 ? (
-                        <span className={`fm-flow-member-beam ${!online ? "is-down" : standby ? "is-standby" : ""}`}
+                        <span className={`fm-flow-member-beam ${!online ? "is-down" : standby ? "is-standby" : group.strategy === "lowest_latency" ? "is-latency" : ""}`}
                           style={group.strategy === "round_robin" && online ? { height: `${2 + Math.round((member.weight / totalWeight) * 4)}px` } : undefined} />
                       ) : null}
                     </div>
                   );
                 })}
-                
+                {hiddenMembers.length > 0 ? (
+                  <button
+                    type="button"
+                    className="fm-flow-group-more"
+                    title={`其余成员：${hiddenMembers.map((m) => m.name).join("、")}（点击展开）`}
+                    onClick={() => setExpandedGroups((cur) => ({ ...cur, [idx]: true }))}
+                  >
+                    +{hiddenMembers.length} 台候选（共 {group.members.length} 台）
+                  </button>
+                ) : isExpanded && group.members.length > 4 ? (
+                  <button
+                    type="button"
+                    className="fm-flow-group-more"
+                    onClick={() => setExpandedGroups((cur) => ({ ...cur, [idx]: false }))}
+                  >
+                    收起（共 {group.members.length} 台）
+                  </button>
+                ) : null}
               </div>
 
               <div className="fm-flow-connector">
                 <div className={`fm-flow-line ${group.members.length > 1 ? "is-multi" : ""} ${isExit ? (isLoopback ? "is-warn" : isLocalHandover ? "is-good" : "") : ""}`}>
-                  {group.members.map((member, beamIndex) => (
+                  {Array.from({ length: Math.min(3, Math.max(1, group.members.length)) }, (_, beamIndex) => (
                     <span
-                      key={member.id}
+                      key={beamIndex}
                       className={`fm-flow-beam ${isExit ? (isLoopback ? "is-warn" : isLocalHandover ? "is-good" : "") : ""}`}
                       style={{ animationDelay: `${(idx + 1) * 0.35 + beamIndex * 0.18}s` }}
                     />
@@ -4009,6 +4345,7 @@ function ForwardFlowVisualizer({
             <small>Internet</small>
           </div>
         </div>
+      </div>
       </div>
 
       <div className={`fm-flow-diagnostic is-${tone}`}>

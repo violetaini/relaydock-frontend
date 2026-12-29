@@ -274,6 +274,21 @@
 .fm-cell-note {
   margin-top: 5px;
   font-size: 12.5px;
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-overflow: clip;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.fm-primary-cell small {
+  max-width: 220px;
+}
+
+.fm-primary-cell small::-webkit-scrollbar,
+.fm-cell-note::-webkit-scrollbar {
+  display: none;
 }
 
 .fm-cell-note {
@@ -369,6 +384,8 @@
 .fm-route-editor {
   display: grid;
   gap: 14px;
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
   padding: 16px;
   border: 1px solid var(--border-strong);
@@ -921,6 +938,9 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 10px 14px;
   background: color-mix(in srgb, var(--surface) 60%, var(--surface-muted));
   border: 1px solid var(--border);
@@ -1117,9 +1137,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  flex: 1 1 36px;
-  min-width: 36px;
-  padding: 0 2px;
+  flex: 1 1 56px;
+  min-width: 56px;
+  padding: 0 4px;
   margin-top: 0;
   top: 0;
 }
@@ -2000,11 +2020,18 @@
 }
 .fm-strategy-hint {
   flex: 1 1 220px;
+  min-width: 0;
   text-align: right;
   color: var(--text-soft);
   font-size: 11.5px;
   line-height: 1.4;
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
+.fm-strategy-hint::-webkit-scrollbar { display: none; }
 .fm-hop-member-row {
   display: flex; align-items: center; gap: 10px; padding: 6px 10px;
   border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
@@ -2047,6 +2074,7 @@
 .fm-member-chip.is-down { border-color: color-mix(in srgb, var(--red, #c94b45) 55%, var(--border)); color: var(--red, #c94b45); }
 
 @media (max-width: 720px) {
+  .fm-primary-cell small { max-width: 100%; }
   .fm-strategy-bar { flex-direction: column; align-items: stretch; gap: 6px; }
   .fm-strategy-hint { flex: none; text-align: left; }
   .fm-strategy-switch { display: flex; width: 100%; }
@@ -2702,11 +2730,15 @@
 
 .fm-cell-error {
   max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-overflow: clip;
   white-space: nowrap;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   color: var(--danger, #e07a70);
 }
+.fm-cell-error::-webkit-scrollbar { display: none; }
 
 
 .fm-name-scroll {
@@ -2806,9 +2838,13 @@
   font-size: 11.5px;
   color: var(--text-soft);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-overflow: clip;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
+.fm-diag-tristate-card > small::-webkit-scrollbar { display: none; }
 
 @media (max-width: 720px) {
   .fm-diag-tristate {
@@ -2898,3 +2934,198 @@
 .fm-quality-bar i.is-info { background: #38bdf8; }
 .fm-quality-bar i.is-warn { background: #f59e0b; }
 .fm-quality-bar i.is-bad { background: #ef4444; }
+
+/* Tunnel template live route preview */
+.fm-tpl-visualizer {
+  margin-top: 2px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.fm-tpl-path-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.fm-flow-beam.is-reverse {
+  background: linear-gradient(270deg, transparent 0%, #38bdf8 55%, #e0f2fe 85%, #38bdf8 100%);
+  box-shadow: 0 0 7px #38bdf8;
+  animation: fmDataStreamReverse 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes fmDataStreamReverse {
+  0% {
+    left: 100%;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    left: -50px;
+    opacity: 0;
+  }
+}
+
+.fm-flow-member-beam.is-latency {
+  background: linear-gradient(90deg, transparent, #38bdf8, transparent);
+}
+
+.fm-tpl-flow-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 11px;
+  color: var(--text-soft);
+}
+
+.fm-tpl-flow-meta strong {
+  color: var(--text);
+}
+
+/* Compact 2x2 grid & "+N more" collapse for 3–8 parallel members so flow diagram never stretches tall */
+.fm-flow-group.is-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(74px, 98px));
+  justify-items: center;
+  align-items: start;
+  gap: 8px 6px;
+  padding: 8px 7px;
+}
+
+.fm-flow-group.is-grid .fm-flow-node {
+  min-width: 72px;
+  max-width: 96px;
+}
+
+.fm-flow-group-more {
+  grid-column: 1 / -1;
+  justify-self: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, var(--fm-group, var(--accent)) 55%, var(--border));
+  background: color-mix(in srgb, var(--fm-group, var(--accent)) 10%, var(--surface));
+  color: var(--text-soft);
+  font-size: 10.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fm-flow-group-more:hover {
+  color: var(--text);
+  border-color: var(--fm-group, var(--accent));
+}
+
+.fm-hop-more {
+  color: var(--text-soft);
+  font-style: normal;
+  opacity: 0.9;
+}
+
+/* Long-tunnel horizontal scroll shell, edge fade & compact controls */
+.fm-tpl-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fm-flow-scroll-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.fm-flow-scroll-controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fm-flow-scroll-controls button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-readable);
+}
+
+.fm-flow-scroll-controls button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.fm-flow-track-shell {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.fm-flow-track-shell::before,
+.fm-flow-track-shell::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 6px;
+  width: 28px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  z-index: 2;
+}
+
+.fm-flow-track-shell::before {
+  left: 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--surface) 92%, var(--surface-muted)), transparent);
+}
+
+.fm-flow-track-shell::after {
+  right: 0;
+  background: linear-gradient(270deg, color-mix(in srgb, var(--surface) 92%, var(--surface-muted)), transparent);
+}
+
+.fm-flow-track-shell.has-fade-left::before,
+.fm-flow-track-shell.has-fade-right::after {
+  opacity: 1;
+}
+
+.fm-flow-track.is-long {
+  justify-content: flex-start;
+  padding-bottom: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--border-strong) 80%, transparent) transparent;
+}
+
+.fm-flow-track.is-long::-webkit-scrollbar {
+  height: 5px;
+}
+
+.fm-flow-track.is-long::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--border-strong) 85%, transparent);
+  border-radius: 999px;
+}
+
+.fm-flow-track.is-long .fm-flow-connector {
+  flex: 0 0 64px;
+  min-width: 64px;
+}

@@ -560,7 +560,24 @@ td > strong { font-size: 13.5px; }
 .primary-cell { min-width: 190px; display: flex; align-items: center; gap: 10px; }
 .primary-cell > span:last-child { min-width: 0; display: flex; flex-direction: column; }
 .primary-cell strong { max-width: 230px; overflow: hidden; font-size: 14.5px; text-overflow: ellipsis; white-space: nowrap; }
-.primary-cell small, .cell-note { display: block; max-width: 240px; overflow: hidden; margin-top: 3px; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.primary-cell small, .cell-note { display: block; max-width: 240px; overflow-x: auto; overflow-y: hidden; margin-top: 3px; font-size: 12.5px; text-overflow: clip; white-space: nowrap; scrollbar-width: none; -ms-overflow-style: none; }
+.primary-cell small::-webkit-scrollbar, .cell-note::-webkit-scrollbar { display: none; }
+
+/* Global single-line horizontal scroll for explanatory / secondary table notes */
+table td small:not(.fm-no-scroll),
+.cw-table-note {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-overflow: clip;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+table td small:not(.fm-no-scroll)::-webkit-scrollbar,
+.cw-table-note::-webkit-scrollbar {
+  display: none;
+}
 .speed-pair { display: flex; flex-direction: column; gap: 4px; }
 .speed-pair small { display: flex; align-items: center; gap: 5px; color: var(--text-soft); font-size: 13px; }
 .actions-cell { width: 56px; padding-left: 4px; padding-right: 9px; text-align: right; }

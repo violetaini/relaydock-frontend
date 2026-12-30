@@ -103,6 +103,45 @@ export function resolveServerGeo(server: Pick<RemoteServer, "id" | "name" | "cou
   };
 }
 
+export const REGION_COUNTRY_NAMES: Record<string, string> = {
+  HK: "香港",
+  TW: "台湾",
+  JP: "日本",
+  SG: "新加坡",
+  KR: "韩国",
+  CN: "中国",
+  US: "美国",
+  CA: "加拿大",
+  DE: "德国",
+  GB: "英国",
+  UK: "英国",
+  NL: "荷兰",
+  FR: "法国",
+  AU: "澳洲",
+  RU: "俄罗斯",
+  MY: "马来西亚",
+  IN: "印度",
+  TR: "土耳其",
+  VN: "越南",
+  TH: "泰国",
+  ID: "印尼",
+  PH: "菲律宾",
+  BR: "巴西",
+  SE: "瑞典",
+  CH: "瑞士",
+  IT: "意大利",
+  ES: "西班牙",
+  PL: "波兰",
+  FI: "芬兰",
+  NO: "挪威",
+};
+
+export function resolveProbeRegionLabel(countryCode: string, fallbackCity?: string): string {
+  const code = (countryCode || "").trim().toUpperCase();
+  if (code && REGION_COUNTRY_NAMES[code]) return REGION_COUNTRY_NAMES[code];
+  return fallbackCity || code || "其他";
+}
+
 export function resolveProbeServerGeo(
   server: { name?: string; country_code?: string },
   index: number,

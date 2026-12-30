@@ -50,7 +50,7 @@ import { useAppearanceBackground } from "./appearance-background";
 import { CountryFlag, normalizeCountryCode } from "./country-flag";
 import { ProbeStreamingGrid, ProbeStreamingModal, type ProbeStreamingEntry, type ProbeStreamingStackMode } from "./probe-streaming-modal";
 import { MonitoringChartLoading, MonitoringDetailPage, preloadMonitoringDetail } from "./monitoring-detail-entry";
-import { resolveProbeServerGeo } from "./noc-geo";
+import { resolveProbeRegionLabel, resolveProbeServerGeo } from "./noc-geo";
 import type { ProbeGlobeCitySelection } from "./probe-globe";
 const ProbeGlobeShowcase = lazy(() => import("./probe-globe").then((m) => ({ default: m.ProbeGlobeShowcase })));
 import { GitHubIcon, GoogleIcon, OIDCIcon } from "./oauth-icons";
@@ -668,6 +668,149 @@ function ProbeHitokotoBar({ apiUrl }: { apiUrl: string }) {
   );
 }
 
+interface ProbeRegionGroup {
+  code: string;
+  label: string;
+  count: number;
+  onlineCount: number;
+}
+
+function ProbeRegionStrip({
+  groups,
+  activeCode,
+  onToggle,
+}: {
+  groups: ProbeRegionGroup[];
+  activeCode: string;
+  onToggle: (code: string) => void;
+}) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{ down: boolean; startX: number; startLeft: number; moved: boolean }>({
+    down: false,
+    startX: 0,
+    startLeft: 0,
+    moved: false,
+  });
+  const [fade, setFade] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
+  const [dragging, setDragging] = useState(false);
+
+  const syncFade = () => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    if (maxScroll <= 2) {
+      setFade((cur) => (cur.left || cur.right ? { left: false, right: false } : cur));
+      return;
+    }
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft < maxScroll - 2;
+    setFade((cur) => (cur.left === left && cur.right === right ? cur : { left, right }));
+  };
+
+  useEffect(() => {
+    syncFade();
+    const el = scrollerRef.current;
+    if (!el) return;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncFade) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", syncFade);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", syncFade);
+    };
+  }, [groups.length]);
+
+  useEffect(() => {
+    if (!activeCode || !scrollerRef.current) return;
+    const activeBtn = scrollerRef.current.querySelector<HTMLButtonElement>(`[data-region-code="${activeCode}"]`);
+    if (activeBtn && typeof activeBtn.scrollIntoView === "function") {
+      activeBtn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }
+  }, [activeCode]);
+
+  const fadeClass = fade.left && fade.right ? " is-fade-both" : fade.left ? " is-fade-left" : fade.right ? " is-fade-right" : "";
+
+  return (
+    <div
+      ref={scrollerRef}
+      className={`public-probe-region-bar${fadeClass}${dragging ? " is-dragging" : ""}`}
+      role="tablist"
+      aria-label="按地区分类（再次点击取消）"
+      onScroll={syncFade}
+      onWheel={(e) => {
+        const el = scrollerRef.current;
+        if (!el || el.scrollWidth <= el.clientWidth) return;
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          e.preventDefault();
+          el.scrollLeft += e.deltaY;
+          syncFade();
+        }
+      }}
+      onPointerDown={(e) => {
+        if (e.pointerType === "touch" || !scrollerRef.current) return;
+        if (scrollerRef.current.scrollWidth <= scrollerRef.current.clientWidth) return;
+        dragStateRef.current = {
+          down: true,
+          startX: e.clientX,
+          startLeft: scrollerRef.current.scrollLeft,
+          moved: false,
+        };
+      }}
+      onPointerMove={(e) => {
+        const st = dragStateRef.current;
+        const el = scrollerRef.current;
+        if (!st.down || !el) return;
+        const dx = e.clientX - st.startX;
+        if (!st.moved && Math.abs(dx) > 4) {
+          st.moved = true;
+          setDragging(true);
+        }
+        if (st.moved) {
+          el.scrollLeft = st.startLeft - dx;
+          syncFade();
+        }
+      }}
+      onPointerUp={() => {
+        if (dragStateRef.current.down) {
+          dragStateRef.current.down = false;
+          setDragging(false);
+          window.setTimeout(() => { dragStateRef.current.moved = false; }, 0);
+        }
+      }}
+      onPointerLeave={() => {
+        if (dragStateRef.current.down) {
+          dragStateRef.current.down = false;
+          setDragging(false);
+          dragStateRef.current.moved = false;
+        }
+      }}
+    >
+      {groups.map((group) => {
+        const isActive = activeCode === group.code;
+        return (
+          <button
+            key={group.code}
+            type="button"
+            role="tab"
+            data-region-code={group.code}
+            aria-selected={isActive}
+            className={`public-probe-region-btn${isActive ? " is-active" : ""}${group.onlineCount === 0 ? " is-offline" : ""}`}
+            title={isActive ? `${group.label} · 再次点击取消筛选` : `${group.label} · ${group.onlineCount}/${group.count} 在线`}
+            onClick={() => {
+              if (dragStateRef.current.moved) return;
+              onToggle(group.code);
+            }}
+          >
+            <CountryFlag countryCode={group.code} className="public-probe-region-flag" />
+            <span className="public-probe-region-code">{group.code}</span>
+            <em>{group.count}</em>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function PublicProbeScreen({
   probe,
   onLogin,
@@ -743,6 +886,7 @@ export function PublicProbeScreen({
   const [globeVisible, setGlobeVisible] = useState(false);
   const [globeAutoRotate, setGlobeAutoRotate] = useState(true);
   const [globeCityFilter, setGlobeCityFilter] = useState<ProbeGlobeCitySelection | null>(null);
+  const [regionFilter, setRegionFilter] = useState<string>("");
   const [toolsOpen, setToolsOpen] = useState(false);
   const [financeOpen, setFinanceOpen] = useState(false);
   const [streamingOpen, setStreamingOpen] = useState(false);
@@ -848,6 +992,37 @@ export function PublicProbeScreen({
   const detailExpiryDate = detailTarget ? normalizeDateInput(detailTarget.expired_at) : "";
 
   const serverPositions = useMemo(() => new Map(servers.map((server, index) => [server, index])), [servers]);
+  const regionGroups = useMemo(() => {
+    if (detailNode) return [];
+    const showName = Boolean(probe.show_name);
+    const map = new Map<string, { code: string; label: string; count: number; onlineCount: number }>();
+    servers.forEach((s, idx) => {
+      const geo = resolveProbeServerGeo(s, idx, showName);
+      const rawCode = (geo.countryCode || geo.code || "").trim().toUpperCase();
+      const code = rawCode === "UK" ? "GB" : rawCode;
+      if (!code) return;
+      const cur = map.get(code) ?? {
+        code,
+        label: resolveProbeRegionLabel(code, geo.city),
+        count: 0,
+        onlineCount: 0,
+      };
+      cur.count += 1;
+      if (s.online) cur.onlineCount += 1;
+      map.set(code, cur);
+    });
+    return [...map.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "zh-CN"));
+  }, [detailNode, servers, probe.show_name]);
+
+  const activeRegionCode = useMemo(() => {
+    if (regionFilter) return regionFilter;
+    if (globeCityFilter?.countryCode) {
+      const raw = globeCityFilter.countryCode.trim().toUpperCase();
+      return raw === "UK" ? "GB" : raw;
+    }
+    return "";
+  }, [regionFilter, globeCityFilter]);
+
   const filteredServers = useMemo(() => {
     if (detailNode) return [];
     let list = servers;
@@ -856,6 +1031,13 @@ export function PublicProbeScreen({
       list = list.filter((s) => {
         const idx = serverPositions.get(s) ?? 0;
         return resolveProbeServerGeo(s, idx, showName).key === globeCityFilter.key;
+      });
+    } else if (regionFilter) {
+      const showName = Boolean(probe.show_name);
+      list = list.filter((s) => {
+        const idx = serverPositions.get(s) ?? 0;
+        const raw = (resolveProbeServerGeo(s, idx, showName).countryCode || "").trim().toUpperCase();
+        return (raw === "UK" ? "GB" : raw) === regionFilter;
       });
     }
     if (filterStatus === "online") {
@@ -883,7 +1065,7 @@ export function PublicProbeScreen({
       list = [...list].sort((a, b) => (Number(b.cpu_pct) || 0) - (Number(a.cpu_pct) || 0));
     }
     return [...list.filter((server) => server.online), ...list.filter((server) => !server.online)];
-  }, [detailNode, servers, serverPositions, globeCityFilter, probe.show_name, query, filterStatus, sortBy]);
+  }, [detailNode, servers, serverPositions, globeCityFilter, regionFilter, probe.show_name, query, filterStatus, sortBy]);
 
   return (
     <main className="public-probe">
@@ -1203,7 +1385,10 @@ export function PublicProbeScreen({
               showName={Boolean(probe.show_name)}
               autoRotate={globeAutoRotate}
               selectedCityKey={globeCityFilter?.key ?? ""}
-              onSelectCity={setGlobeCityFilter}
+              onSelectCity={(city) => {
+                setRegionFilter("");
+                setGlobeCityFilter(city);
+              }}
               onAutoRotateChange={setGlobeAutoRotate}
               onSelectServer={(server, index) => {
                 if (probe.show_monitoring && server.monitoring_key) {
@@ -1232,7 +1417,7 @@ export function PublicProbeScreen({
                 <span>自转</span>
               </button>
             ) : null}
-            {globeCityFilter ? (
+            {globeCityFilter && regionGroups.length <= 1 ? (
               <button
                 type="button"
                 className="public-probe-chip-btn pg-region-filter-chip is-active"
@@ -1245,6 +1430,16 @@ export function PublicProbeScreen({
               </button>
             ) : null}
           </div>
+          {regionGroups.length > 1 ? (
+            <ProbeRegionStrip
+              groups={regionGroups}
+              activeCode={activeRegionCode}
+              onToggle={(code) => {
+                setGlobeCityFilter(null);
+                setRegionFilter((cur) => (cur === code && !globeCityFilter ? "" : code));
+              }}
+            />
+          ) : null}
           <div className="public-probe-fleet-right">
             <div className="public-probe-filter-chips">
               <button

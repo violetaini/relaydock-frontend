@@ -4350,20 +4350,28 @@ td { min-height: 62px; }
   border-bottom-color: rgba(15, 23, 42, 0.07);
 }
 
-.probe-streaming-table tbody tr:hover td {
-  background: rgba(255, 255, 255, 0.035);
+:root[data-style-theme] .probe-streaming-modal .probe-streaming-table tbody tr:hover,
+:root[data-style-theme] .probe-streaming-modal .probe-streaming-table tbody tr:hover > td,
+.probe-streaming-modal .probe-streaming-table tbody tr:hover,
+.probe-streaming-modal .probe-streaming-table tbody tr:hover > td {
+  background: rgba(255, 255, 255, 0.032) !important;
 }
 
-.probe-streaming-table tbody tr:hover td.probe-streaming-col-server {
-  background: rgba(22, 28, 41, 0.98);
+:root[data-style-theme] .probe-streaming-modal .probe-streaming-table tbody tr:hover > td.probe-streaming-col-server,
+.probe-streaming-modal .probe-streaming-table tbody tr:hover > td.probe-streaming-col-server {
+  background: #141b27 !important;
 }
 
-[data-theme="light"] .probe-streaming-table tbody tr:hover td {
-  background: rgba(15, 23, 42, 0.025);
+[data-theme="light"] .probe-streaming-modal .probe-streaming-table tbody tr:hover,
+[data-theme="light"] .probe-streaming-modal .probe-streaming-table tbody tr:hover > td,
+:root[data-theme="light"][data-style-theme] .probe-streaming-modal .probe-streaming-table tbody tr:hover,
+:root[data-theme="light"][data-style-theme] .probe-streaming-modal .probe-streaming-table tbody tr:hover > td {
+  background: rgba(15, 23, 42, 0.028) !important;
 }
 
-[data-theme="light"] .probe-streaming-table tbody tr:hover td.probe-streaming-col-server {
-  background: #f8fafc;
+[data-theme="light"] .probe-streaming-modal .probe-streaming-table tbody tr:hover > td.probe-streaming-col-server,
+:root[data-theme="light"][data-style-theme] .probe-streaming-modal .probe-streaming-table tbody tr:hover > td.probe-streaming-col-server {
+  background: #f1f5f9 !important;
 }
 
 .probe-streaming-th {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   Activity,
   ArrowDown,
@@ -27,6 +27,7 @@ import GlobeFactory from "globe.gl";
 import earthNightUrl from "./assets/globe/earth-night.jpg";
 import earthTopologyUrl from "./assets/globe/earth-topology.png";
 import { api } from "./api";
+import { BUILTIN_HITOKOTO_QUOTES, raceHitokotoQuotes } from "./auth-screens";
 import { CountryFlag, loadCountryFlagUrl } from "./country-flag";
 import type { ForwardRule, TunnelTemplate } from "./forwarding-management";
 import { routeHopGroups, strategyLabel } from "./forwarding-management";
@@ -122,13 +123,103 @@ function extractItems<T>(payload: unknown, ...keys: string[]): T[] {
   return [];
 }
 
-function arcColorPair(kind: GlobeArcItem["kind"]): [string, string] {
+interface GlobeRenderArc extends GlobeArcItem {
+  renderId: string;
+  layer: "rail" | "pulse";
+  initialGap: number;
+}
+
+const DEFAULT_HITOKOTO_API = "https://v1.hitokoto.cn/?c=a";
+
+function arcRailColor(kind: GlobeArcItem["kind"]): [string, string] {
   switch (kind) {
-    case "trace": return ["#ef936f", "#f6c19e"];
-    case "optimal": return ["#67c591", "#9fe0bc"];
-    case "alert": return ["#ef8990", "#f7b9be"];
-    default: return ["#82b8d8", "#b3d7ec"];
+    case "trace": return ["rgba(251, 146, 60, 0.42)", "rgba(253, 186, 116, 0.56)"];
+    case "optimal": return ["rgba(52, 211, 153, 0.24)", "rgba(110, 231, 183, 0.34)"];
+    case "alert": return ["rgba(248, 113, 113, 0.28)", "rgba(252, 165, 165, 0.38)"];
+    default: return ["rgba(56, 189, 248, 0.22)", "rgba(125, 211, 252, 0.32)"];
   }
+}
+
+function arcPulseColor(kind: GlobeArcItem["kind"]): [string, string] {
+  switch (kind) {
+    case "trace": return ["rgba(249, 115, 22, 0.14)", "rgba(254, 240, 138, 1)"];
+    case "optimal": return ["rgba(16, 185, 129, 0.08)", "rgba(167, 243, 208, 1)"];
+    case "alert": return ["rgba(239, 68, 68, 0.12)", "rgba(254, 202, 202, 1)"];
+    default: return ["rgba(14, 165, 233, 0.08)", "rgba(186, 230, 253, 0.98)"];
+  }
+}
+
+function NocHitokotoBar({ apiUrl }: { apiUrl: string }) {
+  const builtinIndex = useRef(Math.floor(Math.random() * BUILTIN_HITOKOTO_QUOTES.length));
+  const loadSeq = useRef(0);
+  const viewportRef = useRef<HTMLSpanElement | null>(null);
+  const trackRef = useRef<HTMLSpanElement | null>(null);
+  const [quote, setQuote] = useState<{ text: string; from: string }>(
+    () => BUILTIN_HITOKOTO_QUOTES[builtinIndex.current],
+  );
+  const [overflowPx, setOverflowPx] = useState(0);
+
+  const load = useCallback(() => {
+    const seq = ++loadSeq.current;
+    raceHitokotoQuotes(apiUrl || DEFAULT_HITOKOTO_API).then(
+      (next) => { if (loadSeq.current === seq) setQuote(next); },
+      () => {
+        if (loadSeq.current !== seq) return;
+        builtinIndex.current = (builtinIndex.current + 1) % BUILTIN_HITOKOTO_QUOTES.length;
+        setQuote(BUILTIN_HITOKOTO_QUOTES[builtinIndex.current]);
+      },
+    );
+  }, [apiUrl]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    const measure = () => {
+      const viewport = viewportRef.current;
+      const track = trackRef.current;
+      if (!viewport || !track) return;
+      const diff = Math.ceil(track.scrollWidth - viewport.clientWidth);
+      setOverflowPx(diff > 2 ? diff : 0);
+    };
+    measure();
+    const raf = window.requestAnimationFrame(measure);
+    window.addEventListener("resize", measure);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (viewportRef.current) ro?.observe(viewportRef.current);
+    if (trackRef.current) ro?.observe(trackRef.current);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", measure);
+      ro?.disconnect();
+    };
+  }, [quote.text, quote.from]);
+
+  const durationSeconds = Math.max(6, Math.min(20, 4.5 + overflowPx / 18));
+
+  return (
+    <button type="button" className="noc-hitokoto" title="点击换一句" onClick={load}>
+      <span ref={viewportRef} className={`noc-hitokoto-viewport${overflowPx > 0 ? " is-overflowing" : ""}`}>
+        <span
+          key={`${quote.text}|${quote.from}`}
+          ref={trackRef}
+          className="noc-hitokoto-track"
+          style={
+            overflowPx > 0
+              ? ({
+                  "--hitokoto-offset": `-${overflowPx}px`,
+                  "--hitokoto-duration": `${durationSeconds.toFixed(1)}s`,
+                } as CSSProperties)
+              : undefined
+          }
+        >
+          {quote.text}
+          {quote.from ? <span className="noc-hitokoto-from"> —— 《{quote.from}》</span> : null}
+        </span>
+      </span>
+    </button>
+  );
 }
 
 export function NocBigScreenPage({
@@ -159,6 +250,7 @@ export function NocBigScreenPage({
   const [probing, setProbing] = useState(false);
   const [probeResult, setProbeResult] = useState<ProbeResult | null>(null);
   const [flagUrls, setFlagUrls] = useState<Record<string, string>>({});
+  const [hitokotoApi, setHitokotoApi] = useState<string>(DEFAULT_HITOKOTO_API);
 
   const globeHostRef = useRef<HTMLDivElement | null>(null);
   const globeRef = useRef<InstanceType<typeof GlobeFactory> | null>(null);
@@ -198,6 +290,18 @@ export function NocBigScreenPage({
     const id = window.setInterval(() => void loadData(true), 20_000);
     return () => window.clearInterval(id);
   }, [loadData]);
+
+  useEffect(() => {
+    let active = true;
+    api.get<{ hitokoto_api?: string }>("/api/public/probe-servers")
+      .then((res) => {
+        if (!active) return;
+        const custom = typeof res?.hitokoto_api === "string" && /^https?:\/\//.test(res.hitokoto_api) ? res.hitokoto_api : "";
+        if (custom) setHitokotoApi(custom);
+      })
+      .catch(() => { /* keep default Hitokoto API */ });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -369,6 +473,26 @@ export function NocBigScreenPage({
     return [...seen.values()];
   }, [templates, forwards, servers, serverGeoMap, serverById, probeResult, tracedHopPairs]);
 
+  // Dual-layer arcs: solid translucent glowing rail + smooth streaming comet pulse (zero broken dashes)
+  const renderArcs = useMemo<GlobeRenderArc[]>(() => {
+    const out: GlobeRenderArc[] = [];
+    arcs.forEach((arc, idx) => {
+      out.push({
+        ...arc,
+        renderId: `${arc.id}:rail`,
+        layer: "rail",
+        initialGap: 0,
+      });
+      out.push({
+        ...arc,
+        renderId: `${arc.id}:pulse`,
+        layer: "pulse",
+        initialGap: (idx * 0.27) % 1,
+      });
+    });
+    return out;
+  }, [arcs]);
+
   const activeCluster = useMemo(() => {
     if (selectedCityKey) {
       const found = clusters.find((c) => c.key === selectedCityKey);
@@ -446,13 +570,35 @@ export function NocBigScreenPage({
         .showAtmosphere(true)
         .atmosphereColor("#7dd3fc")
         .atmosphereAltitude(0.15)
-        .arcColor((d: object) => arcColorPair((d as GlobeArcItem).kind))
-        .arcStroke((d: object) => ((d as GlobeArcItem).kind === "trace" ? 1.15 : (d as GlobeArcItem).kind === "optimal" ? 0.62 : 0.42))
-        .arcCurveResolution(64)
-        .arcDashLength((d: object) => ((d as GlobeArcItem).kind === "trace" ? 0.58 : 0.42))
-        .arcDashGap((d: object) => ((d as GlobeArcItem).kind === "trace" ? 0.14 : 0.24))
-        .arcDashAnimateTime((d: object) => ((d as GlobeArcItem).kind === "trace" ? 1200 : (d as GlobeArcItem).kind === "optimal" ? 1900 : 2700))
-        .arcAltitudeAutoScale(0.24)
+        .arcColor((d: object) => {
+          const arc = d as GlobeRenderArc;
+          return arc.layer === "rail" ? arcRailColor(arc.kind) : arcPulseColor(arc.kind);
+        })
+        .arcStroke((d: object) => {
+          const arc = d as GlobeRenderArc;
+          if (arc.layer === "rail") {
+            return arc.kind === "trace" ? 0.78 : arc.kind === "optimal" ? 0.44 : 0.34;
+          }
+          return arc.kind === "trace" ? 1.25 : arc.kind === "optimal" ? 0.76 : 0.62;
+        })
+        .arcCurveResolution(96)
+        .arcDashLength((d: object) => {
+          const arc = d as GlobeRenderArc;
+          if (arc.layer === "rail") return 1;
+          return arc.kind === "trace" ? 0.44 : arc.kind === "optimal" ? 0.34 : 0.28;
+        })
+        .arcDashGap((d: object) => {
+          const arc = d as GlobeRenderArc;
+          if (arc.layer === "rail") return 0;
+          return arc.kind === "trace" ? 0.56 : arc.kind === "optimal" ? 0.66 : 0.72;
+        })
+        .arcDashInitialGap((d: object) => (d as GlobeRenderArc).initialGap || 0)
+        .arcDashAnimateTime((d: object) => {
+          const arc = d as GlobeRenderArc;
+          if (arc.layer === "rail") return 0;
+          return arc.kind === "trace" ? 1450 : arc.kind === "optimal" ? 2100 : 2850;
+        })
+        .arcAltitudeAutoScale(0.28)
         .ringColor((d: object) => {
           const c = d as CityCluster;
           if (c.onlineCount === 0) return () => "rgba(239, 137, 144, 0.85)";
@@ -539,7 +685,7 @@ export function NocBigScreenPage({
   useEffect(() => {
     const g = globeRef.current;
     if (!g) return;
-    g.arcsData(arcs);
+    g.arcsData(renderArcs);
     g.ringsData(clusters.filter((c) => c.onlineCount > 0 || c.inActiveTrace));
     const hasHK = clusters.some((c) => c.geo.code === "HKG");
     const hasTW = clusters.some((c) => c.geo.code === "TPE");
@@ -593,7 +739,7 @@ export function NocBigScreenPage({
         };
         return el;
       });
-  }, [arcs, clusters, selectedCityKey, focusCity, flagUrls]);
+  }, [renderArcs, clusters, selectedCityKey, focusCity, flagUrls]);
 
   // Trigger real Looking Glass probe on selected forward
   const runForwardProbe = useCallback(async (fwd?: ForwardRule | null) => {
@@ -1292,13 +1438,17 @@ export function NocBigScreenPage({
             <span><i className="is-trace" />探测轨迹</span>
             <span><i className="is-alert" />异常告警</span>
           </div>
-          {probeResult ? (
-            <div className="noc-active-trace-pill">
-              <Activity size={12} />
-              <span>{probeResult.forwardName}{probeResult.latencyMs != null ? ` · ${Math.round(probeResult.latencyMs)} ms` : ""}</span>
-              <button type="button" aria-label="清除探测高亮" onClick={() => setProbeResult(null)}><X size={12} /></button>
-            </div>
-          ) : null}
+          <div className="noc-bottom-center">
+            {probeResult ? (
+              <div className="noc-active-trace-pill">
+                <Activity size={12} />
+                <span>{probeResult.forwardName}{probeResult.latencyMs != null ? ` · ${Math.round(probeResult.latencyMs)} ms` : ""}</span>
+                <button type="button" aria-label="清除探测高亮" onClick={() => setProbeResult(null)}><X size={12} /></button>
+              </div>
+            ) : (
+              <NocHitokotoBar apiUrl={hitokotoApi} />
+            )}
+          </div>
           <div className="noc-foot-stats">
             {clusters.length} Cities · {stats.online}/{stats.total} PoPs · {arcs.length} Links · 拖拽旋转 · 滚轮缩放
           </div>

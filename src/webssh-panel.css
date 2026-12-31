@@ -660,7 +660,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: inherit;
   font-variant-numeric: tabular-nums;
   color: #9ca3af;
 }

@@ -668,6 +668,22 @@ describe("content workbench certificates", () => {
     expect(await screen.findByRole("switch", { name: "自动续期" })).toBeDisabled();
   });
 
+  it("displays expired status and overdue hint when expiry_date has passed even if status is valid", async () => {
+    mockCertificateLoads({
+      domain: "*.chitanda.org",
+      provider: "manual",
+      challenge_mode: "manual",
+      status: "valid",
+      issue_date: "2026-09-17T00:15:00Z",
+      expiry_date: "2026-12-16T00:15:00Z",
+    });
+    render(<CertificatesWorkbenchPage notify={vi.fn()} />);
+
+    expect(await screen.findByText("已过期")).toBeInTheDocument();
+    expect(screen.queryByText("有效")).not.toBeInTheDocument();
+    expect(screen.getByText(/已过期 \d+ 天/)).toBeInTheDocument();
+  });
+
   it("does not fetch stored DNS credentials automatically and preserves them on an untouched edit", async () => {
     const get = mockCertificateLoads();
     const put = vi.spyOn(api, "put").mockResolvedValue({ success: true });

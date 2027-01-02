@@ -404,6 +404,29 @@ function v2ResultToTemplate(result: V2ConversionResult): string {
   }, null, 2)}\n`;
 }
 
+function resolveCertificateDisplayStatus(item: CertificateItem, now = Date.now()): string {
+  if (item.status === "valid" && item.expiry_date) {
+    const expiryTs = Date.parse(item.expiry_date);
+    if (Number.isFinite(expiryTs) && expiryTs <= now) return "expired";
+  }
+  return item.status;
+}
+
+function certificateExpiryNote(item: CertificateItem, now = Date.now()): { text: string; tone: "bad" | "warn" } | null {
+  if (!item.expiry_date) return null;
+  const expiryTs = Date.parse(item.expiry_date);
+  if (!Number.isFinite(expiryTs)) return null;
+  const diffDays = (expiryTs - now) / 86_400_000;
+  if (diffDays <= 0) {
+    const overdue = Math.max(1, Math.floor(Math.abs(diffDays)));
+    return { text: `已过期 ${overdue} 天`, tone: "bad" };
+  }
+  if (diffDays <= 14) {
+    return { text: `剩余 ${Math.max(1, Math.ceil(diffDays))} 天`, tone: "warn" };
+  }
+  return null;
+}
+
 function certificateTone(status: string): "good" | "warn" | "bad" | "neutral" {
   if (status === "valid") return "good";
   if (status === "pending") return "warn";
@@ -2252,12 +2275,14 @@ function CertificateTable({ items, working, onApply, onEdit, onRenew, onToggle, 
       <thead><tr><th>域名</th><th>状态 / CA</th><th>有效期</th><th>自动续期</th><th aria-label="操作" /></tr></thead>
       <tbody>{items.map((item) => {
         const manual = item.provider === "manual" || item.challenge_mode === "manual";
+        const displayStatus = resolveCertificateDisplayStatus(item);
+        const expiryNote = certificateExpiryNote(item);
         return <tr key={item.id}>
-        <td data-label="域名"><div className="cw-file-name"><span className="cw-file-icon"><LockKeyhole size={16} /></span><span><strong title={item.domain}>{item.domain}</strong><small title={item.email}>{item.email || "未记录邮箱"}</small></span></div>{item.message ? <span className={`cw-table-note cw-clamp-note ${item.status === "failed" ? "cw-private-warning" : ""}`} title={item.message}>{item.message}</span> : null}</td>
-        <td data-label="状态 / CA"><span className="cw-status"><span className={`cw-status-dot is-${item.status}`} /><Badge tone={certificateTone(item.status)}>{certificateStatus(item.status)}</Badge></span><span className="cw-table-note">{formatCertProvider(item.provider)} · {formatCertChallenge(item.challenge_mode)}</span></td>
-        <td data-label="有效期"><strong>{formatDate(item.expiry_date)}</strong><span className="cw-table-note">签发 {formatDate(item.issue_date)}</span></td>
+        <td data-label="域名"><div className="cw-file-name"><span className="cw-file-icon"><LockKeyhole size={16} /></span><span><strong title={item.domain}>{item.domain}</strong><small title={item.email}>{item.email || "未记录邮箱"}</small></span></div>{item.message ? <span className={`cw-table-note cw-clamp-note ${displayStatus === "failed" ? "cw-private-warning" : ""}`} title={item.message}>{item.message}</span> : null}</td>
+        <td data-label="状态 / CA"><span className="cw-status"><span className={`cw-status-dot is-${displayStatus}`} /><Badge tone={certificateTone(displayStatus)}>{certificateStatus(displayStatus)}</Badge></span><span className="cw-table-note">{formatCertProvider(item.provider)} · {formatCertChallenge(item.challenge_mode)}</span></td>
+        <td data-label="有效期"><strong className={expiryNote?.tone === "bad" ? "cw-expiry-expired" : expiryNote?.tone === "warn" ? "cw-expiry-soon" : undefined}>{formatDate(item.expiry_date)}</strong><span className="cw-table-note">{expiryNote ? <span className={expiryNote.tone === "bad" ? "cw-expiry-expired" : "cw-expiry-soon"}>{expiryNote.text}</span> : null}{expiryNote ? " · " : null}签发 {formatDate(item.issue_date)}</span></td>
         <td data-label="自动续期"><Toggle checked={item.auto_renew} disabled={manual && !item.auto_renew} onChange={(value) => onToggle(item, value)} label="自动续期" /><span className="cw-table-note">{manual ? "手动证书不自动续期" : "到期前自动续期"}</span></td>
-        <td data-label="操作"><div className="cw-table-actions"><IconButton label={`编辑 ${item.domain}`} onClick={() => onEdit(item)}><Pencil size={16} /></IconButton>{item.status === "failed" ? <Button variant="secondary" disabled={working || manual} onClick={() => onRenew(item)}><RotateCw size={15} />重试申请</Button> : <IconButton label={manual ? `${item.domain} 为手动导入证书，不可在线续期` : `续期 ${item.domain}`} disabled={working || item.status === "pending" || manual} onClick={() => onRenew(item)}><RotateCw size={16} /></IconButton>}<IconButton label={`删除 ${item.domain}`} onClick={() => onDelete(item)}><Trash2 size={16} /></IconButton></div></td>
+        <td data-label="操作"><div className="cw-table-actions"><IconButton label={`编辑 ${item.domain}`} onClick={() => onEdit(item)}><Pencil size={16} /></IconButton>{displayStatus === "failed" ? <Button variant="secondary" disabled={working || manual} onClick={() => onRenew(item)}><RotateCw size={15} />重试申请</Button> : <IconButton label={manual ? `${item.domain} 为手动导入证书，不可在线续期` : `续期 ${item.domain}`} disabled={working || displayStatus === "pending" || manual} onClick={() => onRenew(item)}><RotateCw size={16} /></IconButton>}<IconButton label={`删除 ${item.domain}`} onClick={() => onDelete(item)}><Trash2 size={16} /></IconButton></div></td>
       </tr>})}</tbody>
     </table></div>
   </Surface>;

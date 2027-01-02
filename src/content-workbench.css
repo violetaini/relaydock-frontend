@@ -290,7 +290,9 @@
 .cw-auto-stack .toggle-row { font-size: 10px; }
 .cw-auto-stack .toggle { transform: scale(.88); transform-origin: left center; }
 .cw-create-mode span { overflow-wrap: anywhere; }
-.cw-status-dot.is-expired { background: var(--red); }
+.cw-status-dot.is-expired { background: var(--red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 14%, transparent); }
+.cw-expiry-expired { color: var(--red); font-weight: 600; }
+.cw-expiry-soon { color: var(--amber); font-weight: 600; }
 .cw-draft-notice { padding: 10px 14px; border-radius: 7px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); font-size: 13px; }
 .cw-draft-notice > span { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .cw-visual-dialog { gap: 16px; }

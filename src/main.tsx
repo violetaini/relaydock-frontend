@@ -2,11 +2,11 @@ import { StrictMode, useCallback, useEffect, useState, type ReactNode } from "re
 import { createRoot } from "react-dom/client";
 import { api, ApiError, getToken, setToken } from "./api";
 import { LoginPendingScreen, LoginScreen, PublicProbeScreen, SetupScreen, emptyPublicProbeState, normalizePublicProbeState, type PublicProbeState } from "./auth-screens";
-import { BrandMark, BrandingProvider, DEFAULT_BRANDING, applyBrandingDocument, normalizeBranding, type Branding } from "./brand";
+import { BrandingProvider, DEFAULT_BRANDING, applyBrandingDocument, normalizeBranding, type Branding } from "./brand";
 import { ConsoleApp } from "./console";
 import { preloadMonitoringDetail } from "./monitoring-detail-entry";
+import { StatusPage, resolveStatusPageCode } from "./status-page";
 import type { Profile, Session } from "./types";
-import { Button, ErrorState } from "./ui";
 import "./styles.css";
 import "./modern-theme.css";
 
@@ -165,6 +165,7 @@ export function App() {
   const [setupTokenRequired, setSetupTokenRequired] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState("");
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [wallpaper, setWallpaper] = useState("");
   const [logoutNotice, setLogoutNotice] = useState("");
   const [probe, setProbe] = useState<PublicProbeState>(loadCachedProbe);
@@ -232,6 +233,7 @@ export function App() {
       setState("loading");
     }
     setError("");
+    setErrorStatus(null);
     try {
       const setup = await api.get<{ needs_setup: boolean; setup_token_required?: boolean }>("/api/setup/status");
       if (setup.needs_setup) {
@@ -259,6 +261,7 @@ export function App() {
       }
     } catch (reason) {
       if (getToken()) {
+        setErrorStatus(reason instanceof ApiError ? reason.status : null);
         setError(reason instanceof Error ? reason.message : "控制端启动失败");
         setState("error");
       } else {
@@ -476,7 +479,14 @@ export function App() {
   if (state === "loading" || (state === "login" && !brandingReady)) {
     content = <LoginPendingScreen />;
   } else if (state === "error") {
-    content = <main className="boot-screen boot-error"><BrandMark className="brand-mark-large" size={32} /><ErrorState message={error} /><Button onClick={() => void bootstrap()}>重新连接</Button></main>;
+    content = (
+      <StatusPage
+        code={resolveStatusPageCode(errorStatus)}
+        detail={error}
+        primaryLabel="重新连接"
+        onPrimary={() => void bootstrap()}
+      />
+    );
   } else if (state === "setup") {
     content = <SetupScreen tokenRequired={setupTokenRequired} onComplete={() => setState("login")} />;
   } else if (probePreview && probe.enabled) {

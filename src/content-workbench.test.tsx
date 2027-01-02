@@ -684,6 +684,38 @@ describe("content workbench certificates", () => {
     expect(screen.getByText(/已过期 \d+ 天/)).toBeInTheDocument();
   });
 
+  it("supports batch selecting and deleting multiple certificates", async () => {
+    vi.spyOn(api, "get").mockImplementation(async <T,>(path: string): Promise<T> => {
+      if (path === "/api/admin/certificates") {
+        return {
+          success: true,
+          certificates: [
+            { id: 1, domain: "*.chitanda.org", provider: "manual", challenge_mode: "manual", status: "valid", expiry_date: "2026-12-16T00:15:00Z", auto_renew: false, auto_deploy: false },
+            { id: 2, domain: "*.chitanda.net", provider: "manual", challenge_mode: "manual", status: "valid", expiry_date: "2026-12-16T08:32:00Z", auto_renew: false, auto_deploy: false },
+          ],
+        } as T;
+      }
+      if (path === "/api/admin/dns-providers") return { success: true, providers: [] } as T;
+      throw new Error(`unexpected GET ${path}`);
+    });
+    const del = vi.spyOn(api, "delete").mockResolvedValue({ success: true });
+
+    render(<CertificatesWorkbenchPage notify={vi.fn()} />);
+    expect(await screen.findByText("*.chitanda.org")).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("checkbox", { name: "全选证书" })[0]);
+    expect(screen.getByText("已选 2 项")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "批量删除" }));
+    expect(await screen.findByText("批量删除 2 张证书")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+
+    await waitFor(() => {
+      expect(del).toHaveBeenCalledWith("/api/admin/certificates/delete", { id: 1 });
+      expect(del).toHaveBeenCalledWith("/api/admin/certificates/delete", { id: 2 });
+    });
+  });
+
   it("does not fetch stored DNS credentials automatically and preserves them on an untouched edit", async () => {
     const get = mockCertificateLoads();
     const put = vi.spyOn(api, "put").mockResolvedValue({ success: true });

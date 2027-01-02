@@ -83,18 +83,19 @@
 .cw-certificate-table table { min-width: 1160px; }
 .cw-certificate-table thead th { height: 50px; padding-top: 12px; padding-bottom: 12px; line-height: 1.35; vertical-align: middle; }
 .cw-certificate-table tbody td { padding-top: 14px; padding-bottom: 14px; }
-.cw-certificate-table th:nth-child(1) { width: 23%; }
-.cw-certificate-table th:nth-child(2) { width: 15%; }
+.cw-certificate-table th:nth-child(1) { width: 44px; }
+.cw-certificate-table th:nth-child(2) { width: 24%; }
 .cw-certificate-table th:nth-child(3) { width: 17%; }
-.cw-certificate-table th:nth-child(4) { width: 16%; }
-.cw-certificate-table th:nth-child(5) { width: 13%; }
-.cw-certificate-table th:nth-child(6) { width: 260px; }
+.cw-certificate-table th:nth-child(4) { width: 24%; }
+.cw-certificate-table th:nth-child(5) { width: 15%; }
+.cw-certificate-table th:nth-child(6) { width: 196px; }
 .cw-provider-table table { min-width: 720px; }
-.cw-provider-table th:nth-child(1) { width: 31%; }
-.cw-provider-table th:nth-child(2) { width: 19%; }
-.cw-provider-table th:nth-child(3) { width: 20%; }
+.cw-provider-table th:nth-child(1) { width: 44px; }
+.cw-provider-table th:nth-child(2) { width: 30%; }
+.cw-provider-table th:nth-child(3) { width: 18%; }
 .cw-provider-table th:nth-child(4) { width: 20%; }
-.cw-provider-table th:nth-child(5) { width: 92px; }
+.cw-provider-table th:nth-child(5) { width: 20%; }
+.cw-provider-table th:nth-child(6) { width: 96px; }
 .cw-clamp-note { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .cw-table-note { display: block; margin-top: 3px; color: var(--text-soft); font-size: 12px; }
 .cw-usage { min-width: 145px; }
@@ -293,6 +294,79 @@
 .cw-status-dot.is-expired { background: var(--red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 14%, transparent); }
 .cw-expiry-expired { color: var(--red); font-weight: 600; }
 .cw-expiry-soon { color: var(--amber); font-weight: 600; }
+
+/* Certificates & DNS providers batch selection */
+.cw-check-col {
+  width: 44px;
+  min-width: 44px;
+  text-align: center;
+  padding-inline: 10px 4px !important;
+}
+.cw-row-checkbox {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+  vertical-align: middle;
+}
+.cw-certificate-table tbody tr.is-selected,
+.cw-provider-table tbody tr.is-selected,
+:root[data-style-theme="flat"] .cw-certificate-table tbody tr.is-selected,
+:root[data-style-theme="flat"] .cw-provider-table tbody tr.is-selected {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface)) !important;
+}
+.cw-mobile-select-bar {
+  display: none;
+}
+.cw-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+}
+.cw-batch-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.cw-batch-summary strong {
+  color: var(--text);
+  font-weight: 650;
+}
+.cw-batch-clear {
+  border: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.cw-batch-clear:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface-muted) 80%, transparent);
+}
+.cw-batch-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cw-batch-actions .button {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
 .cw-draft-notice { padding: 10px 14px; border-radius: 7px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); font-size: 13px; }
 .cw-draft-notice > span { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .cw-visual-dialog { gap: 16px; }
@@ -1243,9 +1317,10 @@
 }
 
 @media (max-width: 900px) {
-  .cw-certificate-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
+  .cw-certificate-table tr { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
   .cw-certificate-table td { border-bottom: 0; }
-  .cw-certificate-table td:first-child { grid-column: 1 / -1; padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
+  .cw-certificate-table td.cw-check-col { position: absolute; top: 14px; right: 14px; width: 28px; min-width: 28px; padding: 0 !important; }
+  .cw-certificate-table td[data-label="域名"] { grid-column: 1 / -1; padding-right: 34px; padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
   .cw-template-filter > button { background: transparent; border: 0; color: var(--text-soft); }
   .cw-template-filter > button.is-active, .cw-template-filter > button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--text); }
   .cw-template-command-surface .cw-search, .cw-template-command-surface input[type="search"] { border-radius: 12px; }
@@ -1419,10 +1494,64 @@
     gap: 12px !important;
   }
 
+  .cw-mobile-select-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    padding: 9px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .cw-mobile-select-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .cw-mobile-select-all .cw-row-checkbox {
+    width: 18px;
+    height: 18px;
+  }
+  .cw-mobile-select-count {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent-readable);
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .cw-batch-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin: 0 0 12px;
+    padding: 12px 14px;
+  }
+  .cw-batch-summary {
+    justify-content: space-between;
+  }
+  .cw-batch-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .cw-batch-actions .button {
+    width: 100%;
+    height: 36px;
+    min-height: 36px;
+    justify-content: center;
+    white-space: nowrap;
+  }
   .cw-certificate-table tbody tr,
   :root[data-style-theme="flat"] .cw-certificate-table tbody tr,
   .cw-provider-table tbody tr,
   :root[data-style-theme="flat"] .cw-provider-table tbody tr {
+    position: relative;
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 0 !important;
@@ -1431,6 +1560,34 @@
     border-radius: 14px !important;
     background: var(--surface) !important;
     box-shadow: none !important;
+  }
+  .cw-certificate-table tbody tr.is-selected,
+  :root[data-style-theme="flat"] .cw-certificate-table tbody tr.is-selected,
+  .cw-provider-table tbody tr.is-selected,
+  :root[data-style-theme="flat"] .cw-provider-table tbody tr.is-selected {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border)) !important;
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface)) !important;
+  }
+  .cw-certificate-table td.cw-check-col,
+  .cw-provider-table td.cw-check-col {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    display: grid !important;
+    place-items: center;
+    z-index: 2;
+  }
+  .cw-certificate-table td.cw-check-col::before,
+  .cw-provider-table td.cw-check-col::before {
+    display: none !important;
+  }
+  .cw-certificate-table td.cw-check-col .cw-row-checkbox,
+  .cw-provider-table td.cw-check-col .cw-row-checkbox {
+    width: 19px;
+    height: 19px;
   }
 
   .cw-certificate-table tbody td,
@@ -1456,6 +1613,7 @@
   .cw-provider-table td[data-label="名称"] {
     grid-column: 1 / -1;
     padding-bottom: 12px !important;
+    padding-right: 34px !important;
   }
 
   .cw-certificate-table .cw-file-icon,
@@ -1537,6 +1695,13 @@
     font-size: 11.5px;
     line-height: 1.35 !important;
     color: var(--text-soft);
+  }
+
+  .cw-certificate-table td[data-label="有效期"] .cw-table-note {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.45 !important;
   }
 
   .cw-certificate-table td[data-label="自动续期"],

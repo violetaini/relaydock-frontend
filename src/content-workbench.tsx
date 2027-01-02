@@ -2170,13 +2170,19 @@ function CreateTemplateDialog({ onClose, onComplete }: { onClose: () => void; on
   return <Dialog title="新建模板" description="选择模板来源并保存为 V3 YAML 文件" onClose={onClose} wide><form className="cw-form cw-create-dialog" onSubmit={submit}>{error ? <ErrorState message={error} /> : null}<div className="cw-create-modes">{modes.map((item) => <button type="button" key={item.value} className={`cw-create-mode ${mode === item.value ? "is-active" : ""}`} onClick={() => setMode(item.value)}>{item.icon}<span>{item.label}</span></button>)}</div><div className="cw-create-panel">{mode === "upload" ? <><Field key="template-upload-file" label="YAML 文件"><input className="cw-file-input" required type="file" accept=".yaml,.yml,.json,.txt,.conf,application/yaml,text/yaml,application/json,text/plain" onChange={(event) => { const next = event.target.files?.[0] ?? null; setFile(next); if (next && !filename) setFilename(next.name); }} /></Field><Field label="保存文件名" hint="默认使用上传文件名"><input value={filename} onChange={(event) => setFilename(event.target.value)} placeholder="custom.yaml" /></Field></> : <><Field key="template-output-filename" label="模板文件名"><input required value={filename} onChange={(event) => setFilename(event.target.value)} placeholder="custom_v3.yaml" /></Field>{mode === "url" ? <Field label="模板 URL"><input required type="url" value={url} onChange={(event) => setURL(event.target.value)} placeholder="https://example.com/template.yaml" /></Field> : mode === "subscription" ? <>{subscriptionsError ? <ErrorState message={subscriptionsError} onRetry={() => void loadSubscriptions()} /> : null}<Field label="订阅文件"><select required disabled={subscriptionsLoading || Boolean(subscriptionsError)} value={subscription} onChange={(event) => setSubscription(event.target.value)}><option value="">{subscriptionsLoading ? "正在读取订阅..." : subscriptions.length ? "请选择订阅" : "暂无可用订阅"}</option>{subscriptions.map((item) => <option key={item.id} value={item.filename}>{item.name} · {item.filename}</option>)}</select></Field></> : <Field label={mode === "v2" ? "V2 / ACL4SSR 内容" : "YAML 内容"}><textarea required className="cw-dialog-code" value={content} onChange={(event) => setContent(event.target.value)} spellCheck={false} placeholder={mode === "paste" ? "粘贴 V3 YAML 模板" : undefined} /></Field>}</>}</div><div className="dialog-actions"><Button type="button" variant="secondary" onClick={onClose}>取消</Button><Button type="submit" disabled={working || subscriptionUnavailable}>{working ? <Spinner label="正在创建" /> : <><FilePlus2 size={16} />创建模板</>}</Button></div></form></Dialog>;
 }
 
-type CertificatePending = { kind: "certificate"; item: CertificateItem } | { kind: "provider"; item: DNSProviderItem };
+type CertificatePending =
+  | { kind: "certificate"; item: CertificateItem }
+  | { kind: "provider"; item: DNSProviderItem }
+  | { kind: "certificates-batch"; items: CertificateItem[] }
+  | { kind: "providers-batch"; items: DNSProviderItem[] };
 
 export function CertificatesWorkbenchPage({ notify = noNotify, isAdmin = true }: ContentPageProps & { isAdmin?: boolean }) {
   const [tab, setTab] = useState<"certificates" | "providers">("certificates");
   const [certificates, setCertificates] = useState<CertificateItem[]>([]);
   const [providers, setProviders] = useState<DNSProviderItem[]>([]);
   const [servers, setServers] = useState<RemoteServerItem[]>([]);
+  const [selectedCertIds, setSelectedCertIds] = useState<Set<number>>(() => new Set());
+  const [selectedProviderIds, setSelectedProviderIds] = useState<Set<number>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -2196,14 +2202,28 @@ export function CertificatesWorkbenchPage({ notify = noNotify, isAdmin = true }:
       ]);
       assertSuccess(certPayload, "加载证书失败");
       assertSuccess(providerPayload, "加载 DNS 提供商失败");
-      setCertificates(certPayload.certificates ?? []);
-      setProviders((providerPayload.providers ?? []).flatMap((item) => {
+      const nextCerts = certPayload.certificates ?? [];
+      const nextProviders = (providerPayload.providers ?? []).flatMap((item) => {
         const id = item.id ?? item.ID;
         const name = item.name ?? item.Name;
         const providerType = item.provider_type ?? item.ProviderType;
         if (id == null || !name || !providerType) return [];
         return [{ id, name, provider_type: providerType, created_at: item.created_at ?? item.CreatedAt, updated_at: item.updated_at ?? item.UpdatedAt }];
-      }));
+      });
+      setCertificates(nextCerts);
+      setProviders(nextProviders);
+      setSelectedCertIds((current) => {
+        if (current.size === 0) return current;
+        const valid = new Set(nextCerts.map((c) => c.id));
+        const filtered = new Set([...current].filter((id) => valid.has(id)));
+        return filtered.size === current.size ? current : filtered;
+      });
+      setSelectedProviderIds((current) => {
+        if (current.size === 0) return current;
+        const valid = new Set(nextProviders.map((p) => p.id));
+        const filtered = new Set([...current].filter((id) => valid.has(id)));
+        return filtered.size === current.size ? current : filtered;
+      });
     } catch (reason) { setError(fail(reason, "加载证书管理数据失败")); }
     finally { setLoading(false); }
   }, []);
@@ -2223,6 +2243,94 @@ export function CertificatesWorkbenchPage({ notify = noNotify, isAdmin = true }:
     } catch (reason) { setError(fail(reason, "更新证书策略失败")); }
     finally { setWorking(false); }
   };
+  const isManualCert = (item: CertificateItem) => item.provider === "manual" || item.challenge_mode === "manual";
+  const selectedCertificates = certificates.filter((item) => selectedCertIds.has(item.id));
+  const selectedProviders = providers.filter((item) => selectedProviderIds.has(item.id));
+  const selectedRenewableCertificates = selectedCertificates.filter((item) => !isManualCert(item));
+
+  const toggleCertSelect = (id: number) => {
+    setSelectedCertIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleAllCerts = () => {
+    setSelectedCertIds((current) => (
+      current.size === certificates.length && certificates.length > 0
+        ? new Set()
+        : new Set(certificates.map((item) => item.id))
+    ));
+  };
+  const toggleProviderSelect = (id: number) => {
+    setSelectedProviderIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleAllProviders = () => {
+    setSelectedProviderIds((current) => (
+      current.size === providers.length && providers.length > 0
+        ? new Set()
+        : new Set(providers.map((item) => item.id))
+    ));
+  };
+
+  const batchRenew = async () => {
+    const targets = selectedRenewableCertificates.filter((item) => resolveCertificateDisplayStatus(item) !== "pending");
+    if (targets.length === 0) {
+      notify("所选证书均为手动导入或正在处理中，无法在线续期", "error");
+      return;
+    }
+    setWorking(true); setError("");
+    try {
+      const results = await Promise.allSettled(
+        targets.map(async (item) => assertSuccess(await api.post<Envelope>("/api/admin/certificates/renew", { id: item.id }), `续期 ${item.domain} 失败`)),
+      );
+      const ok = results.filter((r) => r.status === "fulfilled").length;
+      const failed = results.length - ok;
+      const skipped = selectedCertificates.length - targets.length;
+      if (failed > 0) setError(`批量续期完成：成功 ${ok} 项，失败 ${failed} 项${skipped > 0 ? `，跳过 ${skipped} 项` : ""}`);
+      else notify(`已提交 ${ok} 项证书续期${skipped > 0 ? `（跳过 ${skipped} 项手动/处理中）` : ""}`);
+      setSelectedCertIds(new Set());
+      await load();
+    } catch (reason) { setError(fail(reason, "批量续期失败")); }
+    finally { setWorking(false); }
+  };
+
+  const batchToggleAutoRenew = async (value: boolean) => {
+    const targets = value
+      ? selectedRenewableCertificates
+      : selectedCertificates.filter((item) => !isManualCert(item) || item.auto_renew);
+    if (targets.length === 0) {
+      notify("手动导入证书不支持自动续期", "error");
+      return;
+    }
+    setWorking(true); setError("");
+    try {
+      const results = await Promise.allSettled(
+        targets.map(async (item) => assertSuccess(
+          await request<Envelope>("/api/admin/certificates/auto-renew", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: item.id, auto_renew: value }),
+          }),
+          `更新 ${item.domain} 失败`,
+        )),
+      );
+      const ok = results.filter((r) => r.status === "fulfilled").length;
+      const failed = results.length - ok;
+      if (failed > 0) setError(`批量更新自动续期：成功 ${ok} 项，失败 ${failed} 项`);
+      else notify(`已${value ? "开启" : "关闭"} ${ok} 项证书的自动续期`);
+      setSelectedCertIds(new Set());
+      await load();
+    } catch (reason) { setError(fail(reason, "批量更新自动续期失败")); }
+    finally { setWorking(false); }
+  };
+
   const remove = async () => {
     if (!pending) return;
     setWorking(true); setError("");
@@ -2230,9 +2338,27 @@ export function CertificatesWorkbenchPage({ notify = noNotify, isAdmin = true }:
       if (pending.kind === "certificate") {
         assertSuccess(await api.delete<Envelope>("/api/admin/certificates/delete", { id: pending.item.id }), "删除证书失败");
         notify("证书记录已删除");
-      } else {
+      } else if (pending.kind === "provider") {
         assertSuccess(await api.delete<Envelope>(`/api/admin/dns-providers/${pending.item.id}`), "删除 DNS 提供商失败");
         notify("DNS 提供商已删除");
+      } else if (pending.kind === "certificates-batch") {
+        const results = await Promise.allSettled(
+          pending.items.map(async (item) => assertSuccess(await api.delete<Envelope>("/api/admin/certificates/delete", { id: item.id }), `删除 ${item.domain} 失败`)),
+        );
+        const ok = results.filter((r) => r.status === "fulfilled").length;
+        const failed = results.length - ok;
+        if (failed > 0) setError(`批量删除完成：成功 ${ok} 项，失败 ${failed} 项`);
+        else notify(`已删除 ${ok} 条证书记录`);
+        setSelectedCertIds(new Set());
+      } else {
+        const results = await Promise.allSettled(
+          pending.items.map(async (item) => assertSuccess(await api.delete<Envelope>(`/api/admin/dns-providers/${item.id}`), `删除 ${item.name} 失败`)),
+        );
+        const ok = results.filter((r) => r.status === "fulfilled").length;
+        const failed = results.length - ok;
+        if (failed > 0) setError(`批量删除完成：成功 ${ok} 项，失败 ${failed} 项`);
+        else notify(`已删除 ${ok} 个 DNS 提供商`);
+        setSelectedProviderIds(new Set());
       }
       setPending(null); await load();
     } catch (reason) { setError(fail(reason, "删除失败")); }
@@ -2243,12 +2369,54 @@ export function CertificatesWorkbenchPage({ notify = noNotify, isAdmin = true }:
     <PageHeader title="SSL/TLS 证书管理" description="管理 ACME 证书，支持通配符、DNS 验证与多 CA 自动续期。" actions={<><IconButton label="刷新证书" onClick={() => void load()}><RefreshCw size={18} /></IconButton>{tab === "certificates" ? <><Button onClick={() => setShowApply(true)}><Plus size={16} />申请证书</Button><Button variant="secondary" onClick={() => setShowUpload(true)}><Upload size={16} />上传证书</Button><Button variant="secondary" onClick={() => setEditingProvider("new")}><KeyRound size={16} />DNS 提供商</Button></> : <Button onClick={() => setEditingProvider("new")}><Plus size={16} />DNS 提供商</Button>}</>} />
     <div className="cw-tabs" role="tablist" aria-label="证书管理分类"><button type="button" role="tab" aria-selected={tab === "certificates"} className={tab === "certificates" ? "is-active" : ""} onClick={() => setTab("certificates")}><Award size={16} />证书 <span>{certificates.length}</span></button><button type="button" role="tab" aria-selected={tab === "providers"} className={tab === "providers" ? "is-active" : ""} onClick={() => setTab("providers")}><KeyRound size={16} />DNS 提供商 <span>{providers.length}</span></button></div>
     {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
-    {loading ? <Surface className="cw-loading"><Spinner /></Surface> : tab === "certificates" ? <CertificateTable items={certificates} working={working} onApply={() => setShowApply(true)} onEdit={setEditingCertificate} onRenew={(item) => void renew(item)} onToggle={toggleCertificate} onDelete={(item) => setPending({ kind: "certificate", item })} /> : <DNSProviderTable items={providers} onCreate={() => setEditingProvider("new")} onEdit={setEditingProvider} onDelete={(item) => setPending({ kind: "provider", item })} />}
+    {!loading && tab === "certificates" && selectedCertificates.length > 0 ? (
+      <div className="cw-batch-bar" role="region" aria-label="证书批量操作">
+        <div className="cw-batch-summary">
+          <strong>已选 {selectedCertificates.length} 项</strong>
+          <button type="button" className="cw-batch-clear" onClick={() => setSelectedCertIds(new Set())}>取消选择</button>
+        </div>
+        <div className="cw-batch-actions">
+          <Button variant="secondary" disabled={working || selectedRenewableCertificates.length === 0} title={selectedRenewableCertificates.length === 0 ? "所选均为手动导入证书" : "批量续期 ACME 证书"} onClick={() => void batchRenew()}><RotateCw size={14} />批量续期</Button>
+          <Button variant="secondary" disabled={working || selectedRenewableCertificates.length === 0} onClick={() => void batchToggleAutoRenew(true)}>开启自动续期</Button>
+          <Button variant="secondary" disabled={working || selectedCertificates.every((c) => !c.auto_renew)} onClick={() => void batchToggleAutoRenew(false)}>关闭自动续期</Button>
+          <Button variant="danger" disabled={working} onClick={() => setPending({ kind: "certificates-batch", items: selectedCertificates })}><Trash2 size={14} />批量删除</Button>
+        </div>
+      </div>
+    ) : null}
+    {!loading && tab === "providers" && selectedProviders.length > 0 ? (
+      <div className="cw-batch-bar" role="region" aria-label="DNS 提供商批量操作">
+        <div className="cw-batch-summary">
+          <strong>已选 {selectedProviders.length} 项</strong>
+          <button type="button" className="cw-batch-clear" onClick={() => setSelectedProviderIds(new Set())}>取消选择</button>
+        </div>
+        <div className="cw-batch-actions">
+          <Button variant="danger" disabled={working} onClick={() => setPending({ kind: "providers-batch", items: selectedProviders })}><Trash2 size={14} />批量删除</Button>
+        </div>
+      </div>
+    ) : null}
+    {loading ? <Surface className="cw-loading"><Spinner /></Surface> : tab === "certificates" ? <CertificateTable items={certificates} selectedIds={selectedCertIds} working={working} onToggleSelect={toggleCertSelect} onToggleAll={toggleAllCerts} onApply={() => setShowApply(true)} onEdit={setEditingCertificate} onRenew={(item) => void renew(item)} onToggle={toggleCertificate} onDelete={(item) => setPending({ kind: "certificate", item })} /> : <DNSProviderTable items={providers} selectedIds={selectedProviderIds} onToggleSelect={toggleProviderSelect} onToggleAll={toggleAllProviders} onCreate={() => setEditingProvider("new")} onEdit={setEditingProvider} onDelete={(item) => setPending({ kind: "provider", item })} />}
     {showApply ? <ApplyCertificateDialog providers={providers} onCreateProvider={() => { setShowApply(false); setProviderForApply(true); setEditingProvider("new"); }} onClose={() => setShowApply(false)} onComplete={async () => { setShowApply(false); notify("证书申请已提交"); await load(); }} /> : null}
     {showUpload ? <UploadCertificateDialog onClose={() => setShowUpload(false)} onComplete={async () => { setShowUpload(false); notify("证书已上传"); await load(); }} /> : null}
     {editingCertificate ? <EditCertificateDialog item={editingCertificate} providers={providers} onClose={() => setEditingCertificate(null)} onComplete={async () => { setEditingCertificate(null); notify("证书设置已更新"); await load(); }} /> : null}
     {editingProvider ? <DNSProviderDialog item={editingProvider === "new" ? undefined : editingProvider} onClose={() => { setEditingProvider(null); if (providerForApply) { setProviderForApply(false); setShowApply(true); } }} onComplete={async () => { const returnToApply = providerForApply; setEditingProvider(null); setProviderForApply(false); notify(editingProvider === "new" ? "DNS 提供商已创建" : "DNS 提供商已更新"); await load(); if (returnToApply) setShowApply(true); }} /> : null}
-    {pending ? <ConfirmDialog title={pending.kind === "certificate" ? "删除证书" : "删除 DNS 提供商"} description={pending.kind === "certificate" ? `将删除“${pending.item.domain}”的证书记录。` : `将删除“${pending.item.name}”，使用该凭据的证书后续无法自动续期。`} confirmLabel="确认删除" working={working} onCancel={() => setPending(null)} onConfirm={() => void remove()} /> : null}
+    {pending ? <ConfirmDialog
+      title={
+        pending.kind === "certificate" ? "删除证书"
+          : pending.kind === "provider" ? "删除 DNS 提供商"
+          : pending.kind === "certificates-batch" ? `批量删除 ${pending.items.length} 张证书`
+          : `批量删除 ${pending.items.length} 个 DNS 提供商`
+      }
+      description={
+        pending.kind === "certificate" ? `将删除“${pending.item.domain}”的证书记录。`
+          : pending.kind === "provider" ? `将删除“${pending.item.name}”，使用该凭据的证书后续无法自动续期。`
+          : pending.kind === "certificates-batch" ? `将永久删除所选 ${pending.items.length} 条证书记录：${pending.items.slice(0, 3).map((i) => i.domain).join("、")}${pending.items.length > 3 ? " 等" : ""}。`
+          : `将永久删除所选 ${pending.items.length} 个 DNS 提供商：${pending.items.slice(0, 3).map((i) => i.name).join("、")}${pending.items.length > 3 ? " 等" : ""}，关联证书后续无法自动续期。`
+      }
+      confirmLabel="确认删除"
+      working={working}
+      onCancel={() => setPending(null)}
+      onConfirm={() => void remove()}
+    /> : null}
   </section>;
 }
 
@@ -2268,29 +2436,133 @@ const formatCertChallenge = (mode?: string) => {
   return m || "手动导入";
 };
 
-function CertificateTable({ items, working, onApply, onEdit, onRenew, onToggle, onDelete }: { items: CertificateItem[]; working: boolean; onApply: () => void; onEdit: (item: CertificateItem) => void; onRenew: (item: CertificateItem) => void; onToggle: (item: CertificateItem, value: boolean) => void; onDelete: (item: CertificateItem) => void }) {
-  if (items.length === 0) return <Surface><EmptyState icon={<ShieldCheck size={24} />} title="暂无证书" description="申请 ACME 证书或上传已有 PEM 证书。" action={<Button onClick={onApply}><Plus size={16} />申请证书</Button>} /></Surface>;
-  return <Surface className="table-surface cw-compact-table cw-managed-table cw-certificate-table">
-    <div className="table-wrap"><table>
-      <thead><tr><th>域名</th><th>状态 / CA</th><th>有效期</th><th>自动续期</th><th aria-label="操作" /></tr></thead>
-      <tbody>{items.map((item) => {
-        const manual = item.provider === "manual" || item.challenge_mode === "manual";
-        const displayStatus = resolveCertificateDisplayStatus(item);
-        const expiryNote = certificateExpiryNote(item);
-        return <tr key={item.id}>
-        <td data-label="域名"><div className="cw-file-name"><span className="cw-file-icon"><LockKeyhole size={16} /></span><span><strong title={item.domain}>{item.domain}</strong><small title={item.email}>{item.email || "未记录邮箱"}</small></span></div>{item.message ? <span className={`cw-table-note cw-clamp-note ${displayStatus === "failed" ? "cw-private-warning" : ""}`} title={item.message}>{item.message}</span> : null}</td>
-        <td data-label="状态 / CA"><span className="cw-status"><span className={`cw-status-dot is-${displayStatus}`} /><Badge tone={certificateTone(displayStatus)}>{certificateStatus(displayStatus)}</Badge></span><span className="cw-table-note">{formatCertProvider(item.provider)} · {formatCertChallenge(item.challenge_mode)}</span></td>
-        <td data-label="有效期"><strong className={expiryNote?.tone === "bad" ? "cw-expiry-expired" : expiryNote?.tone === "warn" ? "cw-expiry-soon" : undefined}>{formatDate(item.expiry_date)}</strong><span className="cw-table-note">{expiryNote ? <span className={expiryNote.tone === "bad" ? "cw-expiry-expired" : "cw-expiry-soon"}>{expiryNote.text}</span> : null}{expiryNote ? " · " : null}签发 {formatDate(item.issue_date)}</span></td>
-        <td data-label="自动续期"><Toggle checked={item.auto_renew} disabled={manual && !item.auto_renew} onChange={(value) => onToggle(item, value)} label="自动续期" /><span className="cw-table-note">{manual ? "手动证书不自动续期" : "到期前自动续期"}</span></td>
-        <td data-label="操作"><div className="cw-table-actions"><IconButton label={`编辑 ${item.domain}`} onClick={() => onEdit(item)}><Pencil size={16} /></IconButton>{displayStatus === "failed" ? <Button variant="secondary" disabled={working || manual} onClick={() => onRenew(item)}><RotateCw size={15} />重试申请</Button> : <IconButton label={manual ? `${item.domain} 为手动导入证书，不可在线续期` : `续期 ${item.domain}`} disabled={working || displayStatus === "pending" || manual} onClick={() => onRenew(item)}><RotateCw size={16} /></IconButton>}<IconButton label={`删除 ${item.domain}`} onClick={() => onDelete(item)}><Trash2 size={16} /></IconButton></div></td>
-      </tr>})}</tbody>
-    </table></div>
-  </Surface>;
+function SelectAllCheckbox({
+  checked,
+  indeterminate,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  indeterminate: boolean;
+  onChange: () => void;
+  label: string;
+}) {
+  const ref = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      className="cw-row-checkbox"
+      checked={checked}
+      onChange={onChange}
+      aria-label={label}
+    />
+  );
 }
 
-function DNSProviderTable({ items, onCreate, onEdit, onDelete }: { items: DNSProviderItem[]; onCreate: () => void; onEdit: (item: DNSProviderItem) => void; onDelete: (item: DNSProviderItem) => void }) {
+function CertificateTable({
+  items,
+  selectedIds,
+  working,
+  onToggleSelect,
+  onToggleAll,
+  onApply,
+  onEdit,
+  onRenew,
+  onToggle,
+  onDelete,
+}: {
+  items: CertificateItem[];
+  selectedIds: Set<number>;
+  working: boolean;
+  onToggleSelect: (id: number) => void;
+  onToggleAll: () => void;
+  onApply: () => void;
+  onEdit: (item: CertificateItem) => void;
+  onRenew: (item: CertificateItem) => void;
+  onToggle: (item: CertificateItem, value: boolean) => void;
+  onDelete: (item: CertificateItem) => void;
+}) {
+  if (items.length === 0) return <Surface><EmptyState icon={<ShieldCheck size={24} />} title="暂无证书" description="申请 ACME 证书或上传已有 PEM 证书。" action={<Button onClick={onApply}><Plus size={16} />申请证书</Button>} /></Surface>;
+  const allSelected = items.length > 0 && selectedIds.size === items.length;
+  const someSelected = selectedIds.size > 0 && !allSelected;
+  return <div className="cw-selectable-wrap">
+    <div className="cw-mobile-select-bar">
+      <label className="cw-mobile-select-all">
+        <SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={onToggleAll} label="全选证书" />
+        <span>{allSelected ? "取消全选" : `全选 (${items.length})`}</span>
+      </label>
+      {selectedIds.size > 0 ? <span className="cw-mobile-select-count">已选 {selectedIds.size}</span> : null}
+    </div>
+    <Surface className="table-surface cw-compact-table cw-managed-table cw-certificate-table">
+      <div className="table-wrap"><table>
+        <thead><tr><th className="cw-check-col"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={onToggleAll} label="全选证书" /></th><th>域名</th><th>状态 / CA</th><th>有效期</th><th>自动续期</th><th aria-label="操作" /></tr></thead>
+        <tbody>{items.map((item) => {
+          const manual = item.provider === "manual" || item.challenge_mode === "manual";
+          const displayStatus = resolveCertificateDisplayStatus(item);
+          const expiryNote = certificateExpiryNote(item);
+          const isSelected = selectedIds.has(item.id);
+          return <tr key={item.id} className={isSelected ? "is-selected" : undefined}>
+            <td className="cw-check-col" data-label="选择"><input type="checkbox" className="cw-row-checkbox" checked={isSelected} onChange={() => onToggleSelect(item.id)} aria-label={`选择 ${item.domain}`} /></td>
+            <td data-label="域名"><div className="cw-file-name"><span className="cw-file-icon"><LockKeyhole size={16} /></span><span><strong title={item.domain}>{item.domain}</strong><small title={item.email}>{item.email || "未记录邮箱"}</small></span></div>{item.message ? <span className={`cw-table-note cw-clamp-note ${displayStatus === "failed" ? "cw-private-warning" : ""}`} title={item.message}>{item.message}</span> : null}</td>
+            <td data-label="状态 / CA"><span className="cw-status"><span className={`cw-status-dot is-${displayStatus}`} /><Badge tone={certificateTone(displayStatus)}>{certificateStatus(displayStatus)}</Badge></span><span className="cw-table-note">{formatCertProvider(item.provider)} · {formatCertChallenge(item.challenge_mode)}</span></td>
+            <td data-label="有效期"><strong className={expiryNote?.tone === "bad" ? "cw-expiry-expired" : expiryNote?.tone === "warn" ? "cw-expiry-soon" : undefined}>{formatDate(item.expiry_date)}</strong><span className="cw-table-note">{expiryNote ? <span className={expiryNote.tone === "bad" ? "cw-expiry-expired" : "cw-expiry-soon"}>{expiryNote.text}</span> : null}{expiryNote ? " · " : null}签发 {formatDate(item.issue_date)}</span></td>
+            <td data-label="自动续期"><Toggle checked={item.auto_renew} disabled={manual && !item.auto_renew} onChange={(value) => onToggle(item, value)} label="自动续期" /><span className="cw-table-note">{manual ? "手动证书不自动续期" : "到期前自动续期"}</span></td>
+            <td data-label="操作"><div className="cw-table-actions"><IconButton label={`编辑 ${item.domain}`} onClick={() => onEdit(item)}><Pencil size={16} /></IconButton>{displayStatus === "failed" ? <Button variant="secondary" disabled={working || manual} onClick={() => onRenew(item)}><RotateCw size={15} />重试申请</Button> : <IconButton label={manual ? `${item.domain} 为手动导入证书，不可在线续期` : `续期 ${item.domain}`} disabled={working || displayStatus === "pending" || manual} onClick={() => onRenew(item)}><RotateCw size={16} /></IconButton>}<IconButton label={`删除 ${item.domain}`} onClick={() => onDelete(item)}><Trash2 size={16} /></IconButton></div></td>
+          </tr>})}</tbody>
+      </table></div>
+    </Surface>
+  </div>;
+}
+
+function DNSProviderTable({
+  items,
+  selectedIds,
+  onToggleSelect,
+  onToggleAll,
+  onCreate,
+  onEdit,
+  onDelete,
+}: {
+  items: DNSProviderItem[];
+  selectedIds: Set<number>;
+  onToggleSelect: (id: number) => void;
+  onToggleAll: () => void;
+  onCreate: () => void;
+  onEdit: (item: DNSProviderItem) => void;
+  onDelete: (item: DNSProviderItem) => void;
+}) {
   if (items.length === 0) return <Surface><EmptyState icon={<KeyRound size={24} />} title="暂无 DNS 提供商" description="添加凭据后可使用 DNS-01 申请泛域名证书。" action={<Button onClick={onCreate}><Plus size={16} />DNS 提供商</Button>} /></Surface>;
-  return <Surface className="table-surface cw-compact-table cw-managed-table cw-provider-table"><div className="table-wrap"><table><thead><tr><th>名称</th><th>提供商</th><th>凭据</th><th>更新时间</th><th aria-label="操作" /></tr></thead><tbody>{items.map((item) => <tr key={item.id}><td data-label="名称"><div className="cw-file-name"><span className="cw-file-icon"><Globe2 size={16} /></span><span><strong title={item.name}>{item.name}</strong><small>ID {item.id}</small></span></div></td><td data-label="提供商"><Badge tone="info">{item.provider_type}</Badge></td><td data-label="凭据"><span className="cw-secret">••••••••</span><span className="cw-table-note">编辑后可按需显示</span></td><td data-label="更新时间">{formatDate(item.updated_at || item.created_at)}</td><td data-label="操作"><div className="cw-table-actions"><IconButton label={`编辑 ${item.name}`} onClick={() => onEdit(item)}><Pencil size={16} /></IconButton><IconButton label={`删除 ${item.name}`} onClick={() => onDelete(item)}><Trash2 size={16} /></IconButton></div></td></tr>)}</tbody></table></div></Surface>;
+  const allSelected = items.length > 0 && selectedIds.size === items.length;
+  const someSelected = selectedIds.size > 0 && !allSelected;
+  return <div className="cw-selectable-wrap">
+    <div className="cw-mobile-select-bar">
+      <label className="cw-mobile-select-all">
+        <SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={onToggleAll} label="全选 DNS 提供商" />
+        <span>{allSelected ? "取消全选" : `全选 (${items.length})`}</span>
+      </label>
+      {selectedIds.size > 0 ? <span className="cw-mobile-select-count">已选 {selectedIds.size}</span> : null}
+    </div>
+    <Surface className="table-surface cw-compact-table cw-managed-table cw-provider-table">
+      <div className="table-wrap"><table>
+        <thead><tr><th className="cw-check-col"><SelectAllCheckbox checked={allSelected} indeterminate={someSelected} onChange={onToggleAll} label="全选 DNS 提供商" /></th><th>名称</th><th>提供商</th><th>凭据</th><th>更新时间</th><th aria-label="操作" /></tr></thead>
+        <tbody>{items.map((item) => {
+          const isSelected = selectedIds.has(item.id);
+          return <tr key={item.id} className={isSelected ? "is-selected" : undefined}>
+            <td className="cw-check-col" data-label="选择"><input type="checkbox" className="cw-row-checkbox" checked={isSelected} onChange={() => onToggleSelect(item.id)} aria-label={`选择 ${item.name}`} /></td>
+            <td data-label="名称"><div className="cw-file-name"><span className="cw-file-icon"><Globe2 size={16} /></span><span><strong title={item.name}>{item.name}</strong><small>ID {item.id}</small></span></div></td>
+            <td data-label="提供商"><Badge tone="info">{item.provider_type}</Badge></td>
+            <td data-label="凭据"><span className="cw-secret">••••••••</span><span className="cw-table-note">编辑后可按需显示</span></td>
+            <td data-label="更新时间">{formatDate(item.updated_at || item.created_at)}</td>
+            <td data-label="操作"><div className="cw-table-actions"><IconButton label={`编辑 ${item.name}`} onClick={() => onEdit(item)}><Pencil size={16} /></IconButton><IconButton label={`删除 ${item.name}`} onClick={() => onDelete(item)}><Trash2 size={16} /></IconButton></div></td>
+          </tr>;
+        })}</tbody>
+      </table></div>
+    </Surface>
+  </div>;
 }
 
 function ApplyCertificateDialog({ providers, onCreateProvider, onClose, onComplete }: { providers: DNSProviderItem[]; onCreateProvider: () => void; onClose: () => void; onComplete: () => void }) {
